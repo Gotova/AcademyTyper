@@ -1,0 +1,285 @@
+# AcademyTyper — Design Document
+
+A small pixel-art desktop companion for Windows. A student of a magic academy sits at their desk on top of your
+desktop; every word you type anywhere on your PC counts toward their assignments and long-term rise through the
+ranks of magic. It is a **writing tool first**: the word counts it shows are always the real words you typed, never
+changed by game mechanics.
+
+Personal tool, shared with friends. Not sold. Windows only for now.
+
+---
+
+## 1. Core principles
+
+1. **Words are sacred.** One typed word = one word in every counter. Upgrades, rituals and bonuses only affect
+   Crowns (currency) and cosmetics, never word counts.
+2. **Privacy.** Keystrokes are counted, never stored. No text, no key log, nothing leaves the PC.
+3. **Light on resources.** Near-zero CPU when idle, minimal RAM, nothing running that isn't needed.
+4. **Unobtrusive.** Stays out of the way: fades when idle, hides in fullscreen apps, never steals focus.
+
+---
+
+## 2. Tech stack
+
+**Tauri 2**: Rust core plus a web frontend (TypeScript, Canvas 2D for the scene, HTML/CSS for menus).
+
+| Part | Lives in | Notes |
+|---|---|---|
+| Global keyboard hook (`WH_KEYBOARD_LL`) | Rust, own thread | Counts only. Callback must stay tiny (Windows drops slow hooks). |
+| Word detection | Rust | See §4. Sends batched counts to the UI every ~150 ms. |
+| Save data | Rust | JSON in `%APPDATA%\AcademyTyper`, written every 30 s and on exit. |
+| Tray icon and menu | Rust | Icon shows a progress ring and the tooltip shows today's count. |
+| Fullscreen detection | Rust | Polls the foreground window every ~2 s. |
+| Scene, UI, animations | Web view | Rendered only when something changes, scene anim at 8–12 fps. |
+
+**Performance rules**
+- No continuous 60 fps loop. Animation ticks at 8–12 fps and stops completely when the window is hidden.
+- In **tray mode the web view is destroyed**, so only the small Rust process keeps running.
+- The pixel art is drawn at native resolution and scaled by whole numbers (no smoothing).
+
+**Measured** (release build, Nov 2026, 20-core PC):
+
+| State | CPU | Private memory |
+|---|---|---|
+| Full mode, idle | ~0.4% of one core | ~86 MB (app 7 MB + WebView2 ~78 MB, 4 processes) |
+| Full mode, sleep animation | ~1.7% of one core | ~85 MB |
+| Tray mode | 0% | ~7 MB (WebView2 fully closed) |
+
+WebView2 runs with GPU, network and storage helpers folded into fewer processes (see
+`BROWSER_ARGS` in `modes.rs`), which roughly halved its memory (from ~146 MB).
+
+**Window visibility rule:** never call Tauri's `show()`/`hide()` or `setIgnoreCursorEvents` on these
+windows. They activate the window (stealing focus while the user types) or rewrite its style. Windows are
+created visible and unfocused, and are then hidden and shown through `winutil`.
+
+**Known limitations**
+- Typing inside apps running as administrator isn't counted (Windows blocks the hook there).
+- The build is unsigned, so friends will see a SmartScreen warning ("More info" → "Run anyway").
+- Some antivirus tools are suspicious of keyboard hooks.
+
+---
+
+## 3. Window modes
+
+Toggle with a global hotkey (default `Ctrl+Alt+W`, configurable) or from the tray menu.
+
+### 3.1 Full mode
+- Borderless, rounded, always-on-top window you can drag anywhere.
+- Remembers its position, snaps to screen edges, and handles multiple monitors and high-DPI screens.
+- UI scale setting: 2× / 3× / 4×.
+- Shows the scene (student at desk in the current location), the current assignment with its progress and today's
+  words, and opens the menu.
+
+### 3.2 Small mode
+- A small pill: `1,234 / 2,000` (today's words / daily goal).
+- **After 60 s without typing** the digits slowly transition into an animated `zZz`.
+- **After 2 min without typing** it fades out completely.
+- The next counted keystroke brings it straight back.
+- Ignores the mouse while faded out, so it never blocks clicks.
+- During a focus ritual, sparkles orbit the numbers.
+
+### 3.3 Tray mode
+- No window at all. A tray icon with a progress ring and a tooltip showing today's count.
+- Left-click opens full mode. Right-click menu: Full mode · Small mode · Pause counting · Start focus ritual · Settings · Quit.
+
+### 3.4 Fullscreen auto-hide
+- When a fullscreen app or game is in the foreground: hide the window and **pause counting**.
+- Setting: on (default) / off.
+
+---
+
+## 4. Word counting
+
+- A **word** = 2 or more letter keys, ended by Space, Enter, Tab or punctuation.
+- Keys held down to auto-repeat don't count.
+- Spam guard: words made of a single repeated letter (`aaaa`) don't count.
+- Backspace doesn't subtract (for now).
+- Optional **app filter** (by the program in the foreground): count everywhere (default), only in listed apps, or
+  everywhere except listed apps.
+- Nothing typed is stored, only counters.
+
+---
+
+## 5. Progression
+
+### 5.1 Ranks (long-term goals)
+Based on **lifetime words**. The thresholds are a first proposal and can be tuned.
+
+| # | Rank | Lifetime words | Flavour |
+|---|---|---|---|
+| 1 | Apprentice | 0 | Casts with ambient mana, has no mana of their own. |
+| 2 | Mage | 20,000 | Internal mana pool. The first "real mage"; most never get past this. |
+| 3 | Logos mage | 75,000 | Has absorbed fragments of the world's logos. Can modify spells but not create them. |
+| 4 | Foundation mage | 200,000 | Fragments fused into a logos foundation. Generates own mana and uses unstructured magic within its theme. |
+| 5 | Spirit manifestation mage | 400,000 | Foundation turned into an immortal spirit. Creates entirely new spells. |
+| 6 | Spirit unification mage | 700,000 | Spirit, mind and body fused into one. |
+| 7 | Microcosm mage | 1,100,000 | Holds an inner "little universe". |
+| 8 | Oversoul mage | 1,600,000 | No obvious tells. Very mysterious. |
+| 9 | Pinnacle mage | 2,500,000 | The peak most adepts chase without ever reaching. |
+
+Rank shows visually as a subtle aura around the student that grows richer with each rank. At **Oversoul** every
+effect disappears ("no obvious tells"), and at **Pinnacle** something quietly returns. The aura must never be
+distracting, and a setting turns it off.
+
+### 5.2 Assignments
+You pick an assignment (tier and subject) and fill it with real words. Finishing one pays Crowns based on its grade.
+
+| Tier | Words | Needs |
+|---|---|---|
+| Lesson notes | 300 | — |
+| Homework scroll | 1,000 | — |
+| Essay | 3,000 | Arcane Capacity 1 |
+| Spell treatise | 10,000 | Arcane Capacity 2 |
+| Spellbook | 30,000 | Arcane Capacity 3 |
+| Grimoire | 80,000 | Arcane Capacity 4 |
+| Magnum opus | 200,000 | Arcane Capacity 5 |
+
+### 5.3 Subjects
+Ten subjects: Abjuration, Alchemy, Conjuration, Divination, Enchantment, Evocation, Illusion, Necromancy, Sorcery,
+Transmutation.
+
+- Every assignment has a subject. Finished assignments go on the **shelf**, grouped by subject (mastery collection).
+- The active subject decides what you unlock: characters and decorations tied to that school (see §6).
+
+### 5.4 Crowns (currency)
+- Earned per counted word and as a payout for finishing assignments (scaled by grade).
+- Spent on upgrades and room decorations.
+
+### 5.5 Upgrades (affect Crowns and unlocks only, never words)
+| Upgrade | Effect |
+|---|---|
+| Enchanted Quill | More Crowns per word. |
+| Insight | Better assignment grades, so bigger payouts. |
+| Arcane Capacity | Unlocks bigger assignment tiers. |
+
+More upgrades may come later.
+
+### 5.6 Daily goal and streaks
+- Daily goal set by the user (default 500 words).
+- **Streak** = consecutive days where the daily goal was met. Focus rituals don't affect the streak.
+- The day rolls over at a configurable hour (default 04:00, so late-night writing still counts as "today").
+
+### 5.7 Local stats
+Words today, this week and all time, best day, average WPM while active, and a calendar heatmap. All local.
+
+---
+
+## 6. Characters and unlocks
+
+The starting character is a generic academy apprentice. The other characters are unlocked through subjects: finish
+5 assignments of Essay tier or higher in their subject.
+
+| Character | Subject | Look |
+|---|---|---|
+| Apprentice (starter) | — | Generic student in academy uniform. |
+| Aster Lysander Vaelorian | Sorcery | Tall, slender Aasimar. Voluminous black curls, pale skin, sharp features. Long frock-coat uniform, one black glove, gold star chain at the hip, golden mana threads. |
+| Lilian Vance | Conjuration | Petite Eladrin. Very long, straight ice-blue/white hair, pointed ears. Blazer, pleated skirt, lace-up boots, snowflakes swirling around her. |
+| Oliv | Evocation | Copper-scaled Dragonborn with swept horns and a long tail. Fitted double-breasted uniform, silver blue-stone bracer, crackling with lightning. |
+| Bela Gan'Kibbreda | Alchemy | Satyr with curly light-brown hair, curved horns, goat legs, round glasses. Alchemy bandolier full of vials, open book. |
+| Aman Gan'Kibbreda | Transmutation | Changeling, usually horned and hooved like his brother. Always wears sunglasses, double-breasted uniform, red tie, rolled-up trousers. |
+
+The other subjects (Abjuration, Divination, Enchantment, Illusion, Necromancy) unlock their own items: dorm
+decorations themed after that subject.
+
+Only these characters come from the D&D campaign. No other campaign content is used.
+
+---
+
+## 7. Focus ritual
+
+- Started **manually**. Lasts **exactly 60 minutes** and can't be paused.
+- During the ritual:
+  - A magic circle appears under the desk.
+  - Runes drift up with each word and the quill glows.
+  - In small mode, sparkles orbit the numbers.
+- Idle rules:
+  - After 2 min without typing, the candles flicker as a warning.
+  - After 5 min without typing, the ritual breaks and the bonus is lost.
+- A completed ritual gives bonus Crowns and counts toward location unlocks. It does **not** affect the streak.
+- Can be abandoned at any time, which counts as broken.
+
+### 7.1 Locations (unlocked by completed rituals)
+| Location | Completed rituals |
+|---|---|
+| Dorm room (decoratable) | Start |
+| Library | 3 |
+| Alchemy lab | 10 |
+| Greenhouse | 20 |
+| Astronomy tower | 35 |
+| Great hall | 50 |
+| Principal's office | 200 |
+
+The principal's office will later get a principal NPC who sometimes looks annoyed (not in the first version).
+
+You can switch locations freely once they're unlocked. Decorations belong to the dorm room.
+
+---
+
+## 8. Art direction
+
+### 8.1 Palette: two colours only
+| Role | Hex |
+|---|---|
+| Parchment | `#eee0c2` |
+| Ink | `#33285a` |
+
+- **Theme setting:** Light (default: parchment background, ink lines) · Dark (inverted) · Automatic by time.
+- **Automatic:** switches to dark at a set evening time (default 20:00) and back to light in the morning (default
+  07:00). The switch is a **smooth crossfade over about 20 minutes**: both colours interpolate gradually, so at any
+  moment there are still exactly two colours on screen.
+- Art is authored as **two-tone masks** (ink pixels on a transparent background, see §8.3). The app colours them
+  at runtime, so the palette and the light/dark choice are pure settings, never re-exported art.
+- No third colour, not even for effects. Magic effects use the ink colour, inverted flashes and dithering.
+
+### 8.2 Sizes
+| Asset | Native size |
+|---|---|
+| Full-mode scene | 160 × 100 px |
+| Characters | 48 × 48 px canvas (about 40 px tall) |
+| Small props and decorations | 16 × 16 or 32 × 32 px |
+| UI icons | 12 × 12 px |
+| Small-mode pill | Rendered with the pixel font, no art needed |
+
+### 8.3 File format
+- PNG, 1-bit content: opaque pixel = ink, transparent = parchment.
+- Animations as horizontal sprite sheets plus Aseprite JSON (`File → Export Sprite Sheet`, Array JSON).
+- Naming: `assets/<category>/<name>[_<anim>].png`, e.g. `assets/characters/oliv_typing.png`.
+- Replacing a file with your own art (same name, same frame size) is all that's needed to swap art.
+
+### 8.4 Required assets (placeholder set)
+- **Characters** (each one): `idle` (4 frames), `typing` (4), `distracted` (6, used after 60 s idle), `sleeping`
+  (4), `celebrate` (6).
+- **Locations:** one 160 × 100 background each. The desk and chair are a separate layer so characters sit at them.
+- **Ritual FX:** magic circle (8 frames, looping), rune particles (4 frames), glowing quill (4).
+- **Rank auras:** 9 overlay variants (Oversoul is intentionally empty).
+- **Dorm decorations:** around 10 to start (bookshelf, cauldron, crystal ball, plant, banner, rug, candles, owl
+  perch, star chart, skull).
+- **UI:** window frame (9-slice), buttons, icons, Crown icon.
+- **Font:** a free, open-licence (OFL) pixel font.
+
+### 8.5 Placeholder pipeline (PixelLab)
+1. Generate at the target size with prompts asking for "black and white 1-bit line art, white background".
+2. Reduce to 2 colours (PixelLab "Reduce colors" or a local script).
+3. Convert to a mask (white → transparent).
+4. Make animations with PixelLab "Animate with text" where possible.
+
+These are placeholders only. The final art is hand-made.
+
+---
+
+## 9. Settings
+Window mode · hotkey · UI scale · theme (light / dark / automatic, with the times) · rank aura on/off · daily goal ·
+day rollover hour · fullscreen auto-hide · app filter · start with Windows · pause counting.
+
+---
+
+## 10. Build order
+1. **Skeleton:** Tauri app, three window modes, tray, drag, always-on-top, save/load.
+2. **Counting:** keyboard hook, word detection, batching, fullscreen pause.
+3. **Small mode:** zZz transition and fade, idle timers.
+4. **Scene:** placeholder art, renderer, character animation states.
+5. **Progression:** assignments, subjects, Crowns, upgrades, ranks.
+6. **Focus ritual:** timer, effects, idle rules, location unlocks.
+7. **Daily goal, streaks, stats.**
+8. **Characters and decorations:** unlocks and dorm decorating.
+9. **Polish and installer.**

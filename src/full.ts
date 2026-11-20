@@ -90,7 +90,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
     pc.clear();
     pc.frame();
 
-    pc.text("APPRENTICE", 5, 4);
+    pc.text(snap.game.rankName.toUpperCase(), 5, 4);
     for (const b of BUTTONS) {
       pc.box(b.x, b.y, BTN_W, BTN_H);
       b.icon(pc, b.x, b.y);

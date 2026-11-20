@@ -2,6 +2,7 @@
 
 mod counter;
 mod fullscreen;
+mod game;
 mod modes;
 mod state;
 mod tray;
@@ -37,6 +38,52 @@ fn set_mode(app: AppHandle, mode: Mode) {
     modes::request_mode(&app, mode);
 }
 
+/// Everything the menus need: full game state plus the price of each next upgrade level.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GameDetails {
+    state: game::GameState,
+    upgrade_costs: [Option<u64>; 3],
+    unlocked_characters: Vec<&'static str>,
+}
+
+#[tauri::command]
+fn get_game(shared: State<Shared>) -> GameDetails {
+    let core = shared.lock().unwrap();
+    let g = &core.data.game;
+    let cost = |u: game::Upgrade| u.cost(g.upgrades.level(u));
+    GameDetails {
+        state: g.clone(),
+        upgrade_costs: [cost(game::Upgrade::Quill), cost(game::Upgrade::Insight), cost(game::Upgrade::Capacity)],
+        unlocked_characters: g.unlocked_characters(),
+    }
+}
+
+#[tauri::command]
+fn start_assignment(app: AppHandle, tier: game::Tier, subject: game::Subject) -> Result<(), String> {
+    {
+        let shared = app.state::<Shared>();
+        let mut core = shared.lock().unwrap();
+        core.data.game.start_assignment(tier, subject).map_err(|e| format!("{e:?}"))?;
+        core.dirty = true;
+    }
+    publish_now(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn buy_upgrade(app: AppHandle, upgrade: game::Upgrade) -> Result<u32, String> {
+    let level = {
+        let shared = app.state::<Shared>();
+        let mut core = shared.lock().unwrap();
+        let level = core.data.game.buy_upgrade(upgrade).map_err(|e| format!("{e:?}"))?;
+        core.dirty = true;
+        level
+    };
+    publish_now(&app);
+    Ok(level)
+}
+
 /// Small mode has fully dissolved (hide it so it can't catch clicks) or is coming back.
 #[tauri::command]
 fn set_faded(window: WebviewWindow, shared: State<Shared>, faded: bool) {
@@ -68,7 +115,14 @@ fn main() {
                 .build(),
         )
         .manage(shared.clone())
-        .invoke_handler(tauri::generate_handler![get_snapshot, set_mode, set_faded])
+        .invoke_handler(tauri::generate_handler![
+            get_snapshot,
+            set_mode,
+            set_faded,
+            get_game,
+            start_assignment,
+            buy_upgrade
+        ])
         .setup(move |app| {
             let handle = app.handle().clone();
             tray::create(&handle)?;

@@ -1,5 +1,6 @@
 //! Save data, settings and the shared in-memory state.
 
+use crate::game::{Finished, GameState, GameView};
 use chrono::{Duration, Local};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -87,6 +88,7 @@ pub struct SaveData {
     pub days: BTreeMap<String, u32>,
     pub settings: Settings,
     pub windows: WindowPositions,
+    pub game: GameState,
 }
 
 impl Default for SaveData {
@@ -97,6 +99,7 @@ impl Default for SaveData {
             days: BTreeMap::new(),
             settings: Settings::default(),
             windows: WindowPositions::default(),
+            game: GameState::default(),
         }
     }
 }
@@ -168,6 +171,7 @@ pub struct Snapshot {
     /// A counted letter key was pressed since the last event.
     pub typed: bool,
     pub settings: Settings,
+    pub game: GameView,
 }
 
 pub struct Core {
@@ -198,11 +202,14 @@ impl Core {
         self.data.settings.paused || self.fullscreen_hidden()
     }
 
-    pub fn add_words(&mut self, n: u32) {
+    /// Counts real words everywhere: today, lifetime, and the game. Returns any assignments
+    /// these words finished.
+    pub fn add_words(&mut self, n: u32) -> Vec<Finished> {
         let key = day_key(self.data.settings.day_rollover_hour);
-        *self.data.days.entry(key).or_insert(0) += n;
+        *self.data.days.entry(key.clone()).or_insert(0) += n;
         self.data.lifetime_words += n as u64;
         self.dirty = true;
+        self.data.game.add_words(n, &key)
     }
 
     pub fn snapshot(&self, typed: bool) -> Snapshot {
@@ -213,6 +220,7 @@ impl Core {
             paused: self.counting_paused(),
             typed,
             settings: self.data.settings.clone(),
+            game: self.data.game.view(self.data.lifetime_words),
         }
     }
 

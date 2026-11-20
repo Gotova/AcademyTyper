@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -121,6 +121,7 @@ fn worker(app: AppHandle, shared: Shared, rx: Receiver<RawKey>) {
 }
 
 fn flush(app: &AppHandle, shared: &Shared, pending: &mut u32, typed: &mut bool, last_day: &mut String) {
+    let mut finished = Vec::new();
     let snapshot = {
         let mut core = shared.lock().unwrap();
         let day = day_key(core.data.settings.day_rollover_hour);
@@ -133,7 +134,7 @@ fn flush(app: &AppHandle, shared: &Shared, pending: &mut u32, typed: &mut bool, 
         } else {
             let paused = core.counting_paused();
             if !paused && *pending > 0 {
-                core.add_words(*pending);
+                finished = core.add_words(*pending);
             }
             let snap = core.snapshot(*typed && !paused);
             *pending = 0;
@@ -143,6 +144,9 @@ fn flush(app: &AppHandle, shared: &Shared, pending: &mut u32, typed: &mut bool, 
     };
     if let Some(snap) = snapshot {
         crate::publish(app, &snap);
+    }
+    for done in finished {
+        let _ = app.emit("assignmentFinished", done);
     }
     crate::state::persist(shared, false);
 }

@@ -55,7 +55,32 @@ const GLYPHS: Record<string, string> = {
   "'": "#|#|.|.|.|.|.",
 };
 
+// Placeholder 3x5 font for dense text (menus). Uppercase only.
+const SMALL: Record<string, string> = {
+  A: ".#.|#.#|###|#.#|#.#", B: "##.|#.#|##.|#.#|##.", C: ".##|#..|#..|#..|.##",
+  D: "##.|#.#|#.#|#.#|##.", E: "###|#..|##.|#..|###", F: "###|#..|##.|#..|#..",
+  G: ".##|#..|#.#|#.#|.##", H: "#.#|#.#|###|#.#|#.#", I: "###|.#.|.#.|.#.|###",
+  J: "..#|..#|..#|#.#|.#.", K: "#.#|#.#|##.|#.#|#.#", L: "#..|#..|#..|#..|###",
+  M: "#.#|###|###|#.#|#.#", N: "##.|#.#|#.#|#.#|#.#", O: ".#.|#.#|#.#|#.#|.#.",
+  P: "##.|#.#|##.|#..|#..", Q: ".#.|#.#|#.#|##.|.##", R: "##.|#.#|##.|#.#|#.#",
+  S: ".##|#..|.#.|..#|##.", T: "###|.#.|.#.|.#.|.#.", U: "#.#|#.#|#.#|#.#|###",
+  V: "#.#|#.#|#.#|#.#|.#.", W: "#.#|#.#|###|###|#.#", X: "#.#|#.#|.#.|#.#|#.#",
+  Y: "#.#|#.#|.#.|.#.|.#.", Z: "###|..#|.#.|#..|###",
+  "0": "###|#.#|#.#|#.#|###", "1": ".#.|##.|.#.|.#.|###", "2": "##.|..#|.#.|#..|###",
+  "3": "##.|..#|.#.|..#|##.", "4": "#.#|#.#|###|..#|..#", "5": "###|#..|##.|..#|##.",
+  "6": ".##|#..|###|#.#|###", "7": "###|..#|.#.|.#.|.#.", "8": "###|#.#|###|#.#|###",
+  "9": "###|#.#|###|..#|##.",
+  " ": "..|..|..|..|..", ".": ".|.|.|.|#", ",": ".|.|.|#|#", "/": "..#|..#|.#.|#..|#..",
+  ":": ".|#|.|#|.", "-": "...|...|###|...|...", "+": "...|.#.|###|.#.|...",
+  "<": "..#|.#.|#..|.#.|..#", ">": "#..|.#.|..#|.#.|#..", "'": "#|#|.|.|.",
+  "(": ".#|#.|#.|#.|.#", ")": "#.|.#|.#|.#|#.", "?": "##.|..#|.#.|...|.#.",
+  "!": "#|#|#|.|#", "%": "#.#|..#|.#.|#..|#.#",
+};
+
+export type FontSize = "big" | "small";
+
 export const FONT_HEIGHT = 7;
+export const SMALL_HEIGHT = 5;
 export const LETTER_SPACING = 1;
 
 export interface Glyph {
@@ -66,23 +91,40 @@ export interface Glyph {
 
 const cache = new Map<string, Glyph>();
 
-export function glyph(ch: string): Glyph {
-  const key = ch in GLYPHS ? ch : ch.toUpperCase() in GLYPHS ? ch.toUpperCase() : "?";
-  let g = cache.get(key);
+export function glyph(ch: string, size: FontSize = "big"): Glyph {
+  const table = size === "small" ? SMALL : GLYPHS;
+  const key = ch in table ? ch : ch.toUpperCase() in table ? ch.toUpperCase() : "?";
+  const cacheKey = `${size}:${key}`;
+  let g = cache.get(cacheKey);
   if (!g) {
-    const rows = GLYPHS[key].split("|");
+    const rows = table[key].split("|");
     const pixels: [number, number][] = [];
     rows.forEach((row, y) => {
       for (let x = 0; x < row.length; x++) if (row[x] === "#") pixels.push([x, y]);
     });
     g = { width: rows[0].length, pixels };
-    cache.set(key, g);
+    cache.set(cacheKey, g);
   }
   return g;
 }
 
-export function textWidth(text: string): number {
+export function textWidth(text: string, size: FontSize = "big"): number {
   let w = 0;
-  for (const ch of text) w += glyph(ch).width + LETTER_SPACING;
+  for (const ch of text) w += glyph(ch, size).width + LETTER_SPACING;
   return Math.max(0, w - LETTER_SPACING);
+}
+
+/** Splits text into lines that fit `width` pixels. */
+export function wrap(text: string, width: number, size: FontSize = "small"): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && textWidth(next, size) > width) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  return lines;
 }

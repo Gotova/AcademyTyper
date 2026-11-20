@@ -305,35 +305,28 @@ impl GameState {
         BASE_CROWNS_PER_WORD * (1.0 + QUILL_BONUS_PER_LEVEL * self.upgrades.quill as f64)
     }
 
-    /// Counts `n` real words: earns Crowns and fills the active assignment. When an assignment
-    /// is finished, a new one of the same kind starts and the extra words carry over, so no
-    /// word is ever lost. Returns everything finished by these words.
-    pub fn add_words(&mut self, n: u32, day: &str) -> Vec<Finished> {
+    /// Counts `n` real words: earns Crowns and fills the active assignment. A finished
+    /// assignment goes on the shelf and the student waits for the next one to be picked; words
+    /// typed meanwhile still count for the day, the rank and Crowns.
+    pub fn add_words(&mut self, n: u32, day: &str) -> Option<Finished> {
         let earned = n as f64 * self.crowns_per_word() + self.crown_fraction;
         self.crowns += earned.floor() as u64;
         self.crown_fraction = earned.fract();
 
-        let mut finished = Vec::new();
-        let mut remaining = n;
-        while remaining > 0 {
-            let Some(a) = self.assignment.as_mut() else { break };
-            let target = a.tier.words();
-            let used = remaining.min(target - a.words.min(target));
-            a.words += used;
-            remaining -= used;
-            if a.words < target {
-                break;
-            }
-            let (tier, subject) = (a.tier, a.subject);
-            let grade = Grade::from_roll(self.next_random(), self.upgrades.insight);
-            let crowns = (tier.base_payout() as f64 * grade.payout_multiplier()).round() as u64;
-            self.crowns += crowns;
-            let done = Finished { tier, subject, grade, crowns, day: day.to_string() };
-            self.shelf.push(done.clone());
-            finished.push(done);
-            self.assignment = Some(Assignment { tier, subject, words: 0 });
+        let a = self.assignment.as_mut()?;
+        let target = a.tier.words();
+        a.words = (a.words + n).min(target);
+        if a.words < target {
+            return None;
         }
-        finished
+        let (tier, subject) = (a.tier, a.subject);
+        self.assignment = None;
+        let grade = Grade::from_roll(self.next_random(), self.upgrades.insight);
+        let crowns = (tier.base_payout() as f64 * grade.payout_multiplier()).round() as u64;
+        self.crowns += crowns;
+        let done = Finished { tier, subject, grade, crowns, day: day.to_string() };
+        self.shelf.push(done.clone());
+        Some(done)
     }
 
     /// Starts a new assignment. Progress on the current one is dropped (its words still
@@ -442,20 +435,21 @@ mod tests {
     #[test]
     fn words_fill_the_assignment_one_to_one() {
         let mut g = GameState::default();
-        assert!(g.add_words(299, "d").is_empty());
+        assert!(g.add_words(299, "d").is_none());
         assert_eq!(g.assignment.as_ref().unwrap().words, 299);
-        let done = g.add_words(1, "d");
-        assert_eq!(done.len(), 1);
-        assert_eq!(g.assignment.as_ref().unwrap().words, 0);
+        assert!(g.add_words(1, "d").is_some());
     }
 
     #[test]
-    fn extra_words_carry_into_the_next_assignment() {
+    fn finished_assignment_waits_for_the_next_pick() {
         let mut g = GameState::default();
-        let done = g.add_words(700, "d"); // 300 + 300 + 100
-        assert_eq!(done.len(), 2);
-        assert_eq!(g.assignment.as_ref().unwrap().words, 100);
-        assert_eq!(g.shelf.len(), 2);
+        assert!(g.add_words(700, "d").is_some());
+        assert!(g.assignment.is_none());
+        assert_eq!(g.shelf.len(), 1);
+        // words keep earning Crowns while nothing is assigned
+        let before = g.crowns;
+        assert!(g.add_words(100, "d").is_none());
+        assert_eq!(g.crowns, before + 10);
     }
 
     #[test]
@@ -508,9 +502,12 @@ mod tests {
     fn characters_unlock_through_subject_mastery() {
         let mut g = GameState::default();
         g.upgrades.capacity = 1;
-        g.start_assignment(Tier::Essay, Subject::Evocation).unwrap();
-        g.add_words(3_000 * 4, "d");
+        for _ in 0..4 {
+            g.start_assignment(Tier::Essay, Subject::Evocation).unwrap();
+            g.add_words(3_000, "d");
+        }
         assert!(!g.unlocked_characters().contains(&"oliv"));
+        g.start_assignment(Tier::Essay, Subject::Evocation).unwrap();
         g.add_words(3_000, "d");
         assert!(g.unlocked_characters().contains(&"oliv"));
     }

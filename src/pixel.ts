@@ -3,7 +3,7 @@
 // in between) is applied there with an ordered dither, so every pixel is always exactly one of
 // the two colours, even halfway through the automatic day/night crossfade.
 
-import { FONT_HEIGHT, LETTER_SPACING, glyph, textWidth } from "./font";
+import { FONT_HEIGHT, type FontSize, LETTER_SPACING, glyph, textWidth } from "./font";
 import { CLEAR, INK as INK_PIXEL, type Sprite } from "./sprites";
 
 type RGB = [number, number, number];
@@ -107,16 +107,38 @@ export class PixelCanvas {
     }
   }
 
-  /** Draws text with the bitmap font; returns its width. */
-  text(text: string, x: number, y: number, align: Align = "left", on = 1): number {
-    const width = textWidth(text);
+  /**
+   * Draws text with a bitmap font; returns its width. `dim` draws every other pixel, which
+   * reads as grey in a two-colour palette (used for locked or unavailable items).
+   */
+  text(text: string, x: number, y: number, align: Align = "left", on = 1, size: FontSize = "big", dim = false): number {
+    const width = textWidth(text, size);
     let cx = align === "center" ? Math.round(x - width / 2) : align === "right" ? x - width : x;
     for (const ch of text) {
-      const g = glyph(ch);
-      for (const [gx, gy] of g.pixels) this.px(cx + gx, y + gy, on);
+      const g = glyph(ch, size);
+      for (const [gx, gy] of g.pixels) {
+        // Checkered "dim" text is only legible at the big size; small text stays solid.
+        if (dim && size === "big" && (cx + gx + y + gy) % 2) continue;
+        this.px(cx + gx, y + gy, on);
+      }
       cx += g.width + LETTER_SPACING;
     }
     return width;
+  }
+
+  /** Small-font shorthand. */
+  small(text: string, x: number, y: number, align: Align = "left", on = 1, dim = false): number {
+    return this.text(text, x, y, align, on, "small", dim);
+  }
+
+  /** 50% checkerboard fill. */
+  dither(x: number, y: number, w: number, h: number): void {
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if ((i + j) % 2 === 0) this.px(i, j);
+  }
+
+  /** Tiny 5x4 crown icon (the currency). */
+  crown(x: number, y: number): void {
+    for (const [i, j] of [[0, 0], [2, 0], [4, 0], [0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [0, 2], [1, 2], [2, 2], [3, 2], [4, 2]]) this.px(x + i, y + j + 1);
   }
 
   get fontHeight(): number {

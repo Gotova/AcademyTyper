@@ -122,7 +122,12 @@ effect disappears ("no obvious tells"), and at **Pinnacle** something quietly re
 distracting, and a setting turns it off.
 
 ### 5.2 Assignments
-You pick an assignment (tier and subject) and fill it with real words. Finishing one pays Crowns based on its grade.
+You pick an assignment (tier and subject) in the spellbook and fill it with real words. Finishing one pays Crowns
+based on its grade, puts it on the shelf, and the student then waits for you to pick the next one. Words typed
+meanwhile still count for the day, the rank and Crowns.
+
+**UI (decided):** full mode has a switchable footer (click to flip between assignment and today) and a spellbook
+menu: an open book over the scene with bookmark tabs for Assignments, Upgrades, Shelf, Characters and Settings.
 
 | Tier | Words | Needs |
 |---|---|---|

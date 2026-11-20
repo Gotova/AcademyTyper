@@ -78,6 +78,7 @@ export const setFaded = (faded: boolean) => invoke<void>("set_faded", { faded })
 export const onStats = (cb: (s: Snapshot) => void) => listen<Snapshot>("stats", (e) => cb(e.payload));
 
 export const getGame = () => invoke<GameDetails>("get_game");
+export const updateSettings = (patch: Partial<Settings>) => invoke<void>("update_settings", { patch });
 export const startAssignment = (tier: Tier, subject: Subject) => invoke<void>("start_assignment", { tier, subject });
 export const buyUpgrade = (upgrade: Upgrade) => invoke<number>("buy_upgrade", { upgrade });
 export const onAssignmentFinished = (cb: (f: Finished) => void) =>

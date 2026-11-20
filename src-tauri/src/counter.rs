@@ -121,7 +121,7 @@ fn worker(app: AppHandle, shared: Shared, rx: Receiver<RawKey>) {
 }
 
 fn flush(app: &AppHandle, shared: &Shared, pending: &mut u32, typed: &mut bool, last_day: &mut String) {
-    let mut finished = Vec::new();
+    let mut finished = None;
     let snapshot = {
         let mut core = shared.lock().unwrap();
         let day = day_key(core.data.settings.day_rollover_hour);
@@ -145,7 +145,7 @@ fn flush(app: &AppHandle, shared: &Shared, pending: &mut u32, typed: &mut bool, 
     if let Some(snap) = snapshot {
         crate::publish(app, &snap);
     }
-    for done in finished {
+    if let Some(done) = finished {
         let _ = app.emit("assignmentFinished", done);
     }
     crate::state::persist(shared, false);

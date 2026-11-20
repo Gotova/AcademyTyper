@@ -204,7 +204,7 @@ impl Core {
 
     /// Counts real words everywhere: today, lifetime, and the game. Returns any assignments
     /// these words finished.
-    pub fn add_words(&mut self, n: u32) -> Vec<Finished> {
+    pub fn add_words(&mut self, n: u32) -> Option<Finished> {
         let key = day_key(self.data.settings.day_rollover_hour);
         *self.data.days.entry(key.clone()).or_insert(0) += n;
         self.data.lifetime_words += n as u64;

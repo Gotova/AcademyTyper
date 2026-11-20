@@ -84,6 +84,70 @@ fn buy_upgrade(app: AppHandle, upgrade: game::Upgrade) -> Result<u32, String> {
     Ok(level)
 }
 
+/// Fields the settings page may change; anything left out stays as it is.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SettingsPatch {
+    theme: Option<state::Theme>,
+    dark_from: Option<String>,
+    light_from: Option<String>,
+    daily_goal: Option<u32>,
+    fullscreen_auto_hide: Option<bool>,
+    paused: Option<bool>,
+}
+
+fn valid_time(t: &str) -> bool {
+    let mut parts = t.split(':');
+    matches!(
+        (parts.next().and_then(|h| h.parse::<u32>().ok()), parts.next().and_then(|m| m.parse::<u32>().ok()), parts.next()),
+        (Some(h), Some(m), None) if h < 24 && m < 60
+    )
+}
+
+#[tauri::command]
+fn update_settings(app: AppHandle, patch: SettingsPatch) -> Result<(), String> {
+    {
+        let shared = app.state::<Shared>();
+        let mut core = shared.lock().unwrap();
+        let s = &mut core.data.settings;
+        if let Some(v) = patch.theme {
+            s.theme = v;
+        }
+        if let Some(v) = patch.dark_from {
+            if !valid_time(&v) {
+                return Err(format!("invalid time {v}"));
+            }
+            s.dark_from = v;
+        }
+        if let Some(v) = patch.light_from {
+            if !valid_time(&v) {
+                return Err(format!("invalid time {v}"));
+            }
+            s.light_from = v;
+        }
+        if let Some(v) = patch.daily_goal {
+            s.daily_goal = v.clamp(50, 100_000);
+        }
+        if let Some(v) = patch.fullscreen_auto_hide {
+            s.fullscreen_auto_hide = v;
+        }
+        if let Some(v) = patch.paused {
+            s.paused = v;
+        }
+        core.dirty = true;
+    }
+    tray::sync_menu(&app);
+    publish_now(&app);
+    Ok(())
+}
+
+/// Debug builds only: ACADEMYTYPER_DEBUG_PAGE=<page> opens the spellbook on that page at start
+/// (for screenshot checks without clicking).
+#[tauri::command]
+fn debug_page() -> Option<String> {
+    if cfg!(debug_assertions) { std::env::var("ACADEMYTYPER_DEBUG_PAGE").ok() } else { None }
+}
+
 /// Small mode has fully dissolved (hide it so it can't catch clicks) or is coming back.
 #[tauri::command]
 fn set_faded(window: WebviewWindow, shared: State<Shared>, faded: bool) {
@@ -121,7 +185,9 @@ fn main() {
             set_faded,
             get_game,
             start_assignment,
-            buy_upgrade
+            buy_upgrade,
+            update_settings,
+            debug_page
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

@@ -45,6 +45,9 @@ struct GameDetails {
     state: game::GameState,
     upgrade_costs: [Option<u64>; 3],
     unlocked_characters: Vec<&'static str>,
+    /// Ritual rules and the locations it unlocks, so the UI never hard-codes them.
+    ritual_rules: [u64; 4],
+    locations: Vec<(&'static str, u32)>,
 }
 
 #[tauri::command]
@@ -56,6 +59,8 @@ fn get_game(shared: State<Shared>) -> GameDetails {
         state: g.clone(),
         upgrade_costs: [cost(game::Upgrade::Quill), cost(game::Upgrade::Insight), cost(game::Upgrade::Capacity)],
         unlocked_characters: g.unlocked_characters(),
+        ritual_rules: [game::RITUAL_SECS, game::RITUAL_WARN_SECS, game::RITUAL_BREAK_SECS, game::RITUAL_CROWNS],
+        locations: game::LOCATIONS.to_vec(),
     }
 }
 
@@ -82,6 +87,33 @@ fn buy_upgrade(app: AppHandle, upgrade: game::Upgrade) -> Result<u32, String> {
     };
     publish_now(&app);
     Ok(level)
+}
+
+#[tauri::command]
+fn start_ritual(app: AppHandle) -> Result<(), String> {
+    {
+        let shared = app.state::<Shared>();
+        let mut core = shared.lock().unwrap();
+        core.data.game.start_ritual(game::unix_now()).map_err(|e| format!("{e:?}"))?;
+        core.dirty = true;
+    }
+    state::persist(&app.state::<Shared>(), true);
+    publish_now(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn abandon_ritual(app: AppHandle) -> Result<(), String> {
+    let end = {
+        let shared = app.state::<Shared>();
+        let mut core = shared.lock().unwrap();
+        let end = core.data.game.abandon_ritual().map_err(|e| format!("{e:?}"))?;
+        core.dirty = true;
+        end
+    };
+    let _ = app.emit("ritualEnded", end);
+    publish_now(&app);
+    Ok(())
 }
 
 /// Fields the settings page may change; anything left out stays as it is.
@@ -194,7 +226,9 @@ fn main() {
             buy_upgrade,
             update_settings,
             debug_page,
-            debug_time
+            debug_time,
+            start_ritual,
+            abandon_ritual
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

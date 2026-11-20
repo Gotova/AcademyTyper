@@ -4,8 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   type Finished, type GameDetails, type Settings, type Snapshot, buyUpgrade, fmt, getGame, getSnapshot,
-  onAssignmentFinished, onStats, setMode, startAssignment, updateSettings,
+  abandonRitual, onAssignmentFinished, onRitualEnded, onStats, setMode, startAssignment, startRitual, updateSettings,
 } from "./api";
+import { DEFAULT_RULES, type RitualRules, drawRunes, formatClock, isWarning, secondsLeft } from "./ritual";
 import { type BookState, type Region, drawBook, newBookState } from "./book";
 import { textWidth } from "./font";
 import { GRADE_NAME, TIER_NAME } from "./names";
@@ -25,7 +26,7 @@ const TYPING_MS = 1200; // pose stays "typing" this long after the last word key
 const SLEEP_MS = 60_000; // falls asleep after a minute without typing
 const NOTICE_MS = 8_000; // how long "assignment finished" stays in the footer
 
-type Footer = "assignment" | "today";
+type Footer = "assignment" | "today" | "ritual";
 
 const BTN_W = 11;
 const BTN_H = 9;
@@ -50,6 +51,9 @@ export async function startFull(root: HTMLElement): Promise<void> {
   const book: BookState = newBookState();
   let regions: Region[] = [];
   let hover: string | null = null;
+  let rules: RitualRules = DEFAULT_RULES;
+  void getGame().then((g) => (rules = g.ritualRules));
+  if (snap.game.ritual) footer = "ritual";
 
   const refreshGame = async () => {
     game = await getGame();
@@ -78,6 +82,14 @@ export async function startFull(root: HTMLElement): Promise<void> {
     },
     buyUpgrade: (u: Parameters<typeof buyUpgrade>[0]) => void buyUpgrade(u).then(refreshGame),
     updateSettings: (patch: Partial<Settings>) => void updateSettings(patch),
+    startRitual: () => {
+      void startRitual().then(() => {
+        bookOpen = false;
+        footer = "ritual";
+        tick();
+      });
+    },
+    abandonRitual: () => void abandonRitual(),
     redraw: () => render(),
   };
 
@@ -136,19 +148,22 @@ export async function startFull(root: HTMLElement): Promise<void> {
     else pc.small(rank, 5, 4);
   }
 
+  const footerTabs = (): Footer[] => (snap.game.ritual ? ["assignment", "today", "ritual"] : ["assignment", "today"]);
+
   function footerBar(now: number): void {
     // Bottom strip over the scene
     const y0 = H - BOTTOM_H;
     pc.rect(1, y0, W - 2, BOTTOM_H - 1, 0);
     pc.rect(1, y0 - 1, W - 2, 1);
     if (notice && now < notice.until) {
-      pc.text(`FINISHED! ${notice.text}`, 5, y0 + 2);
+      pc.text(notice.text, 5, y0 + 2);
       return;
     }
     // Tabs: active one inverted. Click anywhere in the strip to switch.
     let x = 5;
-    for (const tab of ["assignment", "today"] as Footer[]) {
-      const label = tab === "assignment" ? "ASSIGNMENT" : "TODAY";
+    if (footer === "ritual" && !snap.game.ritual) footer = "assignment";
+    for (const tab of footerTabs()) {
+      const label = tab.toUpperCase();
       const w = textWidth(label, "small");
       if (footer === tab) pc.rect(x - 1, y0 + 2, w + 2, 7, 1);
       pc.small(label, x, y0 + 3, "left", footer === tab ? 0 : 1);
@@ -156,7 +171,12 @@ export async function startFull(root: HTMLElement): Promise<void> {
     }
     let value = "";
     let progress = 0;
-    if (footer === "today") {
+    const ritual = snap.game.ritual;
+    if (footer === "ritual" && ritual) {
+      const left = secondsLeft(ritual, rules);
+      value = formatClock(left);
+      progress = 1 - left / rules[0];
+    } else if (footer === "today") {
       value = snap.paused ? "PAUSED" : `${fmt(snap.today)} / ${fmt(snap.goal)}`;
       progress = snap.goal > 0 ? snap.today / snap.goal : 1;
     } else if (snap.game.assignment) {
@@ -177,7 +197,10 @@ export async function startFull(root: HTMLElement): Promise<void> {
       x: 1, y: y0 - 1, w: W - 2, h: BOTTOM_H,
       action: () => {
         if (footer === "assignment" && !snap.game.assignment) openBook("assignments");
-        else footer = footer === "assignment" ? "today" : "assignment";
+        else {
+          const tabs = footerTabs();
+          footer = tabs[(tabs.indexOf(footer) + 1) % tabs.length];
+        }
         render();
       },
     });
@@ -187,6 +210,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
     regions = [];
     pc.clear();
     drawScene(pc, 0, 0, { pose: pose(now), frame, upgrades: snap.game.upgrades }, art);
+    if (snap.game.ritual && !bookOpen) drawRunes(pc, now, isWarning(snap.game.ritual, rules));
     header();
     footerBar(now);
     if (bookOpen) drawBook(pc, book, snap, game, actions, hover, regions);
@@ -247,11 +271,13 @@ export async function startFull(root: HTMLElement): Promise<void> {
     render(now);
     const p = pose(now);
     let delay: number;
-    if (bookOpen) delay = 60_000;
+    if (bookOpen) delay = snap.game.ritual && book.page === "ritual" ? 1_000 : 60_000;
+    else if (snap.game.ritual) delay = 125; // rising runes
     else if (p === "typing") delay = 125;
     else if (p === "sleeping") delay = 350;
     else delay = Math.min(lastTyped + SLEEP_MS - now, 4_000); // sky clouds drift slowly
     if (!bookOpen && p === "sleeping") delay = Math.min(delay, 350);
+    if (snap.game.ritual && footer === "ritual") delay = Math.min(delay, 1_000); // countdown
     if (notice && now < notice.until) delay = Math.min(delay, notice.until - now + 10);
     if (snap.settings.theme === "auto") delay = Math.min(delay, themeChanging(snap.settings) ? 5_000 : 30_000);
     timer = window.setTimeout(tick, Math.max(16, delay));
@@ -268,8 +294,18 @@ export async function startFull(root: HTMLElement): Promise<void> {
     tick();
   });
   await onAssignmentFinished((f: Finished) => {
-    notice = { text: `${TIER_NAME[f.tier]}: ${GRADE_NAME[f.grade]} +${fmt(f.crowns)}`, until: performance.now() + NOTICE_MS };
+    notice = { text: `FINISHED! ${TIER_NAME[f.tier]}: ${GRADE_NAME[f.grade]} +${fmt(f.crowns)}`, until: performance.now() + NOTICE_MS };
     footer = "assignment";
+    tick();
+  });
+
+  await onRitualEnded((e) => {
+    notice = {
+      text: e.outcome === "completed" ? `RITUAL COMPLETE! +${fmt(e.crowns)} CROWNS` : "THE RITUAL BROKE.",
+      until: performance.now() + NOTICE_MS,
+    };
+    footer = "assignment";
+    void refreshGame();
     tick();
   });
 

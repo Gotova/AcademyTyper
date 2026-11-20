@@ -205,11 +205,11 @@ Only these characters come from the D&D campaign. No other campaign content is u
 
 ## 7. Focus ritual
 
-- Started **manually**. Lasts **exactly 60 minutes** and can't be paused.
+- Started **manually** from the Ritual page in the spellbook. Lasts **exactly 60 minutes** and can't be paused.
 - During the ritual:
-  - A magic circle appears under the desk.
-  - Runes drift up with each word and the quill glows.
-  - In small mode, sparkles orbit the numbers.
+  - Little runes rise from the open book (runes only, no circle; decided).
+  - The bottom strip gets a RITUAL view with the countdown.
+  - In small mode, sparkles orbit the numbers (not built yet).
 - Idle rules:
   - After 2 min without typing, the candles flicker as a warning.
   - After 5 min without typing, the ritual breaks and the bonus is lost.

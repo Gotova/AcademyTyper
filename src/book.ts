@@ -3,6 +3,7 @@
 // canvas; clickable areas are returned as regions.
 
 import type { GameDetails, Settings, Snapshot, Subject, Tier, Upgrade } from "./api";
+import { DEFAULT_RULES, formatClock, secondsLeft } from "./ritual";
 import { wrap } from "./font";
 import {
   CHARACTERS, GRADE_NAME, MASTERY_FOR_CHARACTER, SUBJECTS, SUBJECT_NAME, TIERS, TIER_CAPACITY, TIER_NAME,
@@ -10,8 +11,8 @@ import {
 } from "./names";
 import type { PixelCanvas } from "./pixel";
 
-export type Page = "assignments" | "upgrades" | "shelf" | "characters" | "settings";
-const PAGES: Page[] = ["assignments", "upgrades", "shelf", "characters", "settings"];
+export type Page = "assignments" | "ritual" | "upgrades" | "shelf" | "characters" | "settings";
+const PAGES: Page[] = ["assignments", "ritual", "upgrades", "shelf", "characters", "settings"];
 
 export interface Region {
   id: string;
@@ -28,6 +29,8 @@ export interface BookState {
   subject: Subject;
   upgrade: Upgrade;
   character: number;
+  /** Abandon needs a second click. */
+  confirmAbandon: boolean;
 }
 
 export const newBookState = (): BookState => ({
@@ -36,16 +39,19 @@ export const newBookState = (): BookState => ({
   subject: "sorcery",
   upgrade: "quill",
   character: 0,
+  confirmAbandon: false,
 });
 
 export interface BookActions {
   startAssignment(tier: Tier, subject: Subject): void;
   buyUpgrade(u: Upgrade): void;
   updateSettings(patch: Partial<Settings>): void;
+  startRitual(): void;
+  abandonRitual(): void;
   redraw(): void;
 }
 
-// Geometry (native pixels inside the 168 x 136 window)
+// Geometry (native pixels inside the 256 x 144 window)
 const BX = 10, BY = 14, BW = 226, BH = 116;
 const SPINE = BX + 113;
 const LX = BX + 6, RX = SPINE + 6, PW = 100;
@@ -83,6 +89,7 @@ export function drawBook(
   const ui = new Ui(pc, hover, regions);
   switch (st.page) {
     case "assignments": return assignmentsPage(ui, st, snap, game, act);
+    case "ritual": return ritualPage(ui, st, snap, game, act);
     case "upgrades": return upgradesPage(ui, st, snap, game, act);
     case "shelf": return shelfPage(ui, game);
     case "characters": return charactersPage(ui, st, game, act);
@@ -154,6 +161,7 @@ function tabIcon(pc: PixelCanvas, page: Page, x: number, y: number, on: number):
     shelf: "##.##|##.##|##.##|##.##|#####", // books
     characters: ".###.|#.#.#|#####|#...#|.###.", // face
     settings: "#.#.#|.###.|##.##|.###.|#.#.#", // gear
+    ritual: "..#..|.#.#.|#####|.#.#.|..#..", // rune
   };
   icons[page].split("|").forEach((row, j) => {
     for (let i = 0; i < row.length; i++) if (row[i] === "#") pc.px(x + i, y + j, on);
@@ -328,4 +336,48 @@ function settingsPage(ui: Ui, s: Settings, act: BookActions): void {
     timeRow("LIGHT FROM", "lightFrom", BY + 34);
   }
   ui.para("CTRL+ALT+W SWITCHES BETWEEN FULL, SMALL AND TRAY.", RX, BY + 82);
+}
+
+function ritualPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails | null, act: BookActions): void {
+  const pc = ui.pc;
+  const rules = game?.ritualRules ?? DEFAULT_RULES;
+  const [secs, warn, brk, bonus] = rules;
+  ui.title("FOCUS RITUAL");
+  let y = ui.para(
+    `WRITE FOR ${secs / 60} MINUTES WITHOUT STOPPING. AFTER ${warn / 60} MINUTES WITHOUT A WORD THE RUNES ` +
+      `FLICKER. AFTER ${brk / 60} MINUTES THE RITUAL BREAKS.`,
+    LX,
+    BY + 18,
+  );
+  y = ui.para(`A COMPLETED RITUAL EARNS ${bonus} CROWNS AND COUNTS TOWARD NEW PLACES TO STUDY.`, LX, y + 4);
+  ui.para("IT DOES NOT CHANGE YOUR STREAK.", LX, y + 4);
+
+  const done = snap.game.ritualsCompleted;
+  pc.small(`COMPLETED: ${done}`, RX, BY + 4);
+  pc.rect(RX, BY + 10, PW - 2, 1);
+  const locations = game?.locations ?? [];
+  locations.forEach(([name, need], i) => {
+    const ry = BY + 14 + i * 8;
+    const open = done >= need;
+    pc.small(name.toUpperCase(), RX, ry);
+    pc.small(open ? "OPEN" : String(need), RX + PW - 2, ry, "right");
+  });
+
+  const r = snap.game.ritual;
+  if (!r) {
+    st.confirmAbandon = false;
+    ui.button("ritual-start", RX - 1, BY + 96, PW + 1, "BEGIN RITUAL", true, () => act.startRitual());
+    return;
+  }
+  pc.small(`TIME LEFT ${formatClock(secondsLeft(r, rules))}`, RX, BY + 86);
+  const label = st.confirmAbandon ? "CLICK AGAIN TO ABANDON" : "ABANDON";
+  ui.button("ritual-abandon", RX - 1, BY + 96, PW + 1, label, true, () => {
+    if (st.confirmAbandon) {
+      st.confirmAbandon = false;
+      act.abandonRitual();
+    } else {
+      st.confirmAbandon = true;
+      act.redraw();
+    }
+  });
 }

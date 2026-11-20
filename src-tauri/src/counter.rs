@@ -122,6 +122,7 @@ fn worker(app: AppHandle, shared: Shared, rx: Receiver<RawKey>) {
 
 fn flush(app: &AppHandle, shared: &Shared, pending: &mut u32, typed: &mut bool, last_day: &mut String) {
     let mut finished = None;
+    let ritual_end;
     let snapshot = {
         let mut core = shared.lock().unwrap();
         let day = day_key(core.data.settings.day_rollover_hour);
@@ -129,13 +130,18 @@ fn flush(app: &AppHandle, shared: &Shared, pending: &mut u32, typed: &mut bool, 
         if day_changed {
             *last_day = day;
         }
-        if *pending == 0 && !*typed && !day_changed {
+        let paused = core.counting_paused();
+        if !paused && *pending > 0 {
+            finished = core.add_words(*pending);
+        }
+        // Checked on every flush, including the idle wake-ups every 20 s.
+        ritual_end = core.data.game.check_ritual(crate::game::unix_now());
+        if ritual_end.is_some() {
+            core.dirty = true;
+        }
+        if *pending == 0 && !*typed && !day_changed && ritual_end.is_none() {
             None
         } else {
-            let paused = core.counting_paused();
-            if !paused && *pending > 0 {
-                finished = core.add_words(*pending);
-            }
             let snap = core.snapshot(*typed && !paused);
             *pending = 0;
             *typed = false;
@@ -147,6 +153,9 @@ fn flush(app: &AppHandle, shared: &Shared, pending: &mut u32, typed: &mut bool, 
     }
     if let Some(done) = finished {
         let _ = app.emit("assignmentFinished", done);
+    }
+    if let Some(end) = ritual_end {
+        let _ = app.emit("ritualEnded", end);
     }
     crate::state::persist(shared, false);
 }

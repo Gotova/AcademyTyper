@@ -37,7 +37,20 @@ export interface GameView {
   nextRankAt: number | null;
   assignment: { tier: Tier; subject: Subject; words: number; target: number } | null;
   upgrades: Upgrades;
+  /** Running focus ritual (times in Unix seconds), or null. */
+  ritual: Ritual | null;
+  ritualsCompleted: number;
 }
+
+export interface Ritual {
+  started: number;
+  lastWord: number;
+  words: number;
+}
+
+export type RitualEnd =
+  | { outcome: "completed"; crowns: number; words: number }
+  | { outcome: "broken"; words: number };
 
 export interface Finished {
   tier: Tier;
@@ -58,6 +71,10 @@ export interface GameDetails {
   /** Next level price for quill, insight, capacity (null at max). */
   upgradeCosts: [number | null, number | null, number | null];
   unlockedCharacters: string[];
+  /** [duration, warn after, break after, bonus Crowns] in seconds / Crowns. */
+  ritualRules: [number, number, number, number];
+  /** [name, completed rituals needed] in unlock order. */
+  locations: [string, number][];
 }
 
 export interface Snapshot {
@@ -81,7 +98,10 @@ export const getGame = () => invoke<GameDetails>("get_game");
 export const updateSettings = (patch: Partial<Settings>) => invoke<void>("update_settings", { patch });
 export const startAssignment = (tier: Tier, subject: Subject) => invoke<void>("start_assignment", { tier, subject });
 export const buyUpgrade = (upgrade: Upgrade) => invoke<number>("buy_upgrade", { upgrade });
-export const onAssignmentFinished = (cb: (f: Finished) => void) =>
+export const startRitual = () => invoke<void>("start_ritual");
+export const abandonRitual = () => invoke<void>("abandon_ritual");
+export const onRitualEnded = (cb: (e: RitualEnd) => void) => listen<RitualEnd>("ritualEnded", (e) => cb(e.payload));
+export const onAssignmentFinished =(cb: (f: Finished) => void) =>
   listen<Finished>("assignmentFinished", (e) => cb(e.payload));
 
 export const fmt =(n: number) => n.toLocaleString("en-US");

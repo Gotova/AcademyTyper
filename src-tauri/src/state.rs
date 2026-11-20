@@ -209,6 +209,7 @@ impl Core {
         *self.data.days.entry(key.clone()).or_insert(0) += n;
         self.data.lifetime_words += n as u64;
         self.dirty = true;
+        self.data.game.ritual_words(n, crate::game::unix_now());
         self.data.game.add_words(n, &key)
     }
 

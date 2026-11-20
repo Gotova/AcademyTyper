@@ -260,6 +260,46 @@ impl Upgrades {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Focus ritual
+// ---------------------------------------------------------------------------------------------
+
+/// One hour, no pausing.
+pub const RITUAL_SECS: u64 = 60 * 60;
+/// No word for this long: the magic flickers (shown by the UI).
+pub const RITUAL_WARN_SECS: u64 = 2 * 60;
+/// No word for this long: the ritual breaks.
+pub const RITUAL_BREAK_SECS: u64 = 5 * 60;
+/// Bonus for completing a ritual.
+pub const RITUAL_CROWNS: u64 = 150;
+
+/// Completed rituals needed for each location, in order.
+pub const LOCATIONS: [(&str, u32); 7] = [
+    ("Dorm room", 0),
+    ("Library", 3),
+    ("Alchemy lab", 10),
+    ("Greenhouse", 20),
+    ("Astronomy tower", 35),
+    ("Great hall", 50),
+    ("Principal's office", 200),
+];
+
+/// A running ritual. Times are Unix seconds so it survives restarts.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Ritual {
+    pub started: u64,
+    pub last_word: u64,
+    pub words: u32,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(tag = "outcome", rename_all = "camelCase")]
+pub enum RitualEnd {
+    Completed { crowns: u64, words: u32 },
+    Broken { words: u32 },
+}
+
+// ---------------------------------------------------------------------------------------------
 // Game state
 // ---------------------------------------------------------------------------------------------
 
@@ -275,6 +315,8 @@ pub struct GameState {
     pub upgrades: Upgrades,
     /// Completed one-hour focus rituals (unlock locations).
     pub rituals_completed: u32,
+    /// The ritual in progress, if any.
+    pub ritual: Option<Ritual>,
     /// State of the small random generator used for grades.
     pub rng: u64,
 }
@@ -288,6 +330,7 @@ impl Default for GameState {
             shelf: Vec::new(),
             upgrades: Upgrades::default(),
             rituals_completed: 0,
+            ritual: None,
             rng: 0x2545_F491_4F6C_DD1D,
         }
     }
@@ -298,6 +341,54 @@ pub enum GameError {
     TierLocked,
     MaxLevel,
     NotEnoughCrowns,
+    RitualRunning,
+    NoRitual,
+}
+
+impl GameState {
+    pub fn start_ritual(&mut self, now: u64) -> Result<(), GameError> {
+        if self.ritual.is_some() {
+            return Err(GameError::RitualRunning);
+        }
+        self.ritual = Some(Ritual { started: now, last_word: now, words: 0 });
+        Ok(())
+    }
+
+    /// Words typed during a ritual keep it alive.
+    pub fn ritual_words(&mut self, n: u32, now: u64) {
+        if let Some(r) = self.ritual.as_mut() {
+            if now < r.started + RITUAL_SECS {
+                r.words += n;
+                r.last_word = now;
+            }
+        }
+    }
+
+    /// Ends the ritual when its hour is up (completed) or after a too-long silence (broken).
+    /// Safe to call at any interval: gaps are measured from the last word.
+    pub fn check_ritual(&mut self, now: u64) -> Option<RitualEnd> {
+        let r = self.ritual.clone()?;
+        let end = r.started + RITUAL_SECS;
+        let silent_until = now.min(end);
+        let end = if silent_until.saturating_sub(r.last_word) >= RITUAL_BREAK_SECS {
+            Some(RitualEnd::Broken { words: r.words })
+        } else if now >= end {
+            self.rituals_completed += 1;
+            self.crowns += RITUAL_CROWNS;
+            Some(RitualEnd::Completed { crowns: RITUAL_CROWNS, words: r.words })
+        } else {
+            None
+        };
+        if end.is_some() {
+            self.ritual = None;
+        }
+        end
+    }
+
+    pub fn abandon_ritual(&mut self) -> Result<RitualEnd, GameError> {
+        let r = self.ritual.take().ok_or(GameError::NoRitual)?;
+        Ok(RitualEnd::Broken { words: r.words })
+    }
 }
 
 impl GameState {
@@ -389,6 +480,15 @@ pub struct GameView {
     pub rank_from: u64,
     pub assignment: Option<AssignmentView>,
     pub upgrades: Upgrades,
+    pub ritual: Option<Ritual>,
+    pub rituals_completed: u32,
+}
+
+pub fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -416,6 +516,8 @@ impl GameState {
                 target: a.tier.words(),
             }),
             upgrades: self.upgrades.clone(),
+            ritual: self.ritual.clone(),
+            rituals_completed: self.rituals_completed,
         }
     }
 }
@@ -510,6 +612,50 @@ mod tests {
         g.start_assignment(Tier::Essay, Subject::Evocation).unwrap();
         g.add_words(3_000, "d");
         assert!(g.unlocked_characters().contains(&"oliv"));
+    }
+
+    #[test]
+    fn ritual_completes_after_an_hour_of_writing() {
+        let mut g = GameState::default();
+        g.start_ritual(1000).unwrap();
+        for t in (1000..1000 + RITUAL_SECS).step_by(60) {
+            g.ritual_words(5, t);
+            assert_eq!(g.check_ritual(t), None);
+        }
+        let end = g.check_ritual(1000 + RITUAL_SECS + 5);
+        assert!(matches!(end, Some(RitualEnd::Completed { crowns: RITUAL_CROWNS, .. })));
+        assert_eq!(g.rituals_completed, 1);
+        assert!(g.ritual.is_none());
+    }
+
+    #[test]
+    fn ritual_breaks_after_five_silent_minutes() {
+        let mut g = GameState::default();
+        g.start_ritual(0).unwrap();
+        g.ritual_words(3, 100);
+        assert_eq!(g.check_ritual(100 + RITUAL_BREAK_SECS - 1), None);
+        assert!(matches!(g.check_ritual(100 + RITUAL_BREAK_SECS), Some(RitualEnd::Broken { words: 3 })));
+        assert_eq!(g.rituals_completed, 0);
+    }
+
+    #[test]
+    fn silence_at_the_very_end_still_counts() {
+        let mut g = GameState::default();
+        g.start_ritual(0).unwrap();
+        g.ritual_words(1, RITUAL_SECS - 200); // quiet for the last 200 s: fine
+        assert!(matches!(g.check_ritual(RITUAL_SECS + 1000), Some(RitualEnd::Completed { .. })));
+        g.start_ritual(10_000).unwrap();
+        g.ritual_words(1, 10_000 + RITUAL_SECS - 400); // quiet for the last 400 s: broken
+        assert!(matches!(g.check_ritual(10_000 + RITUAL_SECS + 10), Some(RitualEnd::Broken { .. })));
+    }
+
+    #[test]
+    fn only_one_ritual_at_a_time() {
+        let mut g = GameState::default();
+        g.start_ritual(0).unwrap();
+        assert_eq!(g.start_ritual(5), Err(GameError::RitualRunning));
+        assert!(g.abandon_ritual().is_ok());
+        assert_eq!(g.abandon_ritual(), Err(GameError::NoRitual));
     }
 
     #[test]

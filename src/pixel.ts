@@ -56,8 +56,22 @@ export class PixelCanvas {
     this.ink.fill(0);
   }
 
+  private clips: { x: number; y: number; w: number; h: number }[] = [];
+
+  /** Restricts drawing to a rectangle until popClip(). */
+  pushClip(r: { x: number; y: number; w: number; h: number }): void {
+    this.clips.push(r);
+  }
+
+  popClip(): void {
+    this.clips.pop();
+  }
+
   px(x: number, y: number, on = 1): void {
-    if (x >= 0 && y >= 0 && x < this.w && y < this.h) this.ink[y * this.w + x] = on;
+    if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
+    const c = this.clips[this.clips.length - 1];
+    if (c && (x < c.x || y < c.y || x >= c.x + c.w || y >= c.y + c.h)) return;
+    this.ink[y * this.w + x] = on;
   }
 
   rect(x: number, y: number, w: number, h: number, on = 1): void {

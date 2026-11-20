@@ -1,13 +1,16 @@
-// The room scene (160 x 100). Uses sprite art from public/sprites when it's available and
-// falls back to simple drawn placeholders for anything that's missing.
+// The room scene (fills the 256 x 144 window). Uses sprite art from public/sprites when it's
+// available and falls back to simple drawn placeholders for anything that's missing. Any
+// see-through hole in the room (its window glass) shows the live sky behind it.
 
 import type { PixelCanvas } from "./pixel";
-import { type Sprite, loadSprite } from "./sprites";
+import { type Rect, drawSky, minutesNow } from "./sky";
+import { type Sprite, clearBounds, loadSprite } from "./sprites";
 
-export const SCENE_W = 160;
-export const SCENE_H = 100;
-/** y of the floor line; the desk sprite stands on it. */
-const FLOOR_Y = 86;
+export const SCENE_W = 256;
+export const SCENE_H = 144;
+/** y of the floor line where the desk stands, and the desk sprite's x (attic dorm). */
+const FLOOR_Y = 129;
+const DESK_X = 60;
 
 export type Pose = "idle" | "typing" | "sleeping";
 
@@ -19,6 +22,8 @@ export interface SceneState {
 
 export interface SceneArt {
   room?: Sprite;
+  /** Where the room's window glass is (its see-through area). */
+  window?: Rect | null;
   /** Apprentice at the desk, single frame. */
   idle?: Sprite;
   /** Writing animation strip, same frame size as `idle`. */
@@ -34,7 +39,13 @@ export async function loadSceneArt(onUpdate: (art: SceneArt) => void): Promise<v
   const art: SceneArt = {};
   const tryLoad = async (key: keyof SceneArt, url: string, frameWidth?: number) => {
     try {
-      art[key] = await loadSprite(url, frameWidth);
+      const sprite = await loadSprite(url, frameWidth);
+      if (key === "room") {
+        art.room = sprite;
+        art.window = clearBounds(sprite);
+      } else if (key !== "window") {
+        art[key] = sprite;
+      }
       onUpdate(art);
     } catch {
       // not drawn yet: keep the placeholder
@@ -49,12 +60,18 @@ export async function loadSceneArt(onUpdate: (art: SceneArt) => void): Promise<v
 }
 
 export function drawScene(pc: PixelCanvas, ox: number, oy: number, s: SceneState, art: SceneArt): void {
-  if (art.room) pc.sprite(art.room, 0, ox, oy);
-  else drawPlaceholderRoom(pc, ox, oy);
+  if (art.room) {
+    if (art.window) {
+      const now = new Date();
+      const w = art.window;
+      drawSky(pc, { x: ox + w.x, y: oy + w.y, w: w.w, h: w.h }, minutesNow(now), now.getTime() / 1000);
+    }
+    pc.sprite(art.room, 0, ox, oy);
+  } else drawPlaceholderRoom(pc, ox, oy);
 
   const desk = art.idle;
   if (!desk) return;
-  const x = ox + 32;
+  const x = ox + DESK_X;
   const y = oy + FLOOR_Y - desk.h + 1;
 
   if (s.pose === "typing" && art.typing) {

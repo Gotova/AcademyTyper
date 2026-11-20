@@ -46,9 +46,9 @@ export interface BookActions {
 }
 
 // Geometry (native pixels inside the 168 x 136 window)
-const BX = 3, BY = 15, BW = 155, BH = 119;
-const SPINE = BX + 77;
-const LX = BX + 5, RX = SPINE + 5, PW = 70;
+const BX = 10, BY = 14, BW = 226, BH = 116;
+const SPINE = BX + 113;
+const LX = BX + 6, RX = SPINE + 6, PW = 100;
 const TAB_X = BX + BW, TAB_W = 8, TAB_H = 15;
 
 export function drawBook(

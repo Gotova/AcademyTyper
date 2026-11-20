@@ -13,7 +13,7 @@ pub const FULL: &str = "full";
 pub const MINI: &str = "mini";
 
 /// Logical window sizes (native pixel art size x 2).
-const FULL_SIZE: (f64, f64) = (336.0, 272.0);
+const FULL_SIZE: (f64, f64) = (512.0, 288.0);
 const MINI_SIZE: (f64, f64) = (168.0, 40.0);
 /// Distance (logical px) at which a window snaps to a screen edge.
 const SNAP: f64 = 20.0;
@@ -135,8 +135,13 @@ fn initial_position(app: &AppHandle, label: &str, (w, h): (f64, f64)) -> (f64, f
             x >= p.x - 40 && y >= p.y && x + 40 <= p.x + s.width as i32 && y + 40 <= p.y + s.height as i32
         });
         if let Some(m) = home {
+            // Keep the whole window inside the work area (it may have grown since it was saved).
             let scale = m.scale_factor();
-            return (x as f64 / scale, y as f64 / scale);
+            let a = m.work_area();
+            let (left, top) = (a.position.x as f64 / scale, a.position.y as f64 / scale);
+            let right = left + a.size.width as f64 / scale - w;
+            let bottom = top + a.size.height as f64 / scale - h;
+            return ((x as f64 / scale).clamp(left, right.max(left)), (y as f64 / scale).clamp(top, bottom.max(top)));
         }
     }
     let Ok(Some(primary)) = app.primary_monitor() else {

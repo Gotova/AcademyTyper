@@ -11,10 +11,14 @@ import { textWidth } from "./font";
 import { GRADE_NAME, TIER_NAME } from "./names";
 import { PixelCanvas } from "./pixel";
 import { type Pose, type SceneArt, drawScene, loadSceneArt } from "./scene";
+import { pinSkyTime } from "./sky";
 import { darkness, themeChanging } from "./theme";
 
-const W = 168;
-const H = 136;
+const W = 256;
+const H = 144;
+/** Height of the top bar and bottom strip that sit over the scene. */
+const TOP_H = 11;
+const BOTTOM_H = 11;
 const SCALE = 2;
 
 const TYPING_MS = 1200; // pose stays "typing" this long after the last word key
@@ -104,46 +108,50 @@ export async function startFull(root: HTMLElement): Promise<void> {
         action: () => void setMode("tray"),
       },
     ];
+    // Top bar over the scene
+    pc.rect(1, 1, W - 2, TOP_H - 1, 0);
+    pc.rect(1, TOP_H, W - 2, 1);
     let bx = W - 4 - buttons.length * (BTN_W + 1) + 1;
     const buttonsLeft = bx;
     for (const b of buttons) {
-      pc.box(bx, 3, BTN_W, BTN_H);
-      b.icon(bx, 3);
+      pc.box(bx, 2, BTN_W, BTN_H);
+      b.icon(bx, 2);
       const active = b.id === "btn-book" && bookOpen;
-      if (hover === b.id || active) pc.invert(bx + 1, 4, BTN_W - 2, BTN_H - 2);
-      regions.push({ id: b.id, x: bx, y: 3, w: BTN_W, h: BTN_H, action: b.action });
+      if (hover === b.id || active) pc.invert(bx + 1, 3, BTN_W - 2, BTN_H - 2);
+      regions.push({ id: b.id, x: bx, y: 2, w: BTN_W, h: BTN_H, action: b.action });
       bx += BTN_W + 1;
     }
 
     // Crowns, right-aligned before the buttons
     const crowns = fmt(snap.game.crowns);
-    const cw = textWidth(crowns, "small");
-    const cx = buttonsLeft - 4 - cw;
-    pc.small(crowns, cx, 5);
-    pc.crown(cx - 7, 4);
+    const cw = textWidth(crowns);
+    const cx = buttonsLeft - 5 - cw;
+    pc.text(crowns, cx, 3);
+    pc.crown(cx - 8, 4);
 
     // Rank name: big font if it fits, otherwise the small one
-    const room = cx - 7 - 4 - 5;
+    const room = cx - 8 - 6 - 5;
     const rank = snap.game.rankName.toUpperCase();
-    if (textWidth(rank) <= room) pc.text(rank, 5, 4);
-    else pc.small(rank, 5, 5);
-    pc.rect(1, 14, W - 2, 1);
+    if (textWidth(rank) <= room) pc.text(rank, 5, 3);
+    else pc.small(rank, 5, 4);
   }
 
   function footerBar(now: number): void {
-    pc.rect(1, 117, W - 2, 1);
+    // Bottom strip over the scene
+    const y0 = H - BOTTOM_H;
+    pc.rect(1, y0, W - 2, BOTTOM_H - 1, 0);
+    pc.rect(1, y0 - 1, W - 2, 1);
     if (notice && now < notice.until) {
-      pc.small("FINISHED!", 5, 121);
-      pc.small(notice.text, 5, 128);
+      pc.text(`FINISHED! ${notice.text}`, 5, y0 + 2);
       return;
     }
-    // Tabs: active one inverted. Click anywhere in the footer to switch.
+    // Tabs: active one inverted. Click anywhere in the strip to switch.
     let x = 5;
     for (const tab of ["assignment", "today"] as Footer[]) {
       const label = tab === "assignment" ? "ASSIGNMENT" : "TODAY";
       const w = textWidth(label, "small");
-      if (footer === tab) pc.rect(x - 1, 120, w + 2, 7, 1);
-      pc.small(label, x, 121, "left", footer === tab ? 0 : 1, footer !== tab);
+      if (footer === tab) pc.rect(x - 1, y0 + 2, w + 2, 7, 1);
+      pc.small(label, x, y0 + 3, "left", footer === tab ? 0 : 1);
       x += w + 5;
     }
     let value = "";
@@ -158,13 +166,15 @@ export async function startFull(root: HTMLElement): Promise<void> {
     } else {
       value = "PICK ONE";
     }
-    pc.small(value, W - 5, 121, "right");
-    pc.box(5, 129, W - 10, 4);
-    pc.rect(6, 130, Math.round((W - 12) * Math.min(1, progress)), 2);
-    if (hover === "footer") pc.dither(5, 127, W - 10, 1);
+    const barW = 80;
+    const barX = W - 5 - barW;
+    pc.text(value, barX - 6, y0 + 2, "right");
+    pc.box(barX, y0 + 3, barW, 5);
+    pc.rect(barX + 1, y0 + 4, Math.round((barW - 2) * Math.min(1, progress)), 3);
+    if (hover === "footer") pc.dither(x, y0 + 8, barX - 8 - x, 1);
     regions.push({
       id: "footer",
-      x: 1, y: 118, w: W - 2, h: 16,
+      x: 1, y: y0 - 1, w: W - 2, h: BOTTOM_H,
       action: () => {
         if (footer === "assignment" && !snap.game.assignment) openBook("assignments");
         else footer = footer === "assignment" ? "today" : "assignment";
@@ -176,11 +186,11 @@ export async function startFull(root: HTMLElement): Promise<void> {
   function render(now = performance.now()): void {
     regions = [];
     pc.clear();
-    pc.frame();
+    drawScene(pc, 0, 0, { pose: pose(now), frame }, art);
     header();
-    drawScene(pc, 4, 16, { pose: pose(now), frame }, art);
     footerBar(now);
     if (bookOpen) drawBook(pc, book, snap, game, actions, hover, regions);
+    pc.frame();
     pc.present(darkness(snap.settings));
   }
 
@@ -240,7 +250,8 @@ export async function startFull(root: HTMLElement): Promise<void> {
     if (bookOpen) delay = 60_000;
     else if (p === "typing") delay = 125;
     else if (p === "sleeping") delay = 350;
-    else delay = lastTyped + SLEEP_MS - now;
+    else delay = Math.min(lastTyped + SLEEP_MS - now, 4_000); // sky clouds drift slowly
+    if (!bookOpen && p === "sleeping") delay = Math.min(delay, 350);
     if (notice && now < notice.until) delay = Math.min(delay, notice.until - now + 10);
     if (snap.settings.theme === "auto") delay = Math.min(delay, themeChanging(snap.settings) ? 5_000 : 30_000);
     timer = window.setTimeout(tick, Math.max(16, delay));
@@ -264,6 +275,12 @@ export async function startFull(root: HTMLElement): Promise<void> {
 
   tick();
   void invoke<string | null>("debug_page").then((p) => p && openBook(p as BookState["page"]));
+  void invoke<string | null>("debug_time").then((t) => {
+    if (!t) return;
+    const [h, m] = t.split(":").map(Number);
+    pinSkyTime(h * 60 + (m || 0));
+    render();
+  });
   void loadSceneArt((loaded) => {
     art = loaded;
     render();

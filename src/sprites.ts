@@ -17,6 +17,18 @@ export interface Sprite {
 
 const cache = new Map<string, Promise<Sprite>>();
 
+/** Bounding box of the see-through pixels of frame 0 (e.g. a window cut into a room). */
+export function clearBounds(s: Sprite): { x: number; y: number; w: number; h: number } | null {
+  let x0 = s.w, y0 = s.h, x1 = -1, y1 = -1;
+  const px = s.pixels[0];
+  for (let y = 0; y < s.h; y++)
+    for (let x = 0; x < s.w; x++)
+      if (px[y * s.w + x] === CLEAR) {
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+      }
+  return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
 export function loadSprite(url: string, frameWidth?: number): Promise<Sprite> {
   const key = `${url}#${frameWidth ?? ""}`;
   let p = cache.get(key);

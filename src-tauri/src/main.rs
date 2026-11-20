@@ -148,6 +148,12 @@ fn debug_page() -> Option<String> {
     if cfg!(debug_assertions) { std::env::var("ACADEMYTYPER_DEBUG_PAGE").ok() } else { None }
 }
 
+/// Debug builds only: ACADEMYTYPER_DEBUG_TIME=HH:MM pins the window's sky to that time.
+#[tauri::command]
+fn debug_time() -> Option<String> {
+    if cfg!(debug_assertions) { std::env::var("ACADEMYTYPER_DEBUG_TIME").ok() } else { None }
+}
+
 /// Small mode has fully dissolved (hide it so it can't catch clicks) or is coming back.
 #[tauri::command]
 fn set_faded(window: WebviewWindow, shared: State<Shared>, faded: bool) {
@@ -187,7 +193,8 @@ fn main() {
             start_assignment,
             buy_upgrade,
             update_settings,
-            debug_page
+            debug_page,
+            debug_time
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

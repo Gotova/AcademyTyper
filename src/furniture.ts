@@ -24,8 +24,9 @@ export const PIECES: Piece[] = [
   // Enchanted Quill: the writing corner
   { art: "inkwell", x: 139, bottom: 104, layer: "front", track: "quill", from: 1 },
   { art: "parchment", x: 138, bottom: 131, layer: "front", track: "quill", from: 3 },
-  { art: "plant", x: 12, bottom: 97, layer: "back", track: "quill", from: 5 },
-  { art: "hourglass", x: 25, bottom: 97, layer: "back", track: "quill", from: 5 },
+  // The sill slopes: its surface is around row 92 on the right and row 95 on the left.
+  { art: "plant", x: 11, bottom: 96, layer: "back", track: "quill", from: 5 },
+  { art: "hourglass", x: 24, bottom: 93, layer: "back", track: "quill", from: 5 },
   { art: "candelabra", x: 174, bottom: 101, layer: "back", track: "quill", from: 7 },
   { art: "lantern", x: 77, bottom: 76, layer: "back", track: "quill", from: 10 },
 

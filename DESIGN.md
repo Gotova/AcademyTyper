@@ -183,7 +183,7 @@ Spellbook **Stats** page (bookmark between Ritual and Upgrades), layout "streak 
 - Left page: the streak as a big number with the best streak, today against the goal ("240 TO GO" / "GOAL MET") with a bar, and this week as seven bars (solid = goal met, dithered = not), a dotted goal line and weekday letters (past days dimmed).
 - Right page: this week (last 7 days), all time, best day, days written, speed today and overall.
 - **Speed** = words per minute of active writing: only gaps under 10 s between words count as time (`activeMs` per day), so breaks don't drag it down. Shown after one active minute.
-- The backend also keeps 84 days for a heatmap, not shown yet. All local.
+- Every day ever written stays in the save (`days`, `activeMs`, `goalDays`); nothing is pruned. `get_stats` additionally sends the last 84 days as a ready-made series for a future heatmap. All local.
 
 ---
 

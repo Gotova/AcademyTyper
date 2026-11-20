@@ -2,9 +2,11 @@
 //!
 //! The hook callback only forwards (virtual key, up/down) to a worker thread and returns
 //! immediately. Nothing typed is ever stored: the worker keeps a few counters for the word
-//! currently being typed and throws the keys away.
+//! currently being typed and throws the keys away. For the keyboard heatmap it also adds one to
+//! a per-key total (by physical key), which keeps no order and so can't rebuild any text.
 
 use crate::state::{Shared, day_key};
+use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -13,12 +15,12 @@ use tauri::{AppHandle, Emitter};
 use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyboardLayout, MAPVK_VK_TO_CHAR, MapVirtualKeyExW, VK_CONTROL, VK_LWIN,
+    GetAsyncKeyState, GetKeyboardLayout, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX, MapVirtualKeyExW, VK_CONTROL, VK_LWIN,
     VK_MENU, VK_RWIN,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, HC_ACTION,
-    KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, SetWindowsHookExW, WH_KEYBOARD_LL, WM_KEYDOWN,
+    KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, MSG, SetWindowsHookExW, WH_KEYBOARD_LL, WM_KEYDOWN,
     WM_SYSKEYDOWN,
 };
 
@@ -32,6 +34,8 @@ const REPEAT_RESET: Duration = Duration::from_millis(1500);
 #[derive(Clone, Copy)]
 struct RawKey {
     vk: u32,
+    /// Physical key: scan code, plus 0x100 for extended keys.
+    scan: u16,
     down: bool,
 }
 
@@ -77,7 +81,9 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
             let msg = wparam.0 as u32;
             let down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
             if let Some(tx) = SENDER.get() {
-                let _ = tx.send(RawKey { vk: info.vkCode, down });
+                let ext = if info.flags.0 & LLKHF_EXTENDED.0 != 0 { 0x100 } else { 0 };
+                let scan = (info.scanCode & 0xFF) as u16 | ext;
+                let _ = tx.send(RawKey { vk: info.vkCode, scan, down });
             }
         }
     }
@@ -88,6 +94,7 @@ fn worker(app: AppHandle, shared: Shared, rx: Receiver<RawKey>) {
     let mut keys = KeyTracker::default();
     let mut detector = WordDetector::default();
     let mut pending = 0u32;
+    let mut presses: HashMap<u16, u32> = HashMap::new();
     let mut typed = false;
     let mut last_flush = Instant::now();
     let mut last_day = String::new();
@@ -95,13 +102,16 @@ fn worker(app: AppHandle, shared: Shared, rx: Receiver<RawKey>) {
     loop {
         // While words are pending, wake up in time to flush them. Otherwise sleep until the
         // next key, waking only now and then to notice the day rolling over and to autosave.
-        let busy = pending > 0 || typed;
+        let busy = pending > 0 || typed || !presses.is_empty();
         let wait = if busy { FLUSH_EVERY.saturating_sub(last_flush.elapsed()) } else { IDLE_CHECK };
         let timed_out = match rx.recv_timeout(wait) {
             Ok(key) => {
                 if let Some(class) = keys.process(key) {
                     if matches!(class, KeyClass::Letter(_)) {
                         typed = true;
+                    }
+                    if class != KeyClass::Ignore {
+                        *presses.entry(key.scan).or_insert(0) += 1;
                     }
                     if detector.feed(class) {
                         pending += 1;
@@ -112,15 +122,22 @@ fn worker(app: AppHandle, shared: Shared, rx: Receiver<RawKey>) {
             Err(RecvTimeoutError::Timeout) => true,
             Err(RecvTimeoutError::Disconnected) => break,
         };
-        let busy = pending > 0 || typed;
+        let busy = pending > 0 || typed || !presses.is_empty();
         if timed_out || (busy && last_flush.elapsed() >= FLUSH_EVERY) {
             last_flush = Instant::now();
-            flush(&app, &shared, &mut pending, &mut typed, &mut last_day);
+            flush(&app, &shared, &mut pending, &mut presses, &mut typed, &mut last_day);
         }
     }
 }
 
-fn flush(app: &AppHandle, shared: &Shared, pending: &mut u32, typed: &mut bool, last_day: &mut String) {
+fn flush(
+    app: &AppHandle,
+    shared: &Shared,
+    pending: &mut u32,
+    presses: &mut HashMap<u16, u32>,
+    typed: &mut bool,
+    last_day: &mut String,
+) {
     let mut finished = None;
     let ritual_end;
     let snapshot = {
@@ -134,6 +151,13 @@ fn flush(app: &AppHandle, shared: &Shared, pending: &mut u32, typed: &mut bool, 
         if !paused && *pending > 0 {
             finished = core.add_words(*pending);
         }
+        if !paused && !presses.is_empty() {
+            for (scan, n) in presses.iter() {
+                *core.data.key_counts.entry(*scan).or_insert(0) += *n as u64;
+            }
+            core.dirty = true;
+        }
+        presses.clear();
         // Checked on every flush, including the idle wake-ups every 20 s.
         ritual_end = core.data.game.check_ritual(crate::game::unix_now());
         if ritual_end.is_some() {
@@ -231,6 +255,34 @@ fn classify(vk: u32) -> KeyClass {
                 MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, Some(GetKeyboardLayout(thread)))
             };
             classify_char(mapped)
+        }
+    }
+}
+
+/// What a physical key (scan code, +0x100 if extended) shows on the current keyboard layout.
+pub fn key_label(scan: u16) -> String {
+    let named = match scan {
+        0x0E => Some("BACKSPACE"), 0x0F => Some("TAB"), 0x1C => Some("ENTER"), 0x11C => Some("ENTER"),
+        0x39 => Some("SPACE"), 0x01 => Some("ESC"), 0x153 => Some("DELETE"), 0x14B => Some("LEFT"),
+        0x14D => Some("RIGHT"), 0x148 => Some("UP"), 0x150 => Some("DOWN"), 0x147 => Some("HOME"),
+        0x14F => Some("END"), 0x149 => Some("PAGE UP"), 0x151 => Some("PAGE DOWN"), 0x152 => Some("INSERT"),
+        _ => None,
+    };
+    if let Some(n) = named {
+        return n.into();
+    }
+    unsafe {
+        let layout = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None));
+        let sc = (scan & 0xFF) as u32 | if scan & 0x100 != 0 { 0xE000 } else { 0 };
+        let vk = MapVirtualKeyExW(sc, MAPVK_VSC_TO_VK_EX, Some(layout));
+        let ch = MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, Some(layout)) & 0xFFFF;
+        match char::from_u32(ch) {
+            // Keep letters like ß that have no single-letter uppercase.
+            Some(c) if ch != 0 && !c.is_control() => {
+                let up: String = c.to_uppercase().collect();
+                if up.chars().count() == 1 { up } else { c.to_string() }
+            }
+            _ => format!("KEY {scan:X}"),
         }
     }
 }

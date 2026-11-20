@@ -8,10 +8,10 @@ import {
 } from "./api";
 import { DEFAULT_RULES, type RitualRules, drawRunes, formatClock, isWarning, secondsLeft } from "./ritual";
 import { type BookState, type Region, drawBook, newBookState } from "./book";
-import { textWidth } from "./font";
+import { hasGlyph, textWidth } from "./font";
 import { GRADE_NAME, TIER_NAME } from "./names";
 import { PixelCanvas } from "./pixel";
-import { type Pose, type SceneArt, drawScene, loadSceneArt } from "./scene";
+import { type Pose, type SceneArt, drawScene, loadSceneArt, sceneTips } from "./scene";
 import { pinSkyTime } from "./sky";
 import { darkness, themeChanging } from "./theme";
 
@@ -131,7 +131,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
       b.icon(bx, 2);
       const active = b.id === "btn-book" && bookOpen;
       if (hover === b.id || active) pc.invert(bx + 1, 3, BTN_W - 2, BTN_H - 2);
-      regions.push({ id: b.id, x: bx, y: 2, w: BTN_W, h: BTN_H, action: b.action });
+      regions.push({ id: b.id, x: bx, y: 2, w: BTN_W, h: BTN_H, action: b.action, tip: b.label.toUpperCase() });
       bx += BTN_W + 1;
     }
 
@@ -145,8 +145,31 @@ export async function startFull(root: HTMLElement): Promise<void> {
     // Rank name: big font if it fits, otherwise the small one
     const room = cx - 8 - 6 - 5;
     const rank = snap.game.rankName.toUpperCase();
-    if (textWidth(rank) <= room) pc.text(rank, 5, 3);
-    else pc.small(rank, 5, 4);
+    const rw = textWidth(rank) <= room ? pc.text(rank, 5, 3) : pc.small(rank, 5, 4);
+    const g = snap.game;
+    regions.push({
+      id: "rank", x: 3, y: 1, w: rw + 4, h: TOP_H - 1,
+      tip: g.nextRankAt === null
+        ? `${rank}: THE HIGHEST RANK. ${fmt(snap.lifetime)} WORDS`
+        : `${rank}: ${fmt(snap.lifetime)} WORDS. NEXT RANK AT ${fmt(g.nextRankAt)}`,
+    });
+    regions.push({ id: "crowns", x: cx - 9, y: 1, w: cw + 11, h: TOP_H - 1, tip: `${crowns} CROWNS. EARNED BY WRITING, SPENT ON UPGRADES` });
+  }
+
+  /** While something with a tip is hovered, the bottom strip shows the tip instead. */
+  function drawTip(): void {
+    const tip = hover ? regions.find((r) => r.id === hover)?.tip : undefined;
+    if (!tip) return;
+    const y0 = H - BOTTOM_H;
+    pc.rect(1, y0, W - 2, BOTTOM_H - 1, 0);
+    const big = [...tip].every((c) => hasGlyph(c)) && textWidth(tip) <= W - 10;
+    if (big) {
+      pc.text(tip, 5, y0 + 2);
+      return;
+    }
+    let text = tip;
+    while (textWidth(text, "small") > W - 10) text = `${text.slice(0, -4)}...`;
+    pc.small(text, 5, y0 + 3);
   }
 
   const footerTabs = (): Footer[] => (snap.game.ritual ? ["assignment", "today", "ritual"] : ["assignment", "today"]);
@@ -192,9 +215,17 @@ export async function startFull(root: HTMLElement): Promise<void> {
     pc.text(value, barX - 6, y0 + 2, "right");
     pc.box(barX, y0 + 3, barW, 5);
     pc.rect(barX + 1, y0 + 4, Math.round((barW - 2) * Math.min(1, progress)), 3);
-    if (hover === "footer") pc.dither(x, y0 + 8, barX - 8 - x, 1);
+    const tabs = footerTabs();
+    const nextTab = tabs[(tabs.indexOf(footer) + 1) % tabs.length].toUpperCase();
+    const a = snap.game.assignment;
+    const tip =
+      footer === "ritual" && ritual ? `RITUAL: ${formatClock(secondsLeft(ritual, rules))} LEFT, ${fmt(ritual.words)} WORDS. CLICK: ${nextTab}`
+      : footer === "today" ? `TODAY: ${fmt(snap.today)} OF ${fmt(snap.goal)} WORDS. CLICK: ${nextTab}`
+      : a ? `${TIER_NAME[a.tier]} ON ${a.subject.toUpperCase()}: ${Math.floor((a.words / a.target) * 100)}%. CLICK: ${nextTab}`
+      : "NO ASSIGNMENT. CLICK TO PICK ONE";
     regions.push({
       id: "footer",
+      tip,
       x: 1, y: y0 - 1, w: W - 2, h: BOTTOM_H,
       action: () => {
         if (footer === "assignment" && !snap.game.assignment) openBook("assignments");
@@ -210,11 +241,21 @@ export async function startFull(root: HTMLElement): Promise<void> {
   function render(now = performance.now()): void {
     regions = [];
     pc.clear();
-    drawScene(pc, 0, 0, { pose: pose(now), frame, upgrades: snap.game.upgrades }, art);
-    if (snap.game.ritual && !bookOpen) drawRunes(pc, now, isWarning(snap.game.ritual, rules));
+    const p = pose(now);
+    const scene = { pose: p, frame, upgrades: snap.game.upgrades };
+    drawScene(pc, 0, 0, scene, art);
+    const ritual = snap.game.ritual;
+    if (ritual && !bookOpen) drawRunes(pc, now, isWarning(ritual, rules));
+    const apprentice = ritual
+      ? `THE APPRENTICE, IN A FOCUS RITUAL: ${formatClock(secondsLeft(ritual, rules))} LEFT`
+      : p === "typing" ? "THE APPRENTICE, WRITING ALONG WITH YOU"
+      : p === "sleeping" ? "THE APPRENTICE, ASLEEP. WRITE TO WAKE THEM"
+      : "THE APPRENTICE, WAITING FOR YOUR NEXT WORD";
+    regions.push(...sceneTips(scene, art, { apprentice }));
     header();
     footerBar(now);
     if (bookOpen) drawBook(pc, book, snap, game, stats, actions, hover, regions);
+    if (!(notice && now < notice.until)) drawTip();
     pc.frame();
     pc.present(darkness(snap.settings));
   }
@@ -245,7 +286,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
     const id = at(e)?.id ?? null;
     if (id !== hover) {
       hover = id;
-      input.style.cursor = id ? "pointer" : "default";
+      input.style.cursor = at(e)?.action ? "pointer" : "default";
       render();
     }
   });
@@ -258,7 +299,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
   window.addEventListener("mouseup", (e) => {
     if (!press) return;
     const r = at(e);
-    if (r && press.region && r.id === press.region.id) r.action();
+    if (r?.action && press.region && r.id === press.region.id) r.action();
     press = null;
   });
 

@@ -3,10 +3,10 @@
 // see-through hole in the room (its window glass) shows the live sky behind it.
 
 import type { Upgrades } from "./api";
-import { drawFurniture, loadFurniture } from "./furniture";
+import { PIECE_NAME, drawFurniture, loadFurniture, visiblePieces } from "./furniture";
 import type { PixelCanvas } from "./pixel";
 import { type Rect, drawSky, minutesNow } from "./sky";
-import { type Sprite, clearBounds, loadSprite } from "./sprites";
+import { type Sprite, clearBounds, loadSprite, spriteBounds } from "./sprites";
 
 export const SCENE_W = 256;
 export const SCENE_H = 144;
@@ -156,4 +156,59 @@ function drawPlaceholderRoom(pc: PixelCanvas, ox: number, oy: number): void {
       if (d <= 20 && d >= 11) p(x, y);
     }
   p(145, 77); r(143, 84, 8, 1);
+}
+
+export interface SceneTip {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  tip: string;
+}
+
+const TRACK_NAME = { quill: "ENCHANTED QUILL", insight: "INSIGHT", capacity: "ARCANE CAPACITY" } as const;
+
+/** Hover labels for what's in the room, back to front (later entries win). */
+export function sceneTips(s: SceneState, art: SceneArt, extra: { apprentice: string }): SceneTip[] {
+  const tips: SceneTip[] = [{ id: "scene-room", x: 0, y: 0, w: SCENE_W, h: SCENE_H, tip: "THE ATTIC DORM. UPGRADES FURNISH IT" }];
+  if (art.room) tips.push({ id: "scene-bed", x: 178, y: 84, w: 70, h: 42, tip: "THE APPRENTICE'S BED" });
+  if (art.window) {
+    const m = minutesNow();
+    const hh = String(Math.floor(m / 60) % 24).padStart(2, "0"), mm = String(Math.floor(m % 60)).padStart(2, "0");
+    const part = m < 300 ? "NIGHT" : m < 420 ? "DAWN" : m < 1080 ? "DAY" : m < 1200 ? "DUSK" : "NIGHT";
+    tips.push({ id: "scene-window", ...art.window, tip: `THE WINDOW: ${part} SKY, ${hh}:${mm}` });
+  }
+  const furniture = art.furniture ?? new Map<string, Sprite>();
+  const pieceTips = (layer: "back" | "front") =>
+    visiblePieces(s.upgrades)
+      .filter((p) => p.layer === layer)
+      .forEach((p) => {
+        const sp = furniture.get(p.art);
+        if (!sp) return;
+        const b = opaqueBounds(sp);
+        tips.push({
+          id: `scene-${p.art}-${p.x}`, x: p.x + b.x, y: p.bottom - sp.h + b.y, w: b.w, h: b.h,
+          tip: `${PIECE_NAME[p.art] ?? p.art.toUpperCase()}, FROM ${TRACK_NAME[p.track]} LEVEL ${p.from}`,
+        });
+      });
+  pieceTips("back");
+  if (art.idle) {
+    const b = opaqueBounds(art.idle);
+    tips.push({ id: "scene-apprentice", x: DESK_X + b.x, y: FLOOR_Y - art.idle.h + 1 + b.y, w: b.w, h: b.h, tip: extra.apprentice });
+  }
+  pieceTips("front");
+  return tips;
+}
+
+const boundsCache = new WeakMap<Sprite, { x: number; y: number; w: number; h: number }>();
+
+/** The box around a sprite's non-clear pixels (first frame), so hovering empty space doesn't count. */
+function opaqueBounds(sp: Sprite): { x: number; y: number; w: number; h: number } {
+  let b = boundsCache.get(sp);
+  if (!b) {
+    b = spriteBounds(sp);
+    boundsCache.set(sp, b);
+  }
+  return b;
 }

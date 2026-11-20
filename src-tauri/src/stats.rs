@@ -13,8 +13,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Pauses shorter than this between words count as active writing time.
 pub const ACTIVE_GAP_MS: u64 = 10_000;
-/// How many days the heatmap shows.
-pub const HEATMAP_DAYS: i64 = 84;
 
 fn parse_day(key: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(key, "%Y-%m-%d").ok()
@@ -65,10 +63,20 @@ pub struct Stats {
     /// Words per minute of active writing (today / all time), 0 if no active time yet.
     pub wpm_today: u32,
     pub wpm_all: u32,
-    /// Words for each of the last HEATMAP_DAYS days, oldest first, ending today.
-    pub heatmap: Vec<u32>,
-    /// Which of those days met the goal.
-    pub heatmap_goal: Vec<bool>,
+    /// Today's key ("YYYY-MM-DD", after the rollover hour).
+    pub today_key: String,
+    /// The whole history: words per day and the days that met the goal.
+    pub days: BTreeMap<String, u32>,
+    pub goal_days: BTreeSet<String>,
+    /// Presses per physical key, with what the key shows on the current layout.
+    pub keys: Vec<KeyStat>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct KeyStat {
+    pub code: u16,
+    pub label: String,
+    pub count: u64,
 }
 
 pub fn compute(
@@ -90,7 +98,6 @@ pub fn compute(
     let all_active: u64 = active_ms.values().sum();
     // Only words typed on days with active-time tracking count toward the overall speed.
     let tracked_words: u64 = active_ms.keys().map(|k| days.get(k).copied().unwrap_or(0) as u64).sum();
-    let heat = range(HEATMAP_DAYS);
 
     Stats {
         today: today_words,
@@ -103,8 +110,10 @@ pub fn compute(
         days_written: days.values().filter(|w| **w > 0).count() as u32,
         wpm_today: wpm(today_words as u64, active_ms.get(today).copied().unwrap_or(0)),
         wpm_all: wpm(tracked_words, all_active),
-        heatmap: heat.iter().map(|d| words(*d)).collect(),
-        heatmap_goal: heat.iter().map(|d| goal_days.contains(&day_string(*d))).collect(),
+        today_key: today.to_string(),
+        days: days.clone(),
+        goal_days: goal_days.clone(),
+        keys: Vec::new(),
     }
 }
 
@@ -147,8 +156,7 @@ mod tests {
         assert_eq!(s.week, 800);
         assert_eq!(s.wpm_today, 30);
         assert_eq!(s.best_day, Some(("2026-11-20".to_string(), 600)));
-        assert_eq!(s.heatmap.len(), HEATMAP_DAYS as usize);
-        assert_eq!(*s.heatmap.last().unwrap(), 600);
-        assert!(*s.heatmap_goal.last().unwrap());
+        assert_eq!(s.days.len(), 3);
+        assert_eq!(s.today_key, "2026-11-20");
     }
 }

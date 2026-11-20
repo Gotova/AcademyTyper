@@ -80,3 +80,11 @@ export function drawFurniture(
     if (s) pc.sprite(s, 0, ox + p.x, oy + p.bottom - s.h);
   }
 }
+
+/** What each piece is called when you hover it. */
+export const PIECE_NAME: Record<string, string> = {
+  inkwell: "INKWELL", parchment: "STACK OF PARCHMENT", plant: "POTTED PLANT", hourglass: "HOURGLASS",
+  candelabra: "CANDELABRA", lantern: "WALL LANTERN", shelf_short: "SMALL BOOKSHELF", owl: "OWL",
+  shelf_tall: "TALL BOOKSHELF", starchart: "STAR CHART", portrait: "PORTRAIT", rug: "RUG", globe: "GLOBE",
+  lectern: "LECTERN", cauldron: "CAULDRON", crystalball: "CRYSTAL BALL",
+};

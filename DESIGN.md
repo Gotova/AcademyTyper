@@ -96,7 +96,7 @@ Toggle with a global hotkey (default `Ctrl+Alt+W`, configurable) or from the tra
 - Backspace doesn't subtract (for now).
 - Optional **app filter** (by the program in the foreground): count everywhere (default), only in listed apps, or
   everywhere except listed apps.
-- Nothing typed is stored, only counters.
+- Nothing typed is stored, only counters (words per day, and one press total per physical key for the keyboard heatmap).
 
 ---
 
@@ -127,7 +127,21 @@ based on its grade, puts it on the shelf, and the student then waits for you to 
 meanwhile still count for the day, the rank and Crowns.
 
 **UI (decided):** full mode has a switchable footer (click to flip between assignment and today) and a spellbook
-menu: an open book over the scene with bookmark tabs for Assignments, Upgrades, Shelf, Characters and Settings.
+menu: an open book over the scene. Bookmarks on the right pick a **section**, bookmarks on the left pick a **page**
+inside it (shown only when a section has more than one):
+
+| Section | Pages |
+|---|---|
+| Assignments | Pick · Shelf |
+| Focus ritual | Ritual · Places |
+| Stats | Overview · Calendar · Streaks · Keys |
+| Upgrades | (one page) |
+| Characters | (one page) |
+| Settings | General · Theme |
+
+**Hover info:** everything in full mode has a label. While the mouse is over something (a button, a number, a
+calendar day, a key, a piece of furniture, the apprentice, the window), the bottom strip shows what it is in the
+pixel font instead of its tabs. Only clickable things get the hand cursor.
 
 | Tier | Words | Needs |
 |---|---|---|
@@ -179,11 +193,14 @@ More upgrades may come later.
 - The day rolls over at a configurable hour (default 04:00, so late-night writing still counts as "today").
 
 ### 5.7 Local stats
-Spellbook **Stats** page (bookmark between Ritual and Upgrades), layout "streak first":
-- Left page: the streak as a big number with the best streak, today against the goal ("240 TO GO" / "GOAL MET") with a bar, and this week as seven bars (solid = goal met, dithered = not), a dotted goal line and weekday letters (past days dimmed).
-- Right page: this week (last 7 days), all time, best day, days written, speed today and overall.
+The spellbook's **Stats** section has four pages (left bookmarks):
+- **Overview** ("streak first"): left page the streak as a big number with the best streak, today against the goal ("240 TO GO" / "GOAL MET") with a bar, and this week as seven bars (solid = goal met, dithered = not), a dotted goal line and weekday letters (past days dimmed). Right page: this week (last 7 days), all time, best day, days written, speed today and overall.
+- **Calendar:** all 12 months of a year on the left page like a wall calendar (4 x 3 small months, weeks start on Monday, arrows for other years back to the first day written). Each day is 2x2 pixels: solid = goal met, 3 dots = at least half the goal, 2 dots = some words, 1 dot = nothing. Click a month to see it on the right page: words, days written, goal days, best day, average per writing day, change against the month before. Hovering a day shows its date and words.
+- **Streaks:** current and best streak, the six longest streaks with their dates, and how often the goal was met on each weekday (since the first day written; today only counts once its goal is met).
+- **Keys:** a keyboard heatmap across both pages (ISO main block; labels come from the current Windows keyboard layout, so QWERTZ shows Ä, Ö, Ü and ß). Shading: solid >= 50% of the busiest key, dithered >= 20%, dots = some. Hover a key for its presses and share. Keys outside the drawn block (arrows, delete…) are summed as "other keys".
 - **Speed** = words per minute of active writing: only gaps under 10 s between words count as time (`activeMs` per day), so breaks don't drag it down. Shown after one active minute.
-- Every day ever written stays in the save (`days`, `activeMs`, `goalDays`); nothing is pruned. `get_stats` additionally sends the last 84 days as a ready-made series for a future heatmap. All local.
+- Every day ever written stays in the save (`days`, `activeMs`, `goalDays`); nothing is pruned. `get_stats` sends the whole history.
+- **Key counts** (`keyCounts`): one total per physical key (scan code, +0x100 for extended keys), counted for the same presses as words (no auto-repeat, no shortcuts, not while paused). Only totals, never order, so no text can be rebuilt from them. All local.
 
 ---
 

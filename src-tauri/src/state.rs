@@ -93,6 +93,8 @@ pub struct SaveData {
     pub active_ms: BTreeMap<String, u64>,
     /// Days that reached the daily goal (kept even if the goal changes later).
     pub goal_days: BTreeSet<String>,
+    /// Presses per physical key (scan code, +0x100 if extended). Totals only, no order.
+    pub key_counts: BTreeMap<u16, u64>,
 }
 
 impl Default for SaveData {
@@ -106,6 +108,7 @@ impl Default for SaveData {
             game: GameState::default(),
             active_ms: BTreeMap::new(),
             goal_days: BTreeSet::new(),
+            key_counts: BTreeMap::new(),
         }
     }
 }
@@ -252,7 +255,14 @@ impl Core {
 
     pub fn stats(&self) -> crate::stats::Stats {
         let d = &self.data;
-        crate::stats::compute(&d.days, &d.active_ms, &d.goal_days, d.lifetime_words, d.settings.daily_goal, &day_key(d.settings.day_rollover_hour))
+        let mut s = crate::stats::compute(&d.days, &d.active_ms, &d.goal_days, d.lifetime_words, d.settings.daily_goal, &day_key(d.settings.day_rollover_hour));
+        // Labels for every main-block key (so the keyboard can be drawn) plus any other key used.
+        let codes: BTreeSet<u16> = (0x01..=0x58).chain(d.key_counts.keys().copied()).collect();
+        s.keys = codes
+            .into_iter()
+            .map(|code| crate::stats::KeyStat { code, label: crate::counter::key_label(code), count: d.key_counts.get(&code).copied().unwrap_or(0) })
+            .collect();
+        s
     }
 
     /// Returns a copy to write (outside the lock) when a save is due.

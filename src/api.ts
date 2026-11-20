@@ -88,9 +88,13 @@ export interface Stats {
   daysWritten: number;
   wpmToday: number;
   wpmAll: number;
-  /** Words per day for the last 84 days, oldest first, ending today. */
-  heatmap: number[];
-  heatmapGoal: boolean[];
+  /** Today's day key ("YYYY-MM-DD", after the rollover hour). */
+  todayKey: string;
+  /** Whole history: words per day key, and the days that met the goal. */
+  days: Record<string, number>;
+  goalDays: string[];
+  /** Presses per physical key (scan code, +0x100 if extended) with its label on the current layout. */
+  keys: { code: number; label: string; count: number }[];
 }
 
 export interface Snapshot {

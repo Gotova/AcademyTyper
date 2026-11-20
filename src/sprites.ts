@@ -68,3 +68,15 @@ async function decode(url: string, frameWidth?: number): Promise<Sprite> {
   }
   return { w, h, frames, pixels };
 }
+
+/** Bounding box of the visible (non-clear) pixels of frame 0. */
+export function spriteBounds(s: Sprite): { x: number; y: number; w: number; h: number } {
+  let x0 = s.w, y0 = s.h, x1 = -1, y1 = -1;
+  const px = s.pixels[0];
+  for (let y = 0; y < s.h; y++)
+    for (let x = 0; x < s.w; x++)
+      if (px[y * s.w + x] !== CLEAR) {
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+      }
+  return x1 < 0 ? { x: 0, y: 0, w: s.w, h: s.h } : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}

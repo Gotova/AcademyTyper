@@ -3,7 +3,7 @@
 import { fmt, getSnapshot, onStats, setMode, type Snapshot } from "./api";
 import { enableDrag } from "./drag";
 import { PixelCanvas } from "./pixel";
-import { type Pose, drawScene } from "./scene";
+import { type Pose, type SceneArt, drawScene, loadSceneArt } from "./scene";
 import { darkness, themeChanging } from "./theme";
 
 const W = 168;
@@ -78,6 +78,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
   let lastTyped = performance.now();
   let frame = 0;
   let timer: number | undefined;
+  let art: SceneArt = {};
 
   const pose = (now: number): Pose => {
     const idle = now - lastTyped;
@@ -97,7 +98,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
     }
     pc.rect(1, 14, W - 2, 1);
 
-    drawScene(pc, 4, 16, { pose: pose(now), frame });
+    drawScene(pc, 4, 16, { pose: pose(now), frame }, art);
 
     pc.rect(1, 117, W - 2, 1);
     pc.text(snap.paused ? "PAUSED" : "TODAY", 5, 121);
@@ -131,4 +132,8 @@ export async function startFull(root: HTMLElement): Promise<void> {
   });
 
   tick();
+  void loadSceneArt((loaded) => {
+    art = loaded;
+    render();
+  });
 }

@@ -227,24 +227,36 @@ You can switch locations freely once they're unlocked. Decorations belong to the
 - **Automatic:** switches to dark at a set evening time (default 20:00) and back to light in the morning (default
   07:00). The switch is a **smooth crossfade over about 20 minutes**: both colours interpolate gradually, so at any
   moment there are still exactly two colours on screen.
-- Art is authored as **two-tone masks** (ink pixels on a transparent background, see §8.3). The app colours them
-  at runtime, so the palette and the light/dark choice are pure settings, never re-exported art.
+- Art is authored as **two-tone images** (dark = ink, light = parchment, transparent = see-through; see §8.3).
+  The app recolours them at runtime, so the palette and the light/dark choice are pure settings, never
+  re-exported art.
 - No third colour, not even for effects. Magic effects use the ink colour, inverted flashes and dithering.
 
 ### 8.2 Sizes
 | Asset | Native size |
 |---|---|
 | Full-mode scene | 160 × 100 px |
-| Characters | 48 × 48 px canvas (about 40 px tall) |
+| Character at desk (character + stool + desk + candle) | 96 × 64 px per frame, standing on the floor |
 | Small props and decorations | 16 × 16 or 32 × 32 px |
 | UI icons | 12 × 12 px |
 | Small-mode pill | Rendered with the pixel font, no art needed |
 
 ### 8.3 File format
-- PNG, 1-bit content: opaque pixel = ink, transparent = parchment.
-- Animations as horizontal sprite sheets plus Aseprite JSON (`File → Export Sprite Sheet`, Array JSON).
-- Naming: `assets/<category>/<name>[_<anim>].png`, e.g. `assets/characters/oliv_typing.png`.
-- Replacing a file with your own art (same name, same frame size) is all that's needed to swap art.
+- PNG in any colours. Each pixel is read as one of three states:
+  - **transparent** (alpha below 50%): shows what's behind
+  - **dark** (luminance below 50%): ink
+  - **light**: parchment, opaque, so it covers what's behind (a character's face hides the wall)
+- Draw in the two palette colours to see exactly what the app will show.
+- Animations are **horizontal strips** of equally wide frames (Aseprite: `File → Export Sprite Sheet`,
+  layout "Horizontal Strip"). The frame width is fixed per asset type (96 px for characters at the desk).
+- Files live in `public/sprites/<category>/<name>[_<state>].png`:
+  - `characters/apprentice_idle.png` (1 frame), `apprentice_typing.png` (8 frames),
+    `apprentice_sleeping.png` (1+ frames)
+  - `locations/dorm.png` (160 × 100, opaque)
+- Replacing a file with your own art (same name, same frame size) is all that's needed to swap art. Missing
+  files fall back to drawn placeholders.
+- Raw PixelLab outputs are kept in `art/pixellab/`. `tools/two-tone.ps1` converts any image (with optional
+  background removal and checkerboard dithering of mid-tones). `tools/preview.ps1` makes an enlarged preview.
 
 ### 8.4 Required assets (placeholder set)
 - **Characters** (each one): `idle` (4 frames), `typing` (4), `distracted` (6, used after 60 s idle), `sleeping`
@@ -258,10 +270,17 @@ You can switch locations freely once they're unlocked. Decorations belong to the
 - **Font:** a free, open-licence (OFL) pixel font.
 
 ### 8.5 Placeholder pipeline (PixelLab)
-1. Generate at the target size with prompts asking for "black and white 1-bit line art, white background".
-2. Reduce to 2 colours (PixelLab "Reduce colors" or a local script).
-3. Convert to a mask (white → transparent).
-4. Make animations with PixelLab "Animate with text" where possible.
+What worked (Nov 2026, 1 generation each):
+1. **Create → S-XL (New)** at the exact target size, "Low detail", "Black outline", side view. Prompt ends with
+   "Simple clean black and white line art, only two colors, white fills with black outlines, no shading".
+2. **Animate → Animate with text (V3)** on that image, 8 frames, max colours 2, background removed. The output
+   is a 3 × 3 grid: cell 0 is the input, cells 1–8 are the animation.
+3. **Edit → New (Pixen model)** for pose variants (the sleeping pose). The Standard edit model barely changed the
+   image.
+4. Convert with `tools/two-tone.ps1`. Backgrounds need `-DitherFrom 0.2` or dark greys turn into solid ink.
+
+Gotcha: the round button at the bottom right of the PixelLab toolbar *submits* the last prompt. Open the options
+panel through the tool label ("Create S-XL image (new)") instead.
 
 These are placeholders only. The final art is hand-made.
 

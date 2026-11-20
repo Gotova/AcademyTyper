@@ -4,6 +4,7 @@
 // the two colours, even halfway through the automatic day/night crossfade.
 
 import { FONT_HEIGHT, LETTER_SPACING, glyph, textWidth } from "./font";
+import { CLEAR, INK as INK_PIXEL, type Sprite } from "./sprites";
 
 type RGB = [number, number, number];
 const PARCHMENT: RGB = [0xee, 0xe0, 0xc2];
@@ -88,6 +89,21 @@ export class PixelCanvas {
       const e2 = 2 * err;
       if (e2 >= dy) { err += dy; x0 += sx; }
       if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+  }
+
+  /** Draws one frame of a sprite. Parchment pixels cover what's behind; clear ones don't. */
+  sprite(s: Sprite, frame: number, x: number, y: number): void {
+    const px = s.pixels[((frame % s.frames) + s.frames) % s.frames];
+    for (let j = 0; j < s.h; j++) {
+      const ty = y + j;
+      if (ty < 0 || ty >= this.h) continue;
+      for (let i = 0; i < s.w; i++) {
+        const v = px[j * s.w + i];
+        const tx = x + i;
+        if (v === CLEAR || tx < 0 || tx >= this.w) continue;
+        this.ink[ty * this.w + tx] = v === INK_PIXEL ? 1 : 0;
+      }
     }
   }
 

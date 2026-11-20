@@ -159,6 +159,19 @@ Transmutation.
 
 More upgrades may come later.
 
+**Room furniture (decided):** the dorm starts nearly empty and each upgrade track furnishes its own part of it
+(`src/furniture.ts` holds positions and levels):
+
+| Level | Enchanted Quill | Insight | Arcane Capacity |
+|---|---|---|---|
+| 1 | inkwell on the desk | short bookshelf | rug |
+| 2 | | | globe |
+| 3 | book stack under the desk | owl on the shelf | lectern |
+| 4 | | | cauldron |
+| 5 | plant and hourglass on the sill | tall bookshelf replaces the short one | crystal ball |
+| 7 | candelabra on the bed post | star chart | |
+| 10 | wall lantern | portrait | |
+
 ### 5.6 Daily goal and streaks
 - Daily goal set by the user (default 500 words).
 - **Streak** = consecutive days where the daily goal was met. Focus rituals don't affect the streak.

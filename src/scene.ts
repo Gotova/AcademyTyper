@@ -2,6 +2,8 @@
 // available and falls back to simple drawn placeholders for anything that's missing. Any
 // see-through hole in the room (its window glass) shows the live sky behind it.
 
+import type { Upgrades } from "./api";
+import { drawFurniture, loadFurniture } from "./furniture";
 import type { PixelCanvas } from "./pixel";
 import { type Rect, drawSky, minutesNow } from "./sky";
 import { type Sprite, clearBounds, loadSprite } from "./sprites";
@@ -18,6 +20,8 @@ export interface SceneState {
   pose: Pose;
   /** Animation frame counter. */
   frame: number;
+  /** Upgrade levels decide which furniture is in the room. */
+  upgrades: Upgrades;
 }
 
 export interface SceneArt {
@@ -30,6 +34,8 @@ export interface SceneArt {
   typing?: Sprite;
   /** Asleep at the desk (optional; otherwise idle + floating z's). */
   sleeping?: Sprite;
+  /** Furniture sprites by name. */
+  furniture?: Map<string, Sprite>;
 }
 
 const DESK_FRAME_W = 96;
@@ -37,13 +43,13 @@ const DESK_FRAME_W = 96;
 /** Loads whatever art exists; missing files simply stay undefined. */
 export async function loadSceneArt(onUpdate: (art: SceneArt) => void): Promise<void> {
   const art: SceneArt = {};
-  const tryLoad = async (key: keyof SceneArt, url: string, frameWidth?: number) => {
+  const tryLoad = async (key: "room" | "idle" | "typing" | "sleeping", url: string, frameWidth?: number) => {
     try {
       const sprite = await loadSprite(url, frameWidth);
       if (key === "room") {
         art.room = sprite;
         art.window = clearBounds(sprite);
-      } else if (key !== "window") {
+      } else {
         art[key] = sprite;
       }
       onUpdate(art);
@@ -52,6 +58,10 @@ export async function loadSceneArt(onUpdate: (art: SceneArt) => void): Promise<v
     }
   };
   await Promise.all([
+    loadFurniture((f) => {
+      art.furniture = f;
+      onUpdate(art);
+    }),
     tryLoad("room", "/sprites/locations/dorm.png"),
     tryLoad("idle", "/sprites/characters/apprentice_idle.png", DESK_FRAME_W),
     tryLoad("typing", "/sprites/characters/apprentice_typing.png", DESK_FRAME_W),
@@ -69,6 +79,13 @@ export function drawScene(pc: PixelCanvas, ox: number, oy: number, s: SceneState
     pc.sprite(art.room, 0, ox, oy);
   } else drawPlaceholderRoom(pc, ox, oy);
 
+  const furniture = art.furniture ?? new Map<string, Sprite>();
+  drawFurniture(pc, ox, oy, s.upgrades, "back", furniture);
+  drawApprentice(pc, ox, oy, s, art);
+  drawFurniture(pc, ox, oy, s.upgrades, "front", furniture);
+}
+
+function drawApprentice(pc: PixelCanvas, ox: number, oy: number, s: SceneState, art: SceneArt): void {
   const desk = art.idle;
   if (!desk) return;
   const x = ox + DESK_X;

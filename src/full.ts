@@ -186,7 +186,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
   function render(now = performance.now()): void {
     regions = [];
     pc.clear();
-    drawScene(pc, 0, 0, { pose: pose(now), frame }, art);
+    drawScene(pc, 0, 0, { pose: pose(now), frame, upgrades: snap.game.upgrades }, art);
     header();
     footerBar(now);
     if (bookOpen) drawBook(pc, book, snap, game, actions, hover, regions);

@@ -76,7 +76,7 @@ Toggle with a global hotkey (default `Ctrl+Alt+W`, configurable) or from the tra
 - **After 2 min without typing** it fades out completely.
 - The next counted keystroke brings it straight back.
 - Ignores the mouse while faded out, so it never blocks clicks.
-- During a focus ritual, sparkles orbit the numbers.
+- During a focus ritual, tiny runes float up on both sides of the numbers (hidden when the number is too wide to leave room).
 
 ### 3.3 Tray mode
 - No window at all. A tray icon with a progress ring and a tooltip showing today's count.
@@ -174,11 +174,16 @@ More upgrades may come later.
 
 ### 5.6 Daily goal and streaks
 - Daily goal set by the user (default 500 words).
-- **Streak** = consecutive days where the daily goal was met. Focus rituals don't affect the streak.
+- A day is a **goal day** once its words reach the goal at that time. Goal days are saved (`goalDays`), so changing the goal later never rewrites history. Older saves are backfilled once from the daily counts.
+- **Streak** = consecutive goal days ending today, or ending yesterday while today's goal isn't reached yet (so it doesn't look lost every morning). The best streak is shown too. Focus rituals don't affect the streak.
 - The day rolls over at a configurable hour (default 04:00, so late-night writing still counts as "today").
 
 ### 5.7 Local stats
-Words today, this week and all time, best day, average WPM while active, and a calendar heatmap. All local.
+Spellbook **Stats** page (bookmark between Ritual and Upgrades), layout "streak first":
+- Left page: the streak as a big number with the best streak, today against the goal ("240 TO GO" / "GOAL MET") with a bar, and this week as seven bars (solid = goal met, dithered = not), a dotted goal line and weekday letters (past days dimmed).
+- Right page: this week (last 7 days), all time, best day, days written, speed today and overall.
+- **Speed** = words per minute of active writing: only gaps under 10 s between words count as time (`activeMs` per day), so breaks don't drag it down. Shown after one active minute.
+- The backend also keeps 84 days for a heatmap, not shown yet. All local.
 
 ---
 
@@ -209,7 +214,7 @@ Only these characters come from the D&D campaign. No other campaign content is u
 - During the ritual:
   - Little runes rise from the open book (runes only, no circle; decided).
   - The bottom strip gets a RITUAL view with the countdown.
-  - In small mode, sparkles orbit the numbers (not built yet).
+  - In small mode, tiny runes float up beside the numbers.
 - Idle rules:
   - After 2 min without typing, the candles flicker as a warning.
   - After 5 min without typing, the ritual breaks and the bonus is lost.
@@ -317,6 +322,6 @@ day rollover hour · fullscreen auto-hide · app filter · start with Windows ·
 4. **Scene:** placeholder art, renderer, character animation states.
 5. **Progression:** assignments, subjects, Crowns, upgrades, ranks.
 6. **Focus ritual:** timer, effects, idle rules, location unlocks.
-7. **Daily goal, streaks, stats.**
+7. **Daily goal, streaks, stats.** Done.
 8. **Characters and decorations:** unlocks and dorm decorating.
 9. **Polish and installer.**

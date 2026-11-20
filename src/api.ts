@@ -77,6 +77,22 @@ export interface GameDetails {
   locations: [string, number][];
 }
 
+export interface Stats {
+  today: number;
+  goal: number;
+  week: number;
+  total: number;
+  bestDay: [string, number] | null;
+  streak: number;
+  bestStreak: number;
+  daysWritten: number;
+  wpmToday: number;
+  wpmAll: number;
+  /** Words per day for the last 84 days, oldest first, ending today. */
+  heatmap: number[];
+  heatmapGoal: boolean[];
+}
+
 export interface Snapshot {
   today: number;
   goal: number;
@@ -98,6 +114,7 @@ export const getGame = () => invoke<GameDetails>("get_game");
 export const updateSettings = (patch: Partial<Settings>) => invoke<void>("update_settings", { patch });
 export const startAssignment = (tier: Tier, subject: Subject) => invoke<void>("start_assignment", { tier, subject });
 export const buyUpgrade = (upgrade: Upgrade) => invoke<number>("buy_upgrade", { upgrade });
+export const getStats = () => invoke<Stats>("get_stats");
 export const startRitual = () => invoke<void>("start_ritual");
 export const abandonRitual = () => invoke<void>("abandon_ritual");
 export const onRitualEnded = (cb: (e: RitualEnd) => void) => listen<RitualEnd>("ritualEnded", (e) => cb(e.payload));

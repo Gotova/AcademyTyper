@@ -18,6 +18,7 @@ const MORPH_MS = 8_000; // digits turn into z's one by one over this time
 const FADE_AT = 120_000;
 const FADE_OUT_MS = 1_500;
 const FADE_IN_MS = 300;
+const RUNE_STEP_MS = 180; // ritual runes rise one pixel per step
 
 export async function startMini(root: HTMLElement): Promise<void> {
   const canvas = document.createElement("canvas");
@@ -72,6 +73,29 @@ export async function startMini(root: HTMLElement): Promise<void> {
     });
   }
 
+  /** During a focus ritual: tiny runes float up on both sides of the text. */
+  const RUNES = ["#.#|.#.|#.#", ".#.|###|.#.", "##.|.#.|.##", "#..|###|..#", ".##|#.#|##."];
+  const RUNE_CYCLE = 12; // steps from bottom to top
+  function drawRunes(textW: number, step: number): void {
+    const textLeft = Math.round(W / 2 - textW / 2);
+    const gap = textLeft - 1; // space between the frame and the text
+    if (gap < 5) return;
+    const centers = [1 + Math.floor(gap / 2), W - 1 - Math.ceil(gap / 2)];
+    centers.forEach((cx, side) => {
+      for (let k = 0; k < 2; k++) {
+        const t = step + side * 3 + k * (RUNE_CYCLE / 2);
+        const cycle = Math.floor(t / RUNE_CYCLE);
+        const y = H - 5 - (t % RUNE_CYCLE);
+        if (y < 2) continue;
+        const shape = RUNES[(cycle * 3 + side * 2 + k) % RUNES.length];
+        const dx = ((cycle + k + side) % 3) - 1;
+        shape.split("|").forEach((row, j) => {
+          for (let i = 0; i < 3; i++) if (row[i] === "#") pc.px(cx - 1 + dx + i, y + j);
+        });
+      }
+    });
+  }
+
   function tick(): void {
     clearTimeout(timer);
     const now = performance.now();
@@ -96,6 +120,10 @@ export async function startMini(root: HTMLElement): Promise<void> {
     } else {
       drawSnoring();
       delay = idle < FADE_AT ? 300 : 60;
+    }
+    if (snap.game.ritual && !snap.paused) {
+      drawRunes(textWidth(idle < MORPH_AT + MORPH_MS ? `${fmt(snap.today)} / ${fmt(snap.goal)}` : "z Z z Z z"), Math.floor(now / RUNE_STEP_MS));
+      delay = Math.min(delay, RUNE_STEP_MS);
     }
     if (visible < 1 && idle < FADE_AT) delay = 30; // fading in
     pc.present(darkness(snap.settings), visible);

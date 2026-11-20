@@ -5,6 +5,7 @@ mod fullscreen;
 mod game;
 mod modes;
 mod state;
+mod stats;
 mod tray;
 mod winutil;
 
@@ -87,6 +88,11 @@ fn buy_upgrade(app: AppHandle, upgrade: game::Upgrade) -> Result<u32, String> {
     };
     publish_now(&app);
     Ok(level)
+}
+
+#[tauri::command]
+fn get_stats(shared: State<Shared>) -> stats::Stats {
+    shared.lock().unwrap().stats()
 }
 
 #[tauri::command]
@@ -228,6 +234,7 @@ fn main() {
             debug_page,
             debug_time,
             start_ritual,
+            get_stats,
             abandon_ritual
         ])
         .setup(move |app| {

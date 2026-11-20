@@ -2,17 +2,17 @@
 // Left page = list, right page = details and actions. Everything is drawn on the pixel
 // canvas; clickable areas are returned as regions.
 
-import type { GameDetails, Settings, Snapshot, Subject, Tier, Upgrade } from "./api";
+import type { GameDetails, Settings, Snapshot, Stats, Subject, Tier, Upgrade } from "./api";
 import { DEFAULT_RULES, formatClock, secondsLeft } from "./ritual";
-import { wrap } from "./font";
+import { glyph, LETTER_SPACING, wrap } from "./font";
 import {
   CHARACTERS, GRADE_NAME, MASTERY_FOR_CHARACTER, SUBJECTS, SUBJECT_NAME, TIERS, TIER_CAPACITY, TIER_NAME,
   TIER_WORDS, UPGRADES, UPGRADE_INFO, crownsPerWord,
 } from "./names";
 import type { PixelCanvas } from "./pixel";
 
-export type Page = "assignments" | "ritual" | "upgrades" | "shelf" | "characters" | "settings";
-const PAGES: Page[] = ["assignments", "ritual", "upgrades", "shelf", "characters", "settings"];
+export type Page = "assignments" | "ritual" | "stats" | "upgrades" | "shelf" | "characters" | "settings";
+const PAGES: Page[] = ["assignments", "ritual", "stats", "upgrades", "shelf", "characters", "settings"];
 
 export interface Region {
   id: string;
@@ -55,13 +55,14 @@ export interface BookActions {
 const BX = 10, BY = 14, BW = 226, BH = 116;
 const SPINE = BX + 113;
 const LX = BX + 6, RX = SPINE + 6, PW = 100;
-const TAB_X = BX + BW, TAB_W = 8, TAB_H = 15;
+const TAB_X = BX + BW, TAB_W = 8, TAB_H = 13;
 
 export function drawBook(
   pc: PixelCanvas,
   st: BookState,
   snap: Snapshot,
   game: GameDetails | null,
+  stats: Stats | null,
   act: BookActions,
   hover: string | null,
   regions: Region[],
@@ -81,7 +82,7 @@ export function drawBook(
     pc.rect(TAB_X, y, TAB_W, TAB_H, 1);
     if (!active) pc.rect(TAB_X, y + 1, TAB_W - 1, TAB_H - 2, 0);
     else pc.rect(TAB_X - 2, y + 1, 2, TAB_H - 2, 1);
-    tabIcon(pc, p, TAB_X + 1, y + 5, active ? 0 : 1);
+    tabIcon(pc, p, TAB_X + 1, y + 4, active ? 0 : 1);
     if (hover === `tab-${p}` && !active) pc.dither(TAB_X + 1, y + 1, TAB_W - 2, TAB_H - 2);
     regions.push({ id: `tab-${p}`, x: TAB_X - 1, y, w: TAB_W + 1, h: TAB_H, action: () => { st.page = p; act.redraw(); } });
   });
@@ -90,6 +91,7 @@ export function drawBook(
   switch (st.page) {
     case "assignments": return assignmentsPage(ui, st, snap, game, act);
     case "ritual": return ritualPage(ui, st, snap, game, act);
+    case "stats": return statsPage(ui, snap, stats);
     case "upgrades": return upgradesPage(ui, st, snap, game, act);
     case "shelf": return shelfPage(ui, game);
     case "characters": return charactersPage(ui, st, game, act);
@@ -162,6 +164,7 @@ function tabIcon(pc: PixelCanvas, page: Page, x: number, y: number, on: number):
     characters: ".###.|#.#.#|#####|#...#|.###.", // face
     settings: "#.#.#|.###.|##.##|.###.|#.#.#", // gear
     ritual: "..#..|.#.#.|#####|.#.#.|..#..", // rune
+    stats: "....#|..#.#|..#.#|#.#.#|#####", // bars
   };
   icons[page].split("|").forEach((row, j) => {
     for (let i = 0; i < row.length; i++) if (row[i] === "#") pc.px(x + i, y + j, on);
@@ -380,4 +383,79 @@ function ritualPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails | n
       act.redraw();
     }
   });
+}
+
+/** Big-font text at double size (for the streak). Returns the width. */
+function bigText(pc: PixelCanvas, text: string, x: number, y: number): number {
+  let cx = x;
+  for (const c of text) {
+    const g = glyph(c);
+    for (const [i, j] of g.pixels) pc.rect(cx + i * 2, y + j * 2, 2, 2, 1);
+    cx += (g.width + LETTER_SPACING) * 2;
+  }
+  return cx - x - LETTER_SPACING * 2;
+}
+
+const WEEKDAY = ["S", "M", "T", "W", "T", "F", "S"];
+
+function statsPage(ui: Ui, snap: Snapshot, s: Stats | null): void {
+  const pc = ui.pc;
+  ui.title("STATS");
+  const fmt = (n: number) => n.toLocaleString("en-US");
+  const today = s?.today ?? snap.today;
+  const goal = s?.goal ?? snap.goal;
+
+  // Streak, big
+  pc.small("STREAK", LX, BY + 18, "left", 1, true);
+  const streak = s?.streak ?? 0;
+  const w = bigText(pc, String(streak), LX, BY + 25);
+  pc.small(streak === 1 ? "DAY" : "DAYS", LX + w + 4, BY + 34);
+  pc.small(`BEST ${s?.bestStreak ?? 0}`, LX + PW - 2, BY + 34, "right", 1, true);
+
+  // Today against the goal
+  pc.small("TODAY", LX, BY + 45);
+  pc.small(today >= goal ? "GOAL MET" : `${fmt(goal - today)} TO GO`, LX + PW - 2, BY + 45, "right");
+  pc.rect(LX, BY + 52, PW - 2, 4);
+  pc.rect(LX + 1, BY + 53, PW - 4, 2, 0);
+  pc.rect(LX + 1, BY + 53, Math.round((PW - 4) * Math.min(1, today / Math.max(1, goal))), 2);
+
+  // This week: seven bars, solid when the goal was met; the dotted line is the goal.
+  pc.small("THIS WEEK", LX, BY + 62, "left", 1, true);
+  const days = s?.heatmap.slice(-7) ?? [];
+  const met = s?.heatmapGoal.slice(-7) ?? [];
+  const top = BY + 70, bottom = BY + 101, maxH = bottom - top;
+  const scale = Math.max(goal, ...days, 1);
+  const goalY = bottom - Math.round((goal / scale) * maxH);
+  for (let x = LX; x < LX + PW - 2; x += 2) pc.px(x, goalY);
+  // Day letters: the last bar is today (shifted by the rollover hour like the counter).
+  const todayDow = new Date(Date.now() - snap.settings.dayRolloverHour * 3_600_000).getDay();
+  days.forEach((words, i) => {
+    const bx = LX + 2 + i * 14;
+    const h = words > 0 ? Math.max(1, Math.round((words / scale) * maxH)) : 0;
+    if (h > 0) {
+      pc.rect(bx, bottom - h, 10, h);
+      if (!met[i]) pc.rect(bx + 1, bottom - h + 1, 8, h - 1, 0), pc.dither(bx + 1, bottom - h + 1, 8, h - 1);
+    }
+    pc.rect(bx - 1, bottom, 12, 1);
+    const dow = (todayDow - (days.length - 1 - i) + 7) % 7;
+    pc.small(WEEKDAY[dow], bx + 5, bottom + 3, "center", 1, i !== days.length - 1);
+  });
+
+  // Right page: the numbers
+  pc.small("NUMBERS", RX, BY + 4);
+  pc.rect(RX, BY + 10, PW - 2, 1);
+  const rows: [string, string][] = [
+    ["THIS WEEK", fmt(s?.week ?? 0)],
+    ["ALL TIME", fmt(s?.total ?? snap.lifetime)],
+    ["BEST DAY", s?.bestDay ? fmt(s.bestDay[1]) : "-"],
+    ["DAYS WRITTEN", fmt(s?.daysWritten ?? 0)],
+    ["SPEED TODAY", s?.wpmToday ? `${s.wpmToday} WPM` : "-"],
+    ["SPEED OVERALL", s?.wpmAll ? `${s.wpmAll} WPM` : "-"],
+  ];
+  rows.forEach(([label, value], i) => {
+    const y = BY + 15 + i * 9;
+    pc.small(label, RX, y);
+    pc.small(value, RX + PW - 2, y, "right");
+  });
+  ui.para("SPEED ONLY COUNTS TIME SPENT WRITING. SET THE GOAL IN SETTINGS.", RX, BY + 84);
 }

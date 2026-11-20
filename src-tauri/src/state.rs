@@ -3,7 +3,7 @@
 use crate::game::{Finished, GameState, GameView};
 use chrono::{Duration, Local};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration as StdDuration, Instant};
@@ -89,6 +89,10 @@ pub struct SaveData {
     pub settings: Settings,
     pub windows: WindowPositions,
     pub game: GameState,
+    /// Milliseconds of active writing per day (gaps under 10 s between words).
+    pub active_ms: BTreeMap<String, u64>,
+    /// Days that reached the daily goal (kept even if the goal changes later).
+    pub goal_days: BTreeSet<String>,
 }
 
 impl Default for SaveData {
@@ -100,6 +104,8 @@ impl Default for SaveData {
             settings: Settings::default(),
             windows: WindowPositions::default(),
             game: GameState::default(),
+            active_ms: BTreeMap::new(),
+            goal_days: BTreeSet::new(),
         }
     }
 }
@@ -180,13 +186,20 @@ pub struct Core {
     pub last_save: Instant,
     /// A fullscreen app is in the foreground.
     pub fullscreen: bool,
+    /// When the last counted word arrived (for active writing time).
+    pub last_word_at: Option<Instant>,
 }
 
 pub type Shared = Arc<Mutex<Core>>;
 
 impl Core {
-    pub fn new(data: SaveData) -> Self {
-        Self { data, dirty: false, last_save: Instant::now(), fullscreen: false }
+    pub fn new(mut data: SaveData) -> Self {
+        // Saves from before goal days were recorded: rebuild them from the daily counts.
+        if data.goal_days.is_empty() {
+            let goal = data.settings.daily_goal;
+            data.goal_days = data.days.iter().filter(|(_, w)| **w >= goal).map(|(k, _)| k.clone()).collect();
+        }
+        Self { data, dirty: false, last_save: Instant::now(), fullscreen: false, last_word_at: None }
     }
 
     pub fn today(&self) -> u32 {
@@ -207,6 +220,18 @@ impl Core {
     pub fn add_words(&mut self, n: u32) -> Option<Finished> {
         let key = day_key(self.data.settings.day_rollover_hour);
         *self.data.days.entry(key.clone()).or_insert(0) += n;
+        // Active writing time: short gaps between words count, breaks do not.
+        let now = Instant::now();
+        if let Some(prev) = self.last_word_at {
+            let gap = now.duration_since(prev).as_millis() as u64;
+            if gap < crate::stats::ACTIVE_GAP_MS {
+                *self.data.active_ms.entry(key.clone()).or_insert(0) += gap;
+            }
+        }
+        self.last_word_at = Some(now);
+        if self.data.days[&key] >= self.data.settings.daily_goal {
+            self.data.goal_days.insert(key.clone());
+        }
         self.data.lifetime_words += n as u64;
         self.dirty = true;
         self.data.game.ritual_words(n, crate::game::unix_now());
@@ -223,6 +248,11 @@ impl Core {
             settings: self.data.settings.clone(),
             game: self.data.game.view(self.data.lifetime_words),
         }
+    }
+
+    pub fn stats(&self) -> crate::stats::Stats {
+        let d = &self.data;
+        crate::stats::compute(&d.days, &d.active_ms, &d.goal_days, d.lifetime_words, d.settings.daily_goal, &day_key(d.settings.day_rollover_hour))
     }
 
     /// Returns a copy to write (outside the lock) when a save is due.

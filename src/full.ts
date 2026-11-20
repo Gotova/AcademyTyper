@@ -3,7 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  type Finished, type GameDetails, type Settings, type Snapshot, buyUpgrade, fmt, getGame, getSnapshot,
+  type Finished, type GameDetails, type Settings, type Snapshot, type Stats, buyUpgrade, fmt, getGame, getSnapshot, getStats,
   abandonRitual, onAssignmentFinished, onRitualEnded, onStats, setMode, startAssignment, startRitual, updateSettings,
 } from "./api";
 import { DEFAULT_RULES, type RitualRules, drawRunes, formatClock, isWarning, secondsLeft } from "./ritual";
@@ -41,6 +41,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
 
   let snap: Snapshot = await getSnapshot();
   let game: GameDetails | null = null;
+  let stats: Stats | null = null;
   let art: SceneArt = {};
   let lastTyped = performance.now();
   let frame = 0;
@@ -56,7 +57,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
   if (snap.game.ritual) footer = "ritual";
 
   const refreshGame = async () => {
-    game = await getGame();
+    [game, stats] = await Promise.all([getGame(), getStats()]);
     render();
   };
   let lastGameFetch = 0;
@@ -213,7 +214,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
     if (snap.game.ritual && !bookOpen) drawRunes(pc, now, isWarning(snap.game.ritual, rules));
     header();
     footerBar(now);
-    if (bookOpen) drawBook(pc, book, snap, game, actions, hover, regions);
+    if (bookOpen) drawBook(pc, book, snap, game, stats, actions, hover, regions);
     pc.frame();
     pc.present(darkness(snap.settings));
   }

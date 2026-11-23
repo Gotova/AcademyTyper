@@ -6,7 +6,7 @@ import {
   type Finished, type GameDetails, type Settings, type Snapshot, type Stats, buyUpgrade, fmt, getGame, getSnapshot, getStats,
   abandonRitual, onAssignmentFinished, onRitualEnded, onStats, setMode, startAssignment, startRitual, updateSettings,
 } from "./api";
-import { AURA_STEP_MS, auraAnimated } from "./aura";
+import { auraAnimated, auraNextFrameMs } from "./aura";
 import { DEFAULT_RULES, type RitualRules, drawRunes, formatClock, isWarning, secondsLeft } from "./ritual";
 import { type BookState, type Region, drawBook, newBookState } from "./book";
 import { hasGlyph, textWidth } from "./font";
@@ -321,7 +321,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
     else if (p === "typing") delay = 125;
     else if (p === "sleeping") delay = 350;
     else delay = Math.min(lastTyped + SLEEP_MS - now, 4_000); // sky clouds drift slowly
-    if (!bookOpen && snap.settings.rankAura && auraAnimated(snap.game.rank)) delay = Math.min(delay, AURA_STEP_MS);
+    if (!bookOpen && snap.settings.rankAura && auraAnimated(snap.game.rank)) delay = Math.min(delay, auraNextFrameMs(snap.game.rank, now));
     if (!bookOpen && p === "sleeping") delay = Math.min(delay, 350);
     if (snap.game.ritual && footer === "ritual") delay = Math.min(delay, 1_000); // countdown
     if (notice && now < notice.until) delay = Math.min(delay, notice.until - now + 10);

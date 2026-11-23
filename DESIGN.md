@@ -119,8 +119,12 @@ Rank shows visually as a **floor sigil** under the student's chair (`src/aura.ts
 Apprentice none (no mana of their own) · Mage a dotted ring · Logos mage dotted ring with four runes · Foundation
 mage solid ring · Spirit manifestation an inner dotted ring · Spirit unification the runes start turning slowly ·
 Microcosm a small universe of stars circling outside. The sigil clears its own patch of floor (it would vanish into
-the rug and boards otherwise) and only animates from Spirit unification on (4 frames a second). Oversoul and Pinnacle
-get their own, more special effects (to be picked). The aura must never be distracting, and a setting turns it off
+the rug and boards otherwise) and only animates from Spirit unification on (4 frames a second).
+**Oversoul** ("no obvious tells"): no sigil at all. Every 20 s the floor inside a ring dithers to negative over 2 s,
+holds 2 s and fades back; between those turns nothing is drawn and the window sleeps. **Pinnacle**: the full sigil,
+and seven stars around the student join up line by line into a constellation, hold, dissolve, and a new one begins
+(about 11 s each).
+The aura must never be distracting, and a setting turns it off
 (Settings → Theme → Rank aura). Hovering the sigil names it.
 
 ### 5.2 Assignments

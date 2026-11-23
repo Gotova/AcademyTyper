@@ -3,7 +3,7 @@
 // see-through hole in the room (its window glass) shows the live sky behind it.
 
 import type { Upgrades } from "./api";
-import { auraBounds, drawAura } from "./aura";
+import { auraBounds, drawAura, drawAuraFront } from "./aura";
 import { PIECE_NAME, drawFurniture, loadFurniture, visiblePieces } from "./furniture";
 import type { PixelCanvas } from "./pixel";
 import { type Rect, drawSky, minutesNow } from "./sky";
@@ -88,6 +88,7 @@ export function drawScene(pc: PixelCanvas, ox: number, oy: number, s: SceneState
   drawFurniture(pc, ox, oy, s.upgrades, "back", furniture);
   if (s.aura !== null && art.idle) drawAura(pc, s.aura, s.ms);
   drawApprentice(pc, ox, oy, s, art);
+  if (s.aura !== null && art.idle) drawAuraFront(pc, s.aura, s.ms);
   drawFurniture(pc, ox, oy, s.upgrades, "front", furniture);
 }
 

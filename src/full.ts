@@ -6,6 +6,7 @@ import {
   type Finished, type GameDetails, type Settings, type Snapshot, type Stats, buyUpgrade, fmt, getGame, getSnapshot, getStats,
   abandonRitual, onAssignmentFinished, onRitualEnded, onStats, setMode, startAssignment, startRitual, updateSettings,
 } from "./api";
+import { AURA_STEP_MS, auraAnimated } from "./aura";
 import { DEFAULT_RULES, type RitualRules, drawRunes, formatClock, isWarning, secondsLeft } from "./ritual";
 import { type BookState, type Region, drawBook, newBookState } from "./book";
 import { hasGlyph, textWidth } from "./font";
@@ -242,7 +243,8 @@ export async function startFull(root: HTMLElement): Promise<void> {
     regions = [];
     pc.clear();
     const p = pose(now);
-    const scene = { pose: p, frame, upgrades: snap.game.upgrades };
+    const aura = snap.settings.rankAura ? snap.game.rank : null;
+    const scene = { pose: p, frame, upgrades: snap.game.upgrades, aura, ms: now };
     drawScene(pc, 0, 0, scene, art);
     const ritual = snap.game.ritual;
     if (ritual && !bookOpen) drawRunes(pc, now, isWarning(ritual, rules));
@@ -251,7 +253,8 @@ export async function startFull(root: HTMLElement): Promise<void> {
       : p === "typing" ? "THE APPRENTICE, WRITING ALONG WITH YOU"
       : p === "sleeping" ? "THE APPRENTICE, ASLEEP. WRITE TO WAKE THEM"
       : "THE APPRENTICE, WAITING FOR YOUR NEXT WORD";
-    regions.push(...sceneTips(scene, art, { apprentice }));
+    const sigil = `${snap.game.rankName.toUpperCase()}'S SIGIL. IT GROWS WITH YOUR RANK`;
+    regions.push(...sceneTips(scene, art, { apprentice, sigil }));
     header();
     footerBar(now);
     if (bookOpen) drawBook(pc, book, snap, game, stats, actions, hover, regions);
@@ -318,6 +321,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
     else if (p === "typing") delay = 125;
     else if (p === "sleeping") delay = 350;
     else delay = Math.min(lastTyped + SLEEP_MS - now, 4_000); // sky clouds drift slowly
+    if (!bookOpen && snap.settings.rankAura && auraAnimated(snap.game.rank)) delay = Math.min(delay, AURA_STEP_MS);
     if (!bookOpen && p === "sleeping") delay = Math.min(delay, 350);
     if (snap.game.ritual && footer === "ritual") delay = Math.min(delay, 1_000); // countdown
     if (notice && now < notice.until) delay = Math.min(delay, notice.until - now + 10);

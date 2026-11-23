@@ -3,6 +3,7 @@
 // see-through hole in the room (its window glass) shows the live sky behind it.
 
 import type { Upgrades } from "./api";
+import { auraBounds, drawAura } from "./aura";
 import { PIECE_NAME, drawFurniture, loadFurniture, visiblePieces } from "./furniture";
 import type { PixelCanvas } from "./pixel";
 import { type Rect, drawSky, minutesNow } from "./sky";
@@ -22,6 +23,10 @@ export interface SceneState {
   frame: number;
   /** Upgrade levels decide which furniture is in the room. */
   upgrades: Upgrades;
+  /** Rank whose floor sigil to draw (0-based), or null when the aura is off. */
+  aura: number | null;
+  /** Clock for the aura's slow animation. */
+  ms: number;
 }
 
 export interface SceneArt {
@@ -81,6 +86,7 @@ export function drawScene(pc: PixelCanvas, ox: number, oy: number, s: SceneState
 
   const furniture = art.furniture ?? new Map<string, Sprite>();
   drawFurniture(pc, ox, oy, s.upgrades, "back", furniture);
+  if (s.aura !== null && art.idle) drawAura(pc, s.aura, s.ms);
   drawApprentice(pc, ox, oy, s, art);
   drawFurniture(pc, ox, oy, s.upgrades, "front", furniture);
 }
@@ -170,7 +176,7 @@ export interface SceneTip {
 const TRACK_NAME = { quill: "ENCHANTED QUILL", insight: "INSIGHT", capacity: "ARCANE CAPACITY" } as const;
 
 /** Hover labels for what's in the room, back to front (later entries win). */
-export function sceneTips(s: SceneState, art: SceneArt, extra: { apprentice: string }): SceneTip[] {
+export function sceneTips(s: SceneState, art: SceneArt, extra: { apprentice: string; sigil: string }): SceneTip[] {
   const tips: SceneTip[] = [{ id: "scene-room", x: 0, y: 0, w: SCENE_W, h: SCENE_H, tip: "THE ATTIC DORM. UPGRADES FURNISH IT" }];
   if (art.room) tips.push({ id: "scene-bed", x: 178, y: 84, w: 70, h: 42, tip: "THE APPRENTICE'S BED" });
   if (art.window) {
@@ -193,6 +199,8 @@ export function sceneTips(s: SceneState, art: SceneArt, extra: { apprentice: str
         });
       });
   pieceTips("back");
+  const sigil = s.aura !== null && art.idle ? auraBounds(s.aura) : null;
+  if (sigil) tips.push({ id: "scene-sigil", ...sigil, tip: extra.sigil });
   if (art.idle) {
     const b = opaqueBounds(art.idle);
     tips.push({ id: "scene-apprentice", x: DESK_X + b.x, y: FLOOR_Y - art.idle.h + 1 + b.y, w: b.w, h: b.h, tip: extra.apprentice });

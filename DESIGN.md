@@ -115,9 +115,13 @@ Based on **lifetime words**. The thresholds are a first proposal and can be tune
 | 8 | Oversoul mage | 1,600,000 | No obvious tells. Very mysterious. |
 | 9 | Pinnacle mage | 2,500,000 | The peak most adepts chase without ever reaching. |
 
-Rank shows visually as a subtle aura around the student that grows richer with each rank. At **Oversoul** every
-effect disappears ("no obvious tells"), and at **Pinnacle** something quietly returns. The aura must never be
-distracting, and a setting turns it off.
+Rank shows visually as a **floor sigil** under the student's chair (`src/aura.ts`) that grows richer with each rank:
+Apprentice none (no mana of their own) · Mage a dotted ring · Logos mage dotted ring with four runes · Foundation
+mage solid ring · Spirit manifestation an inner dotted ring · Spirit unification the runes start turning slowly ·
+Microcosm a small universe of stars circling outside. The sigil clears its own patch of floor (it would vanish into
+the rug and boards otherwise) and only animates from Spirit unification on (4 frames a second). Oversoul and Pinnacle
+get their own, more special effects (to be picked). The aura must never be distracting, and a setting turns it off
+(Settings → Theme → Rank aura). Hovering the sigil names it.
 
 ### 5.2 Assignments
 You pick an assignment (tier and subject) in the spellbook and fill it with real words. Finishing one pays Crowns

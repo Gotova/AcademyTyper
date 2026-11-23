@@ -908,6 +908,10 @@ function themePage(ui: Ui, s: Settings, act: BookActions): void {
     act.updateSettings({ theme: themes[(themes.indexOf(s.theme) + 1) % themes.length] }), themeTip[s.theme]);
   ui.para("LIGHT, DARK, OR AUTO: FADING BETWEEN THEM BY THE TIME OF DAY.", LX, BY + 40);
 
+  pc.small("RANK AURA", LX, BY + 65);
+  ui.chip("rank-aura", LX, BY + 73, s.rankAura ? "ON" : "OFF", () => act.updateSettings({ rankAura: !s.rankAura }),
+    s.rankAura ? "A SIGIL UNDER THE STUDENT SHOWS YOUR RANK. CLICK TO HIDE" : "CLICK TO SHOW YOUR RANK'S SIGIL UNDER THE STUDENT");
+
   pc.small("AUTOMATIC THEME", RX, BY + 5);
   if (s.theme !== "auto") {
     ui.para("SET THEME TO AUTO TO FADE BETWEEN LIGHT AND DARK BY TIME.", RX, BY + 15);

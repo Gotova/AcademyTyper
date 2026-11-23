@@ -132,6 +132,7 @@ struct SettingsPatch {
     light_from: Option<String>,
     daily_goal: Option<u32>,
     fullscreen_auto_hide: Option<bool>,
+    rank_aura: Option<bool>,
     paused: Option<bool>,
     start_with_windows: Option<bool>,
 }
@@ -167,6 +168,9 @@ fn update_settings(app: AppHandle, patch: SettingsPatch) -> Result<(), String> {
         }
         if let Some(v) = patch.daily_goal {
             s.daily_goal = v.clamp(50, 100_000);
+        }
+        if let Some(v) = patch.rank_aura {
+            s.rank_aura = v;
         }
         if let Some(v) = patch.fullscreen_auto_hide {
             s.fullscreen_auto_hide = v;

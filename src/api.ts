@@ -14,6 +14,7 @@ export interface Settings {
   fullscreenAutoHide: boolean;
   rankAura: boolean;
   paused: boolean;
+  startWithWindows: boolean;
 }
 
 export type Tier = "lessonNotes" | "homeworkScroll" | "essay" | "spellTreatise" | "spellbook" | "grimoire" | "magnumOpus";

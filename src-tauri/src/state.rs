@@ -53,6 +53,8 @@ pub struct Settings {
     pub fullscreen_auto_hide: bool,
     pub rank_aura: bool,
     pub paused: bool,
+    /// Launch at Windows sign-in (a value under the current user's Run key).
+    pub start_with_windows: bool,
 }
 
 impl Default for Settings {
@@ -67,6 +69,7 @@ impl Default for Settings {
             fullscreen_auto_hide: true,
             rank_aura: true,
             paused: false,
+            start_with_windows: false,
         }
     }
 }

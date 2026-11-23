@@ -884,6 +884,10 @@ function settingsPage(ui: Ui, s: Settings, act: BookActions): void {
   ui.chip("paused", LX, BY + 67, s.paused ? "PAUSED" : "ON", () => act.updateSettings({ paused: !s.paused }),
     s.paused ? "CLICK TO COUNT WORDS AGAIN" : "CLICK TO STOP COUNTING FOR NOW");
 
+  pc.small("START WITH WINDOWS", LX, BY + 79);
+  ui.chip("autostart", LX, BY + 87, s.startWithWindows ? "ON" : "OFF", () => act.updateSettings({ startWithWindows: !s.startWithWindows }),
+    s.startWithWindows ? "OPENS WHEN YOU SIGN IN TO WINDOWS. CLICK TO TURN OFF" : "CLICK TO OPEN AUTOMATICALLY WHEN YOU SIGN IN");
+
   ui.heading("NEW DAY", RX, BY + 4);
   ui.line("rollover", RX, BY + 15, "STARTS AT", `${pad(s.dayRolloverHour)}:00`, "WRITING BEFORE THIS HOUR COUNTS FOR THE DAY BEFORE");
   ui.para("CTRL+ALT+W SWITCHES BETWEEN FULL, SMALL AND TRAY.", RX, BY + 30);

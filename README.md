@@ -21,6 +21,19 @@ cd src-tauri; cargo test     # word-counting tests
 Use `npm.cmd` rather than `npm` in Windows PowerShell: when script execution is disabled (the default policy),
 `npm` resolves to `npm.ps1` and is blocked before anything runs.
 
+## Installing (for friends)
+
+`npm.cmd run tauri build` produces `src-tauri/target/release/bundle/nsis/AcademyTyper_<version>_x64-setup.exe`
+(about 2 MB). Send that one file.
+
+- Installs for the current user only (no admin prompt) into `%LOCALAPPDATA%\AcademyTyper`, with a Start menu entry.
+- It isn't code-signed, so Windows SmartScreen warns on first run: **More info → Run anyway**.
+- WebView2 is part of Windows 11; on older Windows 10 the installer downloads it.
+- **Start with Windows** is a switch in Spellbook → Settings (off by default). It writes a value under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; release builds refresh the path on every launch, and the
+  uninstaller removes it (`src-tauri/windows/nsis-hooks.nsh`).
+- Uninstalling keeps the save in `%APPDATA%\AcademyTyper`, so a reinstall picks up where you left off.
+
 ## Controls
 
 - **Ctrl+Alt+W** cycles full mode → small mode → tray only.

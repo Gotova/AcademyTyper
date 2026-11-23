@@ -94,8 +94,6 @@ Toggle with a global hotkey (default `Ctrl+Alt+W`, configurable) or from the tra
 - Keys held down to auto-repeat don't count.
 - Spam guard: words made of a single repeated letter (`aaaa`) don't count.
 - Backspace doesn't subtract (for now).
-- Optional **app filter** (by the program in the foreground): count everywhere (default), only in listed apps, or
-  everywhere except listed apps.
 - Nothing typed is stored, only counters (words per day, and one press total per physical key for the keyboard heatmap).
 
 ---
@@ -328,7 +326,8 @@ These are placeholders only. The final art is hand-made.
 
 ## 9. Settings
 Window mode · hotkey · UI scale · theme (light / dark / automatic, with the times) · rank aura on/off · daily goal ·
-day rollover hour · fullscreen auto-hide · app filter · start with Windows · pause counting.
+day rollover hour · fullscreen auto-hide · start with Windows (off by default) · pause counting. (The app filter was
+dropped: words count everywhere.)
 
 ---
 

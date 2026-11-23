@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod autostart;
 mod counter;
 mod fullscreen;
 mod game;
@@ -132,6 +133,7 @@ struct SettingsPatch {
     daily_goal: Option<u32>,
     fullscreen_auto_hide: Option<bool>,
     paused: Option<bool>,
+    start_with_windows: Option<bool>,
 }
 
 fn valid_time(t: &str) -> bool {
@@ -168,6 +170,10 @@ fn update_settings(app: AppHandle, patch: SettingsPatch) -> Result<(), String> {
         }
         if let Some(v) = patch.fullscreen_auto_hide {
             s.fullscreen_auto_hide = v;
+        }
+        if let Some(v) = patch.start_with_windows {
+            autostart::set(v)?;
+            s.start_with_windows = v;
         }
         if let Some(v) = patch.paused {
             s.paused = v;
@@ -245,7 +251,11 @@ fn main() {
             }
             counter::start(handle.clone(), shared.clone());
             fullscreen::start(handle.clone(), shared.clone());
-            let mode = shared.lock().unwrap().data.settings.mode;
+            let (mode, autostart_on) = {
+                let core = shared.lock().unwrap();
+                (core.data.settings.mode, core.data.settings.start_with_windows)
+            };
+            autostart::sync(autostart_on);
             modes::request_mode(&handle, mode);
             Ok(())
         })

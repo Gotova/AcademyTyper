@@ -272,15 +272,16 @@ pub const RITUAL_BREAK_SECS: u64 = 5 * 60;
 /// Bonus for completing a ritual.
 pub const RITUAL_CROWNS: u64 = 150;
 
-/// Completed rituals needed for each location, in order.
-pub const LOCATIONS: [(&str, u32); 7] = [
-    ("Dorm room", 0),
-    ("Library", 3),
-    ("Alchemy lab", 10),
-    ("Greenhouse", 20),
-    ("Astronomy tower", 35),
-    ("Great hall", 50),
-    ("Principal's office", 200),
+/// Locations as (id, name, completed rituals needed), in unlock order. The id names the
+/// background art (`public/sprites/locations/<id>.png`) and is what the save file stores.
+pub const LOCATIONS: [(&str, &str, u32); 7] = [
+    ("dorm", "Dorm room", 0),
+    ("library", "Library", 3),
+    ("alchemy", "Alchemy lab", 10),
+    ("greenhouse", "Greenhouse", 20),
+    ("tower", "Astronomy tower", 35),
+    ("hall", "Great hall", 50),
+    ("office", "Principal's office", 200),
 ];
 
 /// A running ritual. Times are Unix seconds so it survives restarts.
@@ -317,6 +318,9 @@ pub struct GameState {
     pub rituals_completed: u32,
     /// The ritual in progress, if any.
     pub ritual: Option<Ritual>,
+    /// The character at the desk and the room shown (ids; both must be unlocked).
+    pub character: String,
+    pub location: String,
     /// State of the small random generator used for grades.
     pub rng: u64,
 }
@@ -331,6 +335,8 @@ impl Default for GameState {
             upgrades: Upgrades::default(),
             rituals_completed: 0,
             ritual: None,
+            character: "apprentice".into(),
+            location: "dorm".into(),
             rng: 0x2545_F491_4F6C_DD1D,
         }
     }
@@ -343,6 +349,7 @@ pub enum GameError {
     NotEnoughCrowns,
     RitualRunning,
     NoRitual,
+    Locked,
 }
 
 impl GameState {
@@ -457,6 +464,34 @@ impl GameState {
         out
     }
 
+    pub fn unlocked_locations(&self) -> Vec<&'static str> {
+        LOCATIONS.iter().filter(|l| self.rituals_completed >= l.2).map(|l| l.0).collect()
+    }
+
+    pub fn select_character(&mut self, id: &str) -> Result<(), GameError> {
+        if !self.unlocked_characters().contains(&id) {
+            return Err(GameError::Locked);
+        }
+        self.character = id.to_string();
+        Ok(())
+    }
+
+    pub fn select_location(&mut self, id: &str) -> Result<(), GameError> {
+        if !self.unlocked_locations().contains(&id) {
+            return Err(GameError::Locked);
+        }
+        self.location = id.to_string();
+        Ok(())
+    }
+
+    /// The chosen character and room, falling back to the start ones if a save names
+    /// something that isn't (or is no longer) unlocked.
+    fn shown(&self) -> (String, String) {
+        let c = if self.unlocked_characters().contains(&self.character.as_str()) { &self.character } else { "apprentice" };
+        let l = if self.unlocked_locations().contains(&self.location.as_str()) { &self.location } else { "dorm" };
+        (c.to_string(), l.to_string())
+    }
+
     /// xorshift64*: plenty for grade rolls, and it keeps the save file deterministic.
     fn next_random(&mut self) -> f64 {
         let mut x = self.rng.max(1);
@@ -482,6 +517,8 @@ pub struct GameView {
     pub upgrades: Upgrades,
     pub ritual: Option<Ritual>,
     pub rituals_completed: u32,
+    pub character: String,
+    pub location: String,
 }
 
 pub fn unix_now() -> u64 {
@@ -503,6 +540,7 @@ pub struct AssignmentView {
 impl GameState {
     pub fn view(&self, lifetime_words: u64) -> GameView {
         let rank = rank_index(lifetime_words);
+        let (character, location) = self.shown();
         GameView {
             crowns: self.crowns,
             rank,
@@ -518,6 +556,8 @@ impl GameState {
             upgrades: self.upgrades.clone(),
             ritual: self.ritual.clone(),
             rituals_completed: self.rituals_completed,
+            character,
+            location,
         }
     }
 }
@@ -598,6 +638,21 @@ mod tests {
         assert_eq!(Grade::from_roll(0.3, 0), Grade::Passable);
         assert_eq!(Grade::from_roll(0.3, 7), Grade::Excellent);
         assert_eq!(Grade::from_roll(0.99, 10), Grade::Outstanding);
+    }
+
+    #[test]
+    fn only_unlocked_characters_and_locations_can_be_chosen() {
+        let mut g = GameState::default();
+        assert_eq!(g.select_character("aster"), Err(GameError::Locked));
+        assert_eq!(g.select_location("library"), Err(GameError::Locked));
+        g.rituals_completed = 3;
+        assert_eq!(g.select_location("library"), Ok(()));
+        assert_eq!(g.view(0).location, "library");
+        // A save naming something locked falls back to the start room and character.
+        g.location = "office".into();
+        g.character = "aster".into();
+        let v = g.view(0);
+        assert_eq!((v.character.as_str(), v.location.as_str()), ("apprentice", "dorm"));
     }
 
     #[test]

@@ -4,15 +4,19 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   type Finished, type GameDetails, type Settings, type Snapshot, type Stats, buyUpgrade, fmt, getGame, getSnapshot, getStats,
-  abandonRitual, onAssignmentFinished, onRitualEnded, onStats, setMode, startAssignment, startRitual, updateSettings,
+  abandonRitual, onAssignmentFinished, onRitualEnded, onStats, setCharacter, setLocation, setMode, startAssignment,
+  startRitual, updateSettings,
 } from "./api";
 import { auraAnimated, auraNextFrameMs } from "./aura";
 import { DEFAULT_RULES, type RitualRules, drawRunes, formatClock, isWarning, secondsLeft } from "./ritual";
 import { type BookState, type Region, drawBook, newBookState } from "./book";
 import { hasGlyph, textWidth } from "./font";
-import { GRADE_NAME, TIER_NAME } from "./names";
+import { CHARACTERS, GRADE_NAME, TIER_NAME } from "./names";
 import { PixelCanvas } from "./pixel";
-import { type Pose, type SceneArt, drawScene, loadSceneArt, sceneTips } from "./scene";
+import { type Principal, newPrincipal, principalDelay, updatePrincipal } from "./principal";
+import {
+  type Pose, type SceneArt, SNOW_STEP_MS, deskShift, drawScene, emptySceneArt, hasSnow, loadSceneArt, sceneTips,
+} from "./scene";
 import { pinSkyTime } from "./sky";
 import { darkness, themeChanging } from "./theme";
 
@@ -43,7 +47,11 @@ export async function startFull(root: HTMLElement): Promise<void> {
   let snap: Snapshot = await getSnapshot();
   let game: GameDetails | null = null;
   let stats: Stats | null = null;
-  let art: SceneArt = {};
+  let art: SceneArt = emptySceneArt();
+  /** The principal's state while her office is shown. */
+  let principal: Principal | null = null;
+  /** Debug builds: shows another character and room than the save's (ACADEMYTYPER_DEBUG_SCENE). */
+  let debugScene: { character: string; location: string } | null = null;
   let lastTyped = performance.now();
   let frame = 0;
   let timer: number | undefined;
@@ -66,6 +74,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
   const openBook = (page?: BookState["page"]) => {
     bookOpen = true;
     if (page) book.page = page;
+    book.place = -1; // the places page starts on the current room
     // Preselect what's being worked on, so "switch" isn't the default.
     if (snap.game.assignment) {
       book.tier = snap.game.assignment.tier;
@@ -92,6 +101,8 @@ export async function startFull(root: HTMLElement): Promise<void> {
       });
     },
     abandonRitual: () => void abandonRitual(),
+    setCharacter: (id: string) => void setCharacter(id).then(refreshGame),
+    setLocation: (id: string) => void setLocation(id).then(refreshGame),
     redraw: () => render(),
   };
 
@@ -244,15 +255,23 @@ export async function startFull(root: HTMLElement): Promise<void> {
     pc.clear();
     const p = pose(now);
     const aura = snap.settings.rankAura ? snap.game.rank : null;
-    const scene = { pose: p, frame, upgrades: snap.game.upgrades, aura, ms: now };
+    const { character, location } = debugScene ?? snap.game;
+    if (location !== "office") principal = null;
+    else {
+      principal ??= newPrincipal(now);
+      updatePrincipal(principal, now, p === "typing");
+    }
+    const scene = { pose: p, frame, upgrades: snap.game.upgrades, aura, ms: now, character, location, principal };
     drawScene(pc, 0, 0, scene, art);
     const ritual = snap.game.ritual;
-    if (ritual && !bookOpen) drawRunes(pc, now, isWarning(ritual, rules));
+    if (ritual && !bookOpen) drawRunes(pc, now, isWarning(ritual, rules), deskShift(location));
+    const info = CHARACTERS.find((c) => c.id === character);
+    const who = !info || info.id === "apprentice" ? "THE APPRENTICE" : info.short;
     const apprentice = ritual
-      ? `THE APPRENTICE, IN A FOCUS RITUAL: ${formatClock(secondsLeft(ritual, rules))} LEFT`
-      : p === "typing" ? "THE APPRENTICE, WRITING ALONG WITH YOU"
-      : p === "sleeping" ? "THE APPRENTICE, ASLEEP. WRITE TO WAKE THEM"
-      : "THE APPRENTICE, WAITING FOR YOUR NEXT WORD";
+      ? `${who}, IN A FOCUS RITUAL: ${formatClock(secondsLeft(ritual, rules))} LEFT`
+      : p === "typing" ? `${who}, WRITING ALONG WITH YOU`
+      : p === "sleeping" ? `${who}, ASLEEP. WRITE TO WAKE THEM`
+      : `${who}, WAITING FOR YOUR NEXT WORD`;
     const sigil = `${snap.game.rankName.toUpperCase()}'S SIGIL. IT GROWS WITH YOUR RANK`;
     regions.push(...sceneTips(scene, art, { apprentice, sigil }));
     header();
@@ -323,6 +342,8 @@ export async function startFull(root: HTMLElement): Promise<void> {
     else delay = Math.min(lastTyped + SLEEP_MS - now, 4_000); // sky clouds drift slowly
     if (!bookOpen && snap.settings.rankAura && auraAnimated(snap.game.rank)) delay = Math.min(delay, auraNextFrameMs(snap.game.rank, now));
     if (!bookOpen && p === "sleeping") delay = Math.min(delay, 350);
+    if (!bookOpen && principal) delay = Math.min(delay, principalDelay(principal, now));
+    if (!bookOpen && hasSnow((debugScene ?? snap.game).character)) delay = Math.min(delay, SNOW_STEP_MS);
     if (snap.game.ritual && footer === "ritual") delay = Math.min(delay, 1_000); // countdown
     if (notice && now < notice.until) delay = Math.min(delay, notice.until - now + 10);
     if (snap.settings.theme === "auto") delay = Math.min(delay, themeChanging(snap.settings) ? 5_000 : 30_000);
@@ -361,6 +382,12 @@ export async function startFull(root: HTMLElement): Promise<void> {
     if (!t) return;
     const [h, m] = t.split(":").map(Number);
     pinSkyTime(h * 60 + (m || 0));
+    render();
+  });
+  void invoke<string | null>("debug_scene").then((v) => {
+    if (!v) return;
+    const [character, location] = v.split("@");
+    debugScene = { character: character || "apprentice", location: location || "dorm" };
     render();
   });
   void loadSceneArt((loaded) => {

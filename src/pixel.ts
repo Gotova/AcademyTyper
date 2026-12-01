@@ -106,14 +106,50 @@ export class PixelCanvas {
     }
   }
 
-  /** Draws one frame of a sprite. Parchment pixels cover what's behind; clear ones don't. */
-  sprite(s: Sprite, frame: number, x: number, y: number): void {
+  /**
+   * Clears a 1 px parchment rim around a sprite frame's visible pixels, so a figure stays
+   * readable in front of a busy background. Draw the sprite itself afterwards.
+   */
+  halo(s: Sprite, frame: number, x: number, y: number, flip = false): void {
+    const px = s.pixels[((frame % s.frames) + s.frames) % s.frames];
+    const solid = (i: number, j: number) => i >= 0 && j >= 0 && i < s.w && j < s.h && px[j * s.w + (flip ? s.w - 1 - i : i)] !== CLEAR;
+    for (let j = -1; j <= s.h; j++) {
+      const ty = y + j;
+      if (ty < 0 || ty >= this.h) continue;
+      for (let i = -1; i <= s.w; i++) {
+        const tx = x + i;
+        if (tx < 0 || tx >= this.w || solid(i, j)) continue;
+        if (solid(i - 1, j) || solid(i + 1, j) || solid(i, j - 1) || solid(i, j + 1)) this.ink[ty * this.w + tx] = 0;
+      }
+    }
+  }
+
+  /** Draws a rectangle cut from a sprite frame at (x, y), e.g. a desk that stands in front of someone. */
+  spritePart(s: Sprite, frame: number, sx: number, sy: number, w: number, h: number, x: number, y: number): void {
+    const px = s.pixels[((frame % s.frames) + s.frames) % s.frames];
+    for (let j = 0; j < h; j++) {
+      const ty = y + j;
+      if (ty < 0 || ty >= this.h || sy + j < 0 || sy + j >= s.h) continue;
+      for (let i = 0; i < w; i++) {
+        const tx = x + i;
+        if (tx < 0 || tx >= this.w || sx + i < 0 || sx + i >= s.w) continue;
+        const v = px[(sy + j) * s.w + sx + i];
+        if (v !== CLEAR) this.ink[ty * this.w + tx] = v === INK_PIXEL ? 1 : 0;
+      }
+    }
+  }
+
+  /**
+   * Draws one frame of a sprite. Parchment pixels cover what's behind; clear ones don't.
+   * `flip` mirrors it left to right (a character walking the other way).
+   */
+  sprite(s: Sprite, frame: number, x: number, y: number, flip = false): void {
     const px = s.pixels[((frame % s.frames) + s.frames) % s.frames];
     for (let j = 0; j < s.h; j++) {
       const ty = y + j;
       if (ty < 0 || ty >= this.h) continue;
       for (let i = 0; i < s.w; i++) {
-        const v = px[j * s.w + i];
+        const v = px[j * s.w + (flip ? s.w - 1 - i : i)];
         const tx = x + i;
         if (v === CLEAR || tx < 0 || tx >= this.w) continue;
         this.ink[ty * this.w + tx] = v === INK_PIXEL ? 1 : 0;

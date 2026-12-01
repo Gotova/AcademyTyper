@@ -41,6 +41,9 @@ export interface GameView {
   /** Running focus ritual (times in Unix seconds), or null. */
   ritual: Ritual | null;
   ritualsCompleted: number;
+  /** Character at the desk and room shown (ids, always unlocked ones). */
+  character: string;
+  location: string;
 }
 
 export interface Ritual {
@@ -74,8 +77,8 @@ export interface GameDetails {
   unlockedCharacters: string[];
   /** [duration, warn after, break after, bonus Crowns] in seconds / Crowns. */
   ritualRules: [number, number, number, number];
-  /** [name, completed rituals needed] in unlock order. */
-  locations: [string, number][];
+  /** [id, name, completed rituals needed] in unlock order. */
+  locations: [string, string, number][];
 }
 
 export interface Stats {
@@ -122,6 +125,8 @@ export const buyUpgrade = (upgrade: Upgrade) => invoke<number>("buy_upgrade", { 
 export const getStats = () => invoke<Stats>("get_stats");
 export const startRitual = () => invoke<void>("start_ritual");
 export const abandonRitual = () => invoke<void>("abandon_ritual");
+export const setCharacter = (id: string) => invoke<void>("set_character", { id });
+export const setLocation = (id: string) => invoke<void>("set_location", { id });
 export const onRitualEnded = (cb: (e: RitualEnd) => void) => listen<RitualEnd>("ritualEnded", (e) => cb(e.payload));
 export const onAssignmentFinished =(cb: (f: Finished) => void) =>
   listen<Finished>("assignmentFinished", (e) => cb(e.payload));

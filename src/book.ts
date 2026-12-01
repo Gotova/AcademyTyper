@@ -73,6 +73,8 @@ export interface BookState {
   subject: Subject;
   upgrade: Upgrade;
   character: number;
+  /** Place selected on the places page (-1: the current one). */
+  place: number;
   /** Abandon needs a second click. */
   confirmAbandon: boolean;
   /** Calendar: shown year and selected month (1-12); 0 = not chosen yet. */
@@ -87,6 +89,7 @@ export const newBookState = (): BookState => ({
   subject: "sorcery",
   upgrade: "quill",
   character: 0,
+  place: -1,
   confirmAbandon: false,
   calYear: 0,
   calMonth: 0,
@@ -98,6 +101,8 @@ export interface BookActions {
   updateSettings(patch: Partial<Settings>): void;
   startRitual(): void;
   abandonRitual(): void;
+  setCharacter(id: string): void;
+  setLocation(id: string): void;
   redraw(): void;
 }
 
@@ -177,13 +182,13 @@ export function drawBook(
     case "assignments": return assignmentsPage(ui, st, snap, act);
     case "shelf": return shelfPage(ui, game);
     case "ritual": return ritualPage(ui, st, snap, game, act);
-    case "places": return placesPage(ui, snap, game);
+    case "places": return placesPage(ui, st, snap, game, act);
     case "stats": return overviewPage(ui, snap, stats);
     case "calendar": return calendarPage(ui, st, snap, stats, act);
     case "streaks": return streaksPage(ui, stats);
     case "keys": return keysPage(ui, stats);
     case "upgrades": return upgradesPage(ui, st, snap, game, act);
-    case "characters": return charactersPage(ui, st, game, act);
+    case "characters": return charactersPage(ui, st, snap, game, act);
     case "settings": return settingsPage(ui, snap.settings, act);
     case "theme": return themePage(ui, snap.settings, act);
   }
@@ -417,11 +422,11 @@ function ritualPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails | n
 
   const done = snap.game.ritualsCompleted;
   const locations = game?.locations ?? [];
-  const next = locations.find(([, need]) => done < need);
+  const next = locations.find(([, , need]) => done < need);
   ui.heading("YOUR RITUALS", RX, BY + 4);
   ui.line("ritual-done", RX, BY + 15, "COMPLETED", String(done), `YOU HAVE COMPLETED ${plural(done, "RITUAL")}`);
   ui.line("ritual-bonus", RX, BY + 24, "CROWNS EARNED", fmt(done * bonus), `${fmt(bonus)} CROWNS FOR EACH COMPLETED RITUAL`);
-  if (next) ui.line("ritual-next", RX, BY + 33, "NEXT PLACE", `${next[1] - done} MORE`, `${next[0].toUpperCase()} OPENS AFTER ${plural(next[1], "RITUAL")}`);
+  if (next) ui.line("ritual-next", RX, BY + 33, "NEXT PLACE", `${next[2] - done} MORE`, `${next[1].toUpperCase()} OPENS AFTER ${plural(next[2], "RITUAL")}`);
 
   const r = snap.game.ritual;
   if (!r) {
@@ -443,28 +448,51 @@ function ritualPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails | n
   }, "END THE RITUAL WITHOUT A REWARD");
 }
 
-function placesPage(ui: Ui, snap: Snapshot, game: GameDetails | null): void {
+function placesPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails | null, act: BookActions): void {
   const pc = ui.pc;
   const done = snap.game.ritualsCompleted;
   const locations = game?.locations ?? [];
+  const here = snap.game.location;
+  if (locations.length && (st.place < 0 || st.place >= locations.length)) {
+    st.place = Math.max(0, locations.findIndex(([id]) => id === here));
+  }
   ui.title("PLACES", "PLACES TO STUDY, OPENED BY COMPLETED RITUALS");
-  locations.forEach(([name, need], i) => {
+  locations.forEach(([id, name, need], i) => {
     const open = done >= need;
-    ui.line(`place-${i}`, LX, BY + 18 + i * 9, name.toUpperCase(), open ? "OPEN" : String(need),
-      open ? `${name.toUpperCase()}: OPEN` : `${name.toUpperCase()}: OPENS AFTER ${plural(need, "RITUAL")} (${need - done} MORE)`);
+    ui.row(`place-${id}`, LX, BY + 18 + i * 8, name.toUpperCase(), id === here ? "HERE" : "", st.place === i, !open,
+      () => { st.place = i; act.redraw(); },
+      open ? `${name.toUpperCase()}: OPEN${id === here ? ", YOU STUDY HERE" : ""}` : `${name.toUpperCase()}: OPENS AFTER ${plural(need, "RITUAL")} (${need - done} MORE)`);
   });
+  ui.line("places-done", LX, BY + 18 + locations.length * 8 + 6, "RITUALS DONE", fmt(done), `YOU HAVE COMPLETED ${plural(done, "RITUAL")}`);
 
-  const next = locations.find(([, need]) => done < need);
-  pc.small("COMPLETED RITUALS", RX, BY + 5);
-  bigText(pc, String(done), RX, BY + 14);
-  ui.tip("places-done", RX, BY + 13, PW - 2, 15, `YOU HAVE COMPLETED ${plural(done, "RITUAL")}`);
-  if (next) {
-    const y = ui.para(`NEXT: ${next[0].toUpperCase()}, AFTER ${plural(next[1] - done, "MORE RITUAL")}.`, RX, BY + 38);
-    ui.para("PLACES WILL BECOME ROOMS TO STUDY IN.", RX, y + 4);
+  const sel = locations[st.place];
+  if (!sel) return;
+  const [id, name, need] = sel;
+  const open = done >= need;
+  let y = ui.para(name.toUpperCase(), RX, BY + 5);
+  pc.rect(RX, y, PW - 2, 1);
+  y += 4;
+  y = ui.para(PLACE_TEXT[id] ?? "", RX, y);
+  if (id === "office") y = ui.para("THE PRINCIPAL WORKS HERE. SHE DOES NOT LIKE NOISE.", RX, y + 4);
+  if (!open) {
+    ui.para(`OPENS AFTER ${plural(need, "COMPLETED RITUAL")}. ${fmt(need - done)} MORE TO GO.`, RX, y + 4);
+    ui.button("place-go", RX - 1, BY + 95, PW + 1, "LOCKED", false, () => {}, `COMPLETE ${plural(need - done, "MORE RITUAL")} FIRST`);
+  } else if (id === here) {
+    ui.button("place-go", RX - 1, BY + 95, PW + 1, "YOU STUDY HERE", false, () => {}, `${name.toUpperCase()} IS SHOWN NOW`);
   } else {
-    ui.para("EVERY PLACE IS OPEN.", RX, BY + 38);
+    ui.button("place-go", RX - 1, BY + 95, PW + 1, "STUDY HERE", true, () => act.setLocation(id), `MOVE YOUR DESK TO THE ${name.toUpperCase()}`);
   }
 }
+
+const PLACE_TEXT: Record<string, string> = {
+  dorm: "YOUR ATTIC ROOM. THE UPGRADES YOU BUY FURNISH IT.",
+  library: "TALL SHELVES AND A ROLLING LADDER. QUIET, MOSTLY.",
+  alchemy: "SHELVES OF VIALS AND A CAULDRON THAT IS NEVER QUITE COLD.",
+  greenhouse: "GLASS WALLS, VINES AND THE SMELL OF WET SOIL.",
+  tower: "A BRASS TELESCOPE UNDER THE DOME. BEST AT NIGHT.",
+  hall: "HIGH ARCHES, BANNERS AND LONG TABLES.",
+  office: "PORTRAITS, A FIREPLACE AND A VERY LARGE DESK.",
+};
 
 // ------------------------------------------------------------------------------------- stats
 
@@ -832,13 +860,14 @@ function upgradesPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails |
   }
 }
 
-function charactersPage(ui: Ui, st: BookState, game: GameDetails | null, act: BookActions): void {
+function charactersPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails | null, act: BookActions): void {
   const pc = ui.pc;
   const unlocked = game?.unlockedCharacters ?? ["apprentice"];
+  const atDesk = snap.game.character;
   ui.title("CHARACTERS", "STUDENTS WHO CAN JOIN YOU");
   CHARACTERS.forEach((c, i) => {
     const open = unlocked.includes(c.id);
-    ui.row(`char-${c.id}`, LX, BY + 18 + i * 8, c.short, open ? "" : "LOCKED", st.character === i, !open,
+    ui.row(`char-${c.id}`, LX, BY + 18 + i * 8, c.short, c.id === atDesk ? "AT DESK" : "", st.character === i, !open,
       () => { st.character = i; act.redraw(); },
       open ? `${c.name}: UNLOCKED` : `${c.name}: ${MASTERY_FOR_CHARACTER} ESSAYS OR BIGGER IN ${SUBJECT_NAME(c.subject!)}`);
   });
@@ -847,6 +876,11 @@ function charactersPage(ui: Ui, st: BookState, game: GameDetails | null, act: Bo
   let y = ui.para(c.name, RX, BY + 5);
   pc.rect(RX, y, PW - 2, 1);
   y += 4;
+  if (c.id === atDesk) {
+    ui.button("char-use", RX - 1, BY + 95, PW + 1, "AT THE DESK", false, () => {}, `${c.short} IS WRITING WITH YOU NOW`);
+  } else if (unlocked.includes(c.id)) {
+    ui.button("char-use", RX - 1, BY + 95, PW + 1, "SIT AT THE DESK", true, () => act.setCharacter(c.id), `LET ${c.short} WRITE WITH YOU`);
+  }
   if (!c.subject) {
     ui.para("THE STUDENT YOU START WITH.", RX, y);
     return;

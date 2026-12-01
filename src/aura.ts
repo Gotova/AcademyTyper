@@ -7,9 +7,14 @@
 
 import type { PixelCanvas } from "./pixel";
 
-/** Where the sigil sits in the scene: under the chair, on the floor. */
-export const SIGIL_X = 108;
+/** Where the sigil sits in the scene: under the chair, on the floor (dorm desk position). */
+const BASE_SIGIL_X = 108;
 export const SIGIL_Y = 123;
+/** Moves the sigil with the desk, which stands elsewhere in some rooms. */
+let SIGIL_X = BASE_SIGIL_X;
+export function setAuraDeskShift(dx: number): void {
+  SIGIL_X = BASE_SIGIL_X + dx;
+}
 
 const OVERSOUL = 7;
 const PINNACLE = 8;

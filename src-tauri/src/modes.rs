@@ -91,7 +91,13 @@ fn build(app: &AppHandle, label: &str) -> tauri::Result<()> {
     if label == MINI {
         winutil::MINI_FADED.store(false, Ordering::Relaxed);
     }
-    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()));
+    // A debug build with its own data folder also gets its own browser profile, so it can
+    // run next to the installed app (WebView2 won't share a profile between them).
+    if let (true, Some(dir)) = (cfg!(debug_assertions), std::env::var_os("ACADEMYTYPER_DATA_DIR")) {
+        builder = builder.data_directory(std::path::PathBuf::from(dir).join("webview"));
+    }
+    let window = builder
         .additional_browser_args(&browser_args())
         .title("AcademyTyper")
         .inner_size(w, h)

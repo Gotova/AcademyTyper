@@ -219,7 +219,7 @@ The starting character is a generic academy apprentice. The other characters are
 |---|---|---|
 | Apprentice (starter) | — | Generic student in academy uniform. |
 | Aster Lysander Vaelorian | Sorcery | Tall, slender Aasimar. Voluminous black curls, pale skin, sharp features. Long frock-coat uniform, one black glove, gold star chain at the hip, golden mana threads. |
-| Lilian Vance | Conjuration | Petite Eladrin. Very long, straight ice-blue/white hair, pointed ears. Blazer, pleated skirt, lace-up boots, snowflakes swirling around her. |
+| Lilian Vance | Conjuration | Petite Eladrin in her winter form, her standard one: very long, straight snow-white hair, pointed ears, a snowflake hair ornament. Blazer, pleated skirt, knee socks, lace-up boots, snowflakes drifting around her. (She has other seasonal forms; the reference picture shows her spring form.) |
 | Oliv | Evocation | Copper-scaled Dragonborn with swept horns and a long tail. Fitted double-breasted uniform, silver blue-stone bracer, crackling with lightning. |
 | Bela Gan'Kibbreda | Alchemy | Satyr with curly light-brown hair, curved horns, goat legs, round glasses. Alchemy bandolier full of vials, open book. |
 | Aman Gan'Kibbreda | Transmutation | Changeling, usually horned and hooved like his brother. Always wears sunglasses, double-breasted uniform, red tie, rolled-up trousers. |
@@ -227,7 +227,13 @@ The starting character is a generic academy apprentice. The other characters are
 The other subjects (Abjuration, Divination, Enchantment, Illusion, Necromancy) unlock their own items: dorm
 decorations themed after that subject.
 
-Only these characters come from the D&D campaign. No other campaign content is used.
+Lilian's snowflakes are drawn by the game, not the sprites: a few inverted flakes fall steadily around her desk
+on the clock, so they never jump back when her writing loop restarts.
+
+The chosen character sits at the desk; pick one on the Characters page ("SIT AT THE DESK"). The choice is saved
+and works in every room.
+
+Only these characters and the principal (§7.2) come from the D&D campaign. No other campaign content is used.
 
 ---
 
@@ -255,9 +261,22 @@ Only these characters come from the D&D campaign. No other campaign content is u
 | Great hall | 50 |
 | Principal's office | 200 |
 
-The principal's office will later get a principal NPC who sometimes looks annoyed (not in the first version).
+You can switch locations freely once they're unlocked (Places page, "STUDY HERE"). The desk and the character
+move along; each room sets where the desk stands. Decorations and upgrade furniture belong to the dorm room.
+Window glass is cut out of each background, so every room shows the live sky like the dorm.
 
-You can switch locations freely once they're unlocked. Decorations belong to the dorm room.
+### 7.2 The principal (office only)
+A stern woman with wild white hair, a high collar and a long dark dress, from the campaign. She has no name yet
+and is not selectable. In her office she:
+- reads in the high-backed chair beside her big desk (the chair is part of the office background; her seated
+  sprites have no chair of their own), now and then turning a page. While she sits, the front of her desk is
+  redrawn over her so it hides her legs,
+- gets up after a while, paces between the fireplace and her desk, and sits down again,
+- sometimes looks up when you type: seated she lowers her book and glares, standing she crosses her arms and taps
+  a foot. At most one roll every 12 to 25 seconds while typing, 40% chance each.
+
+Her sprites are 56 × 56 frames drawn facing right; the game mirrors them when she faces left (towards the
+student). Files: `principal_read` (page-turn loop), `principal_glare`, `principal_stand`, `principal_walk` (8 frames), `principal_tap` (4 frames).
 
 ---
 
@@ -298,7 +317,9 @@ You can switch locations freely once they're unlocked. Decorations belong to the
 - Files live in `public/sprites/<category>/<name>[_<state>].png`:
   - `characters/apprentice_idle.png` (1 frame), `apprentice_typing.png` (8 frames),
     `apprentice_sleeping.png` (1+ frames)
-  - `locations/dorm.png` (160 × 100, opaque)
+  - `locations/<id>.png` (256 × 144; window glass transparent): `dorm`, `library`, `alchemy`, `greenhouse`,
+    `tower`, `hall`, `office`
+  - `characters/<id>_idle|typing|sleeping.png` for `apprentice`, `aster`, `lilian`, `oliv`, `bela`, `aman`
 - Replacing a file with your own art (same name, same frame size) is all that's needed to swap art. Missing
   files fall back to drawn placeholders.
 - Raw PixelLab outputs are kept in `art/pixellab/`. `tools/two-tone.ps1` converts any image (with optional
@@ -328,6 +349,18 @@ What worked (Nov 2026, 1 generation each):
 Gotcha: the round button at the bottom right of the PixelLab toolbar *submits* the last prompt. Open the options
 panel through the tool label ("Create S-XL image (new)") instead.
 
+Characters, rooms and the principal (Dec 2026) were made through the PixelLab API instead:
+1. **Create Image (Pro)** at the target size with the palette `#33285a, #eee0c2`, the campaign picture as a
+   labelled reference ("character appearance") and the apprentice sprite as a second one ("composition, pose,
+   scale, desk"). One call gives 9 to 16 candidates at 96 × 64. Rooms used the dorm as style image (256 × 144).
+2. **Animate image** on the pick for the writing loop (8 frames; frame 0 is the input).
+3. **Edit (Pro Flash)** with palette correction for the sleeping pose, the principal's glare, and taking the
+   chair out of her seated pose.
+4. `python tools/install_characters.py` turns the picks into game sprites (two-tone, strips, loose specks and
+   drawn "z z" removed). New rooms: convert with `tools/two_tone.py`, then `python tools/punch_windows.py`.
+
+The campaign reference pictures live in `art/reference/`, which is not committed.
+
 These are placeholders only. The final art is hand-made.
 
 ---
@@ -347,5 +380,6 @@ dropped: words count everywhere.)
 5. **Progression:** assignments, subjects, Crowns, upgrades, ranks.
 6. **Focus ritual:** timer, effects, idle rules, location unlocks.
 7. **Daily goal, streaks, stats.** Done.
-8. **Characters and decorations:** unlocks and dorm decorating.
+8. **Characters and decorations:** unlocks and dorm decorating. Characters, locations and the principal are
+   done; subject decorations are still open.
 9. **Polish and installer.**

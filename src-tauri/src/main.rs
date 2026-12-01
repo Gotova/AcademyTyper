@@ -49,7 +49,7 @@ struct GameDetails {
     unlocked_characters: Vec<&'static str>,
     /// Ritual rules and the locations it unlocks, so the UI never hard-codes them.
     ritual_rules: [u64; 4],
-    locations: Vec<(&'static str, u32)>,
+    locations: Vec<(&'static str, &'static str, u32)>,
 }
 
 #[tauri::command]
@@ -89,6 +89,32 @@ fn buy_upgrade(app: AppHandle, upgrade: game::Upgrade) -> Result<u32, String> {
     };
     publish_now(&app);
     Ok(level)
+}
+
+/// Picks the character at the desk (must be unlocked).
+#[tauri::command]
+fn set_character(app: AppHandle, id: String) -> Result<(), String> {
+    {
+        let shared = app.state::<Shared>();
+        let mut core = shared.lock().unwrap();
+        core.data.game.select_character(&id).map_err(|e| format!("{e:?}"))?;
+        core.dirty = true;
+    }
+    publish_now(&app);
+    Ok(())
+}
+
+/// Picks the room shown (must be unlocked by completed rituals).
+#[tauri::command]
+fn set_location(app: AppHandle, id: String) -> Result<(), String> {
+    {
+        let shared = app.state::<Shared>();
+        let mut core = shared.lock().unwrap();
+        core.data.game.select_location(&id).map_err(|e| format!("{e:?}"))?;
+        core.dirty = true;
+    }
+    publish_now(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -202,6 +228,13 @@ fn debug_time() -> Option<String> {
     if cfg!(debug_assertions) { std::env::var("ACADEMYTYPER_DEBUG_TIME").ok() } else { None }
 }
 
+/// Debug builds only: ACADEMYTYPER_DEBUG_SCENE=character@location shows that character and
+/// room without touching the save (for checking art that isn't unlocked yet).
+#[tauri::command]
+fn debug_scene() -> Option<String> {
+    if cfg!(debug_assertions) { std::env::var("ACADEMYTYPER_DEBUG_SCENE").ok() } else { None }
+}
+
 /// Small mode has fully dissolved (hide it so it can't catch clicks) or is coming back.
 #[tauri::command]
 fn set_faded(window: WebviewWindow, shared: State<Shared>, faded: bool) {
@@ -219,10 +252,15 @@ fn set_faded(window: WebviewWindow, shared: State<Shared>, faded: bool) {
 fn main() {
     let shared: Shared = Arc::new(Mutex::new(Core::new(state::load())));
 
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+    let mut builder = tauri::Builder::default();
+    // A debug build with its own data folder may run next to the installed app.
+    let isolated = cfg!(debug_assertions) && std::env::var_os("ACADEMYTYPER_DATA_DIR").is_some();
+    if !isolated {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             modes::request_mode(app, Mode::Full);
-        }))
+        }));
+    }
+    let app = builder
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -243,9 +281,12 @@ fn main() {
             update_settings,
             debug_page,
             debug_time,
+            debug_scene,
             start_ritual,
             get_stats,
-            abandon_ritual
+            abandon_ritual,
+            set_character,
+            set_location
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

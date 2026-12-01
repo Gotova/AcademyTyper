@@ -52,11 +52,15 @@ Use `npm.cmd` rather than `npm` in Windows PowerShell: when script execution is 
 | `src-tauri/src/state.rs` | Save file and settings (`%APPDATA%\AcademyTyper\save.json`) |
 | `src/pixel.ts` | Two-colour renderer (1-bit buffer, dithered theme crossfade) |
 | `src/font.ts` | Placeholder 5×7 bitmap font |
-| `src/scene.ts` | Placeholder room scene (to be replaced by sprite sheets) |
+| `src/scene.ts` | The room scene: background, desk character, furniture, aura |
+| `src/principal.ts` | The principal NPC in her office (reads, paces, glares at typing) |
 | `src/full.ts`, `src/mini.ts` | Full mode and small mode |
 
 ## Testing switches (debug builds only)
 
-- `ACADEMYTYPER_DATA_DIR=<folder>` uses a throwaway save folder (works in any build).
+- `ACADEMYTYPER_DATA_DIR=<folder>` uses a throwaway save folder (works in any build). In a debug build it also
+  gets its own WebView2 profile and skips the single-instance check, so it runs next to the installed app.
+- `ACADEMYTYPER_DEBUG_SCENE=<character>@<location>` shows that character and room (e.g. `aster@office`)
+  without unlocking anything.
 - `ACADEMYTYPER_COUNT_INJECTED=1` also counts software-generated keystrokes, so scripts can type.
 - `ACADEMYTYPER_WEBVIEW_ARGS="..."` adds extra WebView2 flags for memory experiments.

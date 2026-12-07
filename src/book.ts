@@ -3,40 +3,40 @@
 // than one). Everything is drawn on the pixel canvas; clickable and hoverable areas are
 // returned as regions, and every region's tip is shown in the bottom strip while hovered.
 
-import type { GameDetails, Settings, Snapshot, Stats, Subject, Tier, Upgrade } from "./api";
-import { DEFAULT_RULES, formatClock, secondsLeft } from "./ritual";
+import { type GameDetails, type Snapshot, type Stats, type Subject, type Tier, type Upgrade, fmt } from "./api";
+import { formatClock, secondsLeft } from "./ritual";
 import { glyph, hasGlyph, LETTER_SPACING, textWidth, wrap } from "./font";
-import {
-  CHARACTERS, GRADE_NAME, MASTERY_FOR_CHARACTER, SUBJECTS, SUBJECT_NAME, TIERS, TIER_CAPACITY, TIER_NAME,
-  TIER_WORDS, UPGRADES, UPGRADE_INFO, crownsPerWord,
-} from "./names";
-import type { PixelCanvas } from "./pixel";
+import { CHARACTERS, GRADE_NAME, SUBJECTS, SUBJECT_NAME, TIER_NAME, UPGRADES, UPGRADE_INFO } from "./names";
+import type { PixelCanvas, Region } from "./pixel";
+import { ROOMS } from "./scene";
 
 export type Page =
   | "assignments" | "shelf"
   | "ritual" | "places"
   | "stats" | "calendar" | "streaks" | "keys"
   | "upgrades"
-  | "characters"
-  | "settings" | "theme";
+  | "characters";
 
+/** A section of the book (a bookmark on the right); its first page names it. */
 interface Section {
-  id: string;
   name: string;
   icon: string;
   pages: Page[];
 }
 
 const SECTIONS: Section[] = [
-  { id: "assignments", name: "ASSIGNMENTS", icon: "....#|...#.|..#..|.#...|#....", pages: ["assignments", "shelf"] },
-  { id: "ritual", name: "FOCUS RITUAL", icon: "..#..|.#.#.|#####|.#.#.|..#..", pages: ["ritual", "places"] },
-  { id: "stats", name: "STATS", icon: "....#|..#.#|..#.#|#.#.#|#####", pages: ["stats", "calendar", "streaks", "keys"] },
-  { id: "upgrades", name: "UPGRADES", icon: "..#..|.###.|#.#.#|..#..|..#..", pages: ["upgrades"] },
-  { id: "characters", name: "CHARACTERS", icon: ".###.|#.#.#|#####|#...#|.###.", pages: ["characters"] },
-  { id: "settings", name: "SETTINGS", icon: "#.#.#|.###.|##.##|.###.|#.#.#", pages: ["settings", "theme"] },
+  { name: "ASSIGNMENTS", icon: "....#|...#.|..#..|.#...|#....", pages: ["assignments", "shelf"] },
+  { name: "FOCUS RITUAL", icon: "..#..|.#.#.|#####|.#.#.|..#..", pages: ["ritual", "places"] },
+  { name: "STATS", icon: "....#|..#.#|..#.#|#.#.#|#####", pages: ["stats", "calendar", "streaks", "keys"] },
+  { name: "UPGRADES", icon: "..#..|.###.|#.#.#|..#..|..#..", pages: ["upgrades"] },
+  { name: "CHARACTERS", icon: ".###.|#.#.#|#####|#...#|.###.", pages: ["characters"] },
 ];
 
-const PAGE_INFO: Record<Page, { name: string; icon: string }> = {
+/** Pages that show statistics (the window fetches those only while one is open). */
+export const STATS_PAGES: Page[] = SECTIONS[2].pages;
+
+/** Bookmarks on the left, for sections with more than one page. */
+const PAGE_TABS: Partial<Record<Page, { name: string; icon: string }>> = {
   assignments: { name: "PICK AN ASSIGNMENT", icon: "#.###|.....|#.###|.....|#.###" },
   shelf: { name: "SHELF OF FINISHED WORK", icon: "##.##|##.##|##.##|##.##|#####" },
   ritual: { name: "FOCUS RITUAL", icon: "#####|.#.#.|..#..|.#.#.|#####" },
@@ -45,30 +45,16 @@ const PAGE_INFO: Record<Page, { name: string; icon: string }> = {
   calendar: { name: "CALENDAR", icon: "#####|#.#.#|#####|#.#.#|#####" },
   streaks: { name: "STREAKS", icon: "..#..|.##..|.###.|#####|.###." },
   keys: { name: "KEYS", icon: "#####|#.#.#|#####|#...#|#####" },
-  upgrades: { name: "UPGRADES", icon: "" },
-  characters: { name: "CHARACTERS", icon: "" },
-  settings: { name: "GENERAL SETTINGS", icon: "#.#.#|.###.|##.##|.###.|#.#.#" },
-  theme: { name: "THEME", icon: ".##..|#....|#....|#....|.##.." },
 };
 
 const sectionOf = (p: Page) => SECTIONS.find((s) => s.pages.includes(p))!;
 
-export interface Region {
-  id: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  /** Clickable when set. */
-  action?: () => void;
-  /** Shown in the bottom strip while hovered. */
-  tip?: string;
-}
+const PADLOCK = [".##.", "#..#", "####", "#.##", "####"];
 
 export interface BookState {
   page: Page;
-  /** Last page shown per section, so a section reopens where you left it. */
-  lastPage: Record<string, Page>;
+  /** Last page shown per section (by its first page), so a section reopens where you left it. */
+  lastPage: Partial<Record<Page, Page>>;
   tier: Tier;
   subject: Subject;
   upgrade: Upgrade;
@@ -98,7 +84,6 @@ export const newBookState = (): BookState => ({
 export interface BookActions {
   startAssignment(tier: Tier, subject: Subject): void;
   buyUpgrade(u: Upgrade): void;
-  updateSettings(patch: Partial<Settings>): void;
   startRitual(): void;
   abandonRitual(): void;
   setCharacter(id: string): void;
@@ -113,7 +98,6 @@ const LX = BX + 6, RX = SPINE + 6, PW = 100;
 const TAB_W = 8, TAB_H = 13;
 const TAB_RX = BX + BW, TAB_LX = BX - TAB_W;
 
-const fmt = (n: number) => n.toLocaleString("en-US");
 const pct = (part: number, whole: number) => {
   if (whole <= 0) return "0%";
   const p = (part / whole) * 100;
@@ -125,7 +109,7 @@ export function drawBook(
   pc: PixelCanvas,
   st: BookState,
   snap: Snapshot,
-  game: GameDetails | null,
+  game: GameDetails,
   stats: Stats | null,
   act: BookActions,
   hover: string | null,
@@ -142,7 +126,7 @@ export function drawBook(
   const section = sectionOf(st.page);
   const goTo = (p: Page) => {
     st.page = p;
-    st.lastPage[sectionOf(p).id] = p;
+    st.lastPage[sectionOf(p).pages[0]] = p;
     act.redraw();
   };
 
@@ -154,12 +138,10 @@ export function drawBook(
     pc.rect(TAB_RX, y, TAB_W, TAB_H, 1);
     if (!active) pc.rect(TAB_RX, y + 1, TAB_W - 1, TAB_H - 2, 0);
     else pc.rect(TAB_RX - 2, y + 1, 2, TAB_H - 2, 1);
-    icon(pc, s.icon, TAB_RX + 1, y + 4, active ? 0 : 1);
-    if (hover === `tab-${s.id}` && !active) pc.dither(TAB_RX + 1, y + 1, TAB_W - 2, TAB_H - 2);
-    regions.push({
-      id: `tab-${s.id}`, x: TAB_RX - 1, y, w: TAB_W + 1, h: TAB_H, tip: s.name,
-      action: () => goTo(st.lastPage[s.id] ?? s.pages[0]),
-    });
+    pc.icon(s.icon, TAB_RX + 1, y + 4, active ? 0 : 1);
+    const id = `tab-${s.pages[0]}`;
+    if (hover === id && !active) pc.dither(TAB_RX + 1, y + 1, TAB_W - 2, TAB_H - 2);
+    regions.push({ id, x: TAB_RX - 1, y, w: TAB_W + 1, h: TAB_H, tip: s.name, action: () => goTo(st.lastPage[s.pages[0]] ?? s.pages[0]) });
   });
 
   // Page bookmarks on the left
@@ -171,15 +153,16 @@ export function drawBook(
       pc.rect(TAB_LX, y, TAB_W, TAB_H, 1);
       if (!active) pc.rect(TAB_LX + 1, y + 1, TAB_W - 1, TAB_H - 2, 0);
       else pc.rect(TAB_LX + TAB_W, y + 1, 2, TAB_H - 2, 1);
-      icon(pc, PAGE_INFO[p].icon, TAB_LX + 2, y + 4, active ? 0 : 1);
+      const tab = PAGE_TABS[p]!;
+      pc.icon(tab.icon, TAB_LX + 2, y + 4, active ? 0 : 1);
       if (hover === `page-${p}` && !active) pc.dither(TAB_LX + 1, y + 1, TAB_W - 2, TAB_H - 2);
-      regions.push({ id: `page-${p}`, x: TAB_LX, y, w: TAB_W + 1, h: TAB_H, tip: PAGE_INFO[p].name, action: () => goTo(p) });
+      regions.push({ id: `page-${p}`, x: TAB_LX, y, w: TAB_W + 1, h: TAB_H, tip: tab.name, action: () => goTo(p) });
     });
   }
 
   const ui = new Ui(pc, hover, regions);
   switch (st.page) {
-    case "assignments": return assignmentsPage(ui, st, snap, act);
+    case "assignments": return assignmentsPage(ui, st, snap, game, act);
     case "shelf": return shelfPage(ui, game);
     case "ritual": return ritualPage(ui, st, snap, game, act);
     case "places": return placesPage(ui, st, snap, game, act);
@@ -189,8 +172,6 @@ export function drawBook(
     case "keys": return keysPage(ui, stats);
     case "upgrades": return upgradesPage(ui, st, snap, game, act);
     case "characters": return charactersPage(ui, st, snap, game, act);
-    case "settings": return settingsPage(ui, snap.settings, act);
-    case "theme": return themePage(ui, snap.settings, act);
   }
 }
 
@@ -217,18 +198,14 @@ class Ui {
     if (tip) this.tip(`heading-${text}`, x, y - 1, PW - 2, 7, tip);
   }
 
-  /** A list row: label left, value right; selected rows are inverted. */
-  row(id: string, x: number, y: number, label: string, value: string, selected: boolean, dim: boolean, action: () => void, tip?: string): void {
+  /** A list row: label left, value right (a padlock when locked); selected rows are inverted. */
+  row(id: string, x: number, y: number, label: string, value: string, selected: boolean, locked: boolean, action: () => void, tip?: string): void {
     const pc = this.pc;
     if (selected) pc.rect(x - 1, y - 1, PW + 1, 7, 1);
     const on = selected ? 0 : 1;
     pc.small(label, x, y, "left", on);
-    if (dim) {
-      // padlock
-      const lx = x + PW - 6;
-      for (const [i, j] of [[1, 0], [2, 0], [0, 1], [3, 1], [0, 2], [1, 2], [2, 2], [3, 2], [0, 3], [1, 3], [2, 3], [3, 3], [0, 4], [1, 4], [2, 4], [3, 4]]) pc.px(lx + i, y + j, on);
-      pc.px(lx + 1, y + 3, selected ? 1 : 0);
-    } else if (value) pc.small(value, x + PW - 2, y, "right", on);
+    if (locked) pc.icon(PADLOCK, x + PW - 6, y, on);
+    else if (value) pc.small(value, x + PW - 2, y, "right", on);
     if (this.hover === id && !selected) pc.dither(x - 1, y + 6, PW + 1, 1);
     this.regions.push({ id, x: x - 1, y: y - 1, w: PW + 1, h: 7, action, tip });
   }
@@ -247,7 +224,7 @@ class Ui {
     const hovered = this.hover === id && enabled;
     pc.rect(x, y, w, 11, 1);
     if (!hovered) pc.rect(x + 1, y + 1, w - 2, 9, 0);
-    pc.small(label, x + Math.floor(w / 2), y + 3, "center", hovered ? 0 : 1, !enabled);
+    pc.small(label, x + Math.floor(w / 2), y + 3, "center", hovered ? 0 : 1);
     this.regions.push({ id, x, y, w, h: 11, action: enabled ? action : undefined, tip });
   }
 
@@ -271,12 +248,6 @@ class Ui {
     }
     return y;
   }
-}
-
-function icon(pc: PixelCanvas, pattern: string, x: number, y: number, on: number): void {
-  pattern.split("|").forEach((row, j) => {
-    for (let i = 0; i < row.length; i++) if (row[i] === "#") pc.px(x + i, y + j, on);
-  });
 }
 
 /** Big-font text at double size (for the streak). Returns the width. */
@@ -336,17 +307,15 @@ const dayTip = (k: string, words: number, met: boolean) =>
 
 // ------------------------------------------------------------------------------- assignments
 
-function assignmentsPage(ui: Ui, st: BookState, snap: Snapshot, act: BookActions): void {
+function assignmentsPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails, act: BookActions): void {
   const pc = ui.pc;
   const capacity = snap.game.upgrades.capacity;
+  const needs = (t: Tier) => game.tiers.find((x) => x.id === t)?.capacity ?? 0;
   ui.title("ASSIGNMENTS", "PICK A SIZE, THEN A SUBJECT");
-  TIERS.forEach((t, i) => {
-    const locked = capacity < TIER_CAPACITY[t];
-    const words = TIER_WORDS[t];
-    const value = locked ? `CAP ${TIER_CAPACITY[t]}` : words >= 1000 ? `${words / 1000}K` : String(words);
-    const tip = locked
-      ? `${TIER_NAME[t]}: ${fmt(words)} WORDS. NEEDS ARCANE CAPACITY ${TIER_CAPACITY[t]}`
-      : `${TIER_NAME[t]}: ${fmt(words)} WORDS`;
+  game.tiers.forEach(({ id: t, words, capacity: need }, i) => {
+    const locked = capacity < need;
+    const value = locked ? `CAP ${need}` : words >= 1000 ? `${words / 1000}K` : String(words);
+    const tip = locked ? `${TIER_NAME[t]}: ${fmt(words)} WORDS. NEEDS ARCANE CAPACITY ${need}` : `${TIER_NAME[t]}: ${fmt(words)} WORDS`;
     ui.row(`tier-${t}`, LX, BY + 18 + i * 8, TIER_NAME[t], value, st.tier === t, locked, () => { st.tier = t; act.redraw(); }, tip);
   });
 
@@ -370,13 +339,13 @@ function assignmentsPage(ui: Ui, st: BookState, snap: Snapshot, act: BookActions
   SUBJECTS.forEach((s, i) => {
     const ch = CHARACTERS.find((c) => c.subject === s);
     const tip = ch
-      ? `${SUBJECT_NAME(s)}: ${MASTERY_FOR_CHARACTER} ESSAYS OR BIGGER UNLOCK ${ch.short}`
+      ? `${SUBJECT_NAME(s)}: ${game.masteryForCharacter} ESSAYS OR BIGGER UNLOCK ${ch.short}`
       : `${SUBJECT_NAME(s)}: WILL UNLOCK ITEMS`;
     ui.row(`subject-${s}`, RX, BY + 14 + i * 8, SUBJECT_NAME(s), "", st.subject === s, false, () => { st.subject = s; act.redraw(); }, tip);
   });
-  const locked = capacity < TIER_CAPACITY[st.tier];
+  const locked = capacity < needs(st.tier);
   const same = !!cur && cur.tier === st.tier && cur.subject === st.subject;
-  const label = locked ? `NEEDS CAPACITY ${TIER_CAPACITY[st.tier]}` : same ? "WORKING ON THIS" : cur ? "SWITCH TO THIS" : "BEGIN";
+  const label = locked ? `NEEDS CAPACITY ${needs(st.tier)}` : same ? "WORKING ON THIS" : cur ? "SWITCH TO THIS" : "BEGIN";
   const tip = locked
     ? "BUY ARCANE CAPACITY IN UPGRADES FIRST"
     : same ? "YOU ARE ALREADY WRITING THIS"
@@ -385,10 +354,10 @@ function assignmentsPage(ui: Ui, st: BookState, snap: Snapshot, act: BookActions
   ui.button("begin", RX - 1, BY + 96, PW + 1, label, !locked && !same, () => act.startAssignment(st.tier, st.subject), tip);
 }
 
-function shelfPage(ui: Ui, game: GameDetails | null): void {
+function shelfPage(ui: Ui, game: GameDetails): void {
   const pc = ui.pc;
   ui.title("SHELF", "EVERY ASSIGNMENT YOU FINISHED");
-  const shelf = game?.state.shelf ?? [];
+  const shelf = game.shelf;
   SUBJECTS.forEach((s, i) => {
     const n = shelf.filter((f) => f.subject === s).length;
     ui.line(`shelf-${s}`, LX, BY + 18 + i * 8, SUBJECT_NAME(s), String(n), `${SUBJECT_NAME(s)}: ${plural(n, "FINISHED ASSIGNMENT")}`);
@@ -407,8 +376,8 @@ function shelfPage(ui: Ui, game: GameDetails | null): void {
 
 // ------------------------------------------------------------------------------------ ritual
 
-function ritualPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails | null, act: BookActions): void {
-  const rules = game?.ritualRules ?? DEFAULT_RULES;
+function ritualPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails, act: BookActions): void {
+  const rules = game.ritualRules;
   const [secs, warn, brk, bonus] = rules;
   ui.title("FOCUS RITUAL", "ONE HOUR OF WRITING WITHOUT LONG BREAKS");
   let y = ui.para(
@@ -421,8 +390,7 @@ function ritualPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails | n
   ui.para("IT DOES NOT CHANGE YOUR STREAK.", LX, y + 4);
 
   const done = snap.game.ritualsCompleted;
-  const locations = game?.locations ?? [];
-  const next = locations.find(([, , need]) => done < need);
+  const next = game.locations.find(([, , need]) => done < need);
   ui.heading("YOUR RITUALS", RX, BY + 4);
   ui.line("ritual-done", RX, BY + 15, "COMPLETED", String(done), `YOU HAVE COMPLETED ${plural(done, "RITUAL")}`);
   ui.line("ritual-bonus", RX, BY + 24, "CROWNS EARNED", fmt(done * bonus), `${fmt(bonus)} CROWNS FOR EACH COMPLETED RITUAL`);
@@ -448,10 +416,10 @@ function ritualPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails | n
   }, "END THE RITUAL WITHOUT A REWARD");
 }
 
-function placesPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails | null, act: BookActions): void {
+function placesPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails, act: BookActions): void {
   const pc = ui.pc;
   const done = snap.game.ritualsCompleted;
-  const locations = game?.locations ?? [];
+  const locations = game.locations;
   const here = snap.game.location;
   if (locations.length && (st.place < 0 || st.place >= locations.length)) {
     st.place = Math.max(0, locations.findIndex(([id]) => id === here));
@@ -472,8 +440,7 @@ function placesPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails | n
   let y = ui.para(name.toUpperCase(), RX, BY + 5);
   pc.rect(RX, y, PW - 2, 1);
   y += 4;
-  y = ui.para(PLACE_TEXT[id] ?? "", RX, y);
-  if (id === "office") y = ui.para("THE PRINCIPAL WORKS HERE. SHE DOES NOT LIKE NOISE.", RX, y + 4);
+  y = ui.para(ROOMS[id]?.about ?? "", RX, y);
   if (!open) {
     ui.para(`OPENS AFTER ${plural(need, "COMPLETED RITUAL")}. ${fmt(need - done)} MORE TO GO.`, RX, y + 4);
     ui.button("place-go", RX - 1, BY + 95, PW + 1, "LOCKED", false, () => {}, `COMPLETE ${plural(need - done, "MORE RITUAL")} FIRST`);
@@ -484,16 +451,6 @@ function placesPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails | n
   }
 }
 
-const PLACE_TEXT: Record<string, string> = {
-  dorm: "YOUR ATTIC ROOM. THE UPGRADES YOU BUY FURNISH IT.",
-  library: "TALL SHELVES AND A ROLLING LADDER. QUIET, MOSTLY.",
-  alchemy: "SHELVES OF VIALS AND A CAULDRON THAT IS NEVER QUITE COLD.",
-  greenhouse: "GLASS WALLS, VINES AND THE SMELL OF WET SOIL.",
-  tower: "A BRASS TELESCOPE UNDER THE DOME. BEST AT NIGHT.",
-  hall: "HIGH ARCHES, BANNERS AND LONG TABLES.",
-  office: "PORTRAITS, A FIREPLACE AND A VERY LARGE DESK.",
-};
-
 // ------------------------------------------------------------------------------------- stats
 
 const goalSet = (s: Stats | null) => new Set(s?.goalDays ?? []);
@@ -501,8 +458,8 @@ const goalSet = (s: Stats | null) => new Set(s?.goalDays ?? []);
 function overviewPage(ui: Ui, snap: Snapshot, s: Stats | null): void {
   const pc = ui.pc;
   ui.title("STATS", "YOUR WRITING AT A GLANCE");
-  const today = s?.today ?? snap.today;
-  const goal = s?.goal ?? snap.goal;
+  const today = snap.today;
+  const goal = snap.settings.dailyGoal;
   const goals = goalSet(s);
 
   // Streak, big
@@ -540,7 +497,7 @@ function overviewPage(ui: Ui, snap: Snapshot, s: Stats | null): void {
       if (!met) pc.rect(bx + 1, bottom - h + 1, 8, h - 1, 0), pc.dither(bx + 1, bottom - h + 1, 8, h - 1);
     }
     pc.rect(bx - 1, bottom, 12, 1);
-    pc.small(DOW[weekday(k)][0], bx + 5, bottom + 3, "center", 1, i !== keys.length - 1);
+    pc.small(DOW[weekday(k)][0], bx + 5, bottom + 3, "center");
     if (ui.hover === `week-${i}`) pc.dither(bx - 1, bottom + 9, 12, 1);
     ui.tip(`week-${i}`, bx - 2, top, 14, maxH + 10, dayTip(k, n, met));
   });
@@ -571,7 +528,7 @@ function calendarPage(ui: Ui, st: BookState, snap: Snapshot, s: Stats | null, ac
   if (!st.calMonth) st.calMonth = now.m;
   const days = s?.days ?? {};
   const goals = goalSet(s);
-  const goal = s?.goal ?? snap.goal;
+  const goal = snap.settings.dailyGoal;
   const firstYear = Math.min(now.y, ...Object.keys(days).map((k) => parseKey(k).y));
   const year = st.calYear;
 
@@ -815,13 +772,14 @@ function keysPage(ui: Ui, s: Stats | null): void {
 
 // ---------------------------------------------------------------------------------- upgrades
 
-function upgradesPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails | null, act: BookActions): void {
+function upgradesPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails, act: BookActions): void {
   const pc = ui.pc;
   const levels = snap.game.upgrades;
+  const max = (u: Upgrade) => game.upgradeMax[UPGRADES.indexOf(u)];
   ui.title("UPGRADES", "SPEND CROWNS ON BETTER TOOLS. EACH ONE ALSO FURNISHES THE ROOM");
   UPGRADES.forEach((u, i) => {
     ui.row(`upgrade-${u}`, LX, BY + 18 + i * 8, UPGRADE_INFO[u].short, `LV ${levels[u]}`, st.upgrade === u, false,
-      () => { st.upgrade = u; act.redraw(); }, `${UPGRADE_INFO[u].name}: LEVEL ${levels[u]} OF ${UPGRADE_INFO[u].max}`);
+      () => { st.upgrade = u; act.redraw(); }, `${UPGRADE_INFO[u].name}: LEVEL ${levels[u]} OF ${max(u)}`);
   });
   pc.small("YOU HAVE", LX, BY + 80);
   pc.crown(LX, BY + 88);
@@ -836,18 +794,18 @@ function upgradesPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails |
   y = ui.para(info.text, RX, y + 4);
   y += 3;
   if (u === "quill") {
-    ui.line("quill-now", RX, y, "NOW", `${crownsPerWord(level).toFixed(3)} / WORD`, "CROWNS PER WORD AT THIS LEVEL");
-    if (level < info.max) ui.line("quill-next", RX, y + 8, "NEXT", crownsPerWord(level + 1).toFixed(3), "CROWNS PER WORD AFTER THE NEXT LEVEL");
+    const [now, next] = game.crownsPerWord;
+    ui.line("quill-now", RX, y, "NOW", `${now.toFixed(3)} / WORD`, "CROWNS PER WORD AT THIS LEVEL");
+    if (level < max(u)) ui.line("quill-next", RX, y + 8, "NEXT", next.toFixed(3), "CROWNS PER WORD AFTER THE NEXT LEVEL");
   } else if (u === "insight") {
-    ui.line("insight-level", RX, y, "LEVEL", `${level} OF ${info.max}`, "HIGHER INSIGHT MAKES BETTER GRADES MORE LIKELY");
+    ui.line("insight-level", RX, y, "LEVEL", `${level} OF ${max(u)}`, "HIGHER INSIGHT MAKES BETTER GRADES MORE LIKELY");
   } else {
-    const next = TIERS.find((t) => TIER_CAPACITY[t] === level + 1);
-    ui.line("capacity-level", RX, y, "LEVEL", `${level} OF ${info.max}`, "EACH LEVEL OPENS A BIGGER ASSIGNMENT");
-    if (next) ui.para(`NEXT: ${TIER_NAME[next]}`, RX, y + 8);
+    const next = game.tiers.find((t) => t.capacity === level + 1);
+    ui.line("capacity-level", RX, y, "LEVEL", `${level} OF ${max(u)}`, "EACH LEVEL OPENS A BIGGER ASSIGNMENT");
+    if (next) ui.para(`NEXT: ${TIER_NAME[next.id]}`, RX, y + 8);
   }
 
-  const idx = UPGRADES.indexOf(u);
-  const cost = game?.upgradeCosts[idx] ?? null;
+  const cost = game.upgradeCosts[UPGRADES.indexOf(u)];
   if (cost === null) {
     ui.button("buy", RX - 1, BY + 95, PW + 1, "MAX LEVEL", false, () => {}, `${info.name} IS FULLY UPGRADED`);
   } else {
@@ -860,16 +818,17 @@ function upgradesPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails |
   }
 }
 
-function charactersPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails | null, act: BookActions): void {
+function charactersPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails, act: BookActions): void {
   const pc = ui.pc;
-  const unlocked = game?.unlockedCharacters ?? ["apprentice"];
+  const unlocked = game.unlockedCharacters;
+  const need = game.masteryForCharacter;
   const atDesk = snap.game.character;
   ui.title("CHARACTERS", "STUDENTS WHO CAN JOIN YOU");
   CHARACTERS.forEach((c, i) => {
     const open = unlocked.includes(c.id);
     ui.row(`char-${c.id}`, LX, BY + 18 + i * 8, c.short, c.id === atDesk ? "AT DESK" : "", st.character === i, !open,
       () => { st.character = i; act.redraw(); },
-      open ? `${c.name}: UNLOCKED` : `${c.name}: ${MASTERY_FOR_CHARACTER} ESSAYS OR BIGGER IN ${SUBJECT_NAME(c.subject!)}`);
+      open ? `${c.name}: UNLOCKED` : `${c.name}: ${need} ESSAYS OR BIGGER IN ${SUBJECT_NAME(c.subject!)}`);
   });
 
   const c = CHARACTERS[st.character];
@@ -885,86 +844,10 @@ function charactersPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails
     ui.para("THE STUDENT YOU START WITH.", RX, y);
     return;
   }
-  const mastery = (game?.state.shelf ?? []).filter(
-    (f) => f.subject === c.subject && TIER_CAPACITY[f.tier] >= 1,
-  ).length;
+  const mastery = game.mastery.find(([subject]) => subject === c.subject)?.[1] ?? 0;
   pc.small(SUBJECT_NAME(c.subject), RX, y);
-  y = ui.para(`FINISH ${MASTERY_FOR_CHARACTER} ESSAYS OR BIGGER IN THIS SUBJECT.`, RX, y + 9);
-  pc.text(`${Math.min(mastery, MASTERY_FOR_CHARACTER)} / ${MASTERY_FOR_CHARACTER}`, RX, y + 3);
+  y = ui.para(`FINISH ${need} ESSAYS OR BIGGER IN THIS SUBJECT.`, RX, y + 9);
+  pc.text(`${Math.min(mastery, need)} / ${need}`, RX, y + 3);
   ui.tip("mastery", RX - 1, y + 2, 40, 9, `${plural(mastery, "ESSAY")} OR BIGGER FINISHED IN ${SUBJECT_NAME(c.subject)}`);
   pc.small(unlocked.includes(c.id) ? "UNLOCKED" : "LOCKED", RX, y + 14);
-}
-
-// ---------------------------------------------------------------------------------- settings
-
-function settingsPage(ui: Ui, s: Settings, act: BookActions): void {
-  const pc = ui.pc;
-  ui.title("SETTINGS");
-
-  pc.small("DAILY GOAL", LX, BY + 19);
-  let x = LX;
-  x += ui.chip("goal-down", x, BY + 27, "-", () => act.updateSettings({ dailyGoal: Math.max(50, s.dailyGoal - 100) }), "100 WORDS LESS");
-  const vx = x;
-  x += pc.small(fmt(s.dailyGoal), x + 1, BY + 27) + 4;
-  ui.tip("goal-value", vx, BY + 25, x - vx - 2, 9, `DAILY GOAL: ${fmt(s.dailyGoal)} WORDS. PAST DAYS KEEP THEIR RESULT`);
-  ui.chip("goal-up", x, BY + 27, "+", () => act.updateSettings({ dailyGoal: s.dailyGoal + 100 }), "100 WORDS MORE");
-
-  pc.small("FULLSCREEN APPS", LX, BY + 39);
-  ui.chip("fullscreen", LX, BY + 47, s.fullscreenAutoHide ? "HIDE AND PAUSE" : "KEEP SHOWING", () =>
-    act.updateSettings({ fullscreenAutoHide: !s.fullscreenAutoHide }),
-    s.fullscreenAutoHide ? "GAMES AND VIDEOS HIDE THE APP AND PAUSE COUNTING" : "THE APP STAYS VISIBLE OVER FULLSCREEN APPS");
-
-  pc.small("COUNTING", LX, BY + 59);
-  ui.chip("paused", LX, BY + 67, s.paused ? "PAUSED" : "ON", () => act.updateSettings({ paused: !s.paused }),
-    s.paused ? "CLICK TO COUNT WORDS AGAIN" : "CLICK TO STOP COUNTING FOR NOW");
-
-  pc.small("START WITH WINDOWS", LX, BY + 79);
-  ui.chip("autostart", LX, BY + 87, s.startWithWindows ? "ON" : "OFF", () => act.updateSettings({ startWithWindows: !s.startWithWindows }),
-    s.startWithWindows ? "OPENS WHEN YOU SIGN IN TO WINDOWS. CLICK TO TURN OFF" : "CLICK TO OPEN AUTOMATICALLY WHEN YOU SIGN IN");
-
-  ui.heading("NEW DAY", RX, BY + 4);
-  ui.line("rollover", RX, BY + 15, "STARTS AT", `${pad(s.dayRolloverHour)}:00`, "WRITING BEFORE THIS HOUR COUNTS FOR THE DAY BEFORE");
-  ui.para("CTRL+ALT+W SWITCHES BETWEEN FULL, SMALL AND TRAY.", RX, BY + 30);
-  ui.para("DOUBLE-CLICK SMALL MODE TO COME BACK HERE.", RX, BY + 52);
-}
-
-function themePage(ui: Ui, s: Settings, act: BookActions): void {
-  const pc = ui.pc;
-  ui.title("THEME");
-  pc.small("COLOURS", LX, BY + 19);
-  const themes: Settings["theme"][] = ["light", "dark", "auto"];
-  const themeTip: Record<Settings["theme"], string> = {
-    light: "LIGHT: INK ON PARCHMENT. CLICK TO CHANGE",
-    dark: "DARK: PARCHMENT ON INK. CLICK TO CHANGE",
-    auto: "AUTO: FADES BETWEEN LIGHT AND DARK BY TIME. CLICK TO CHANGE",
-  };
-  ui.chip("theme", LX, BY + 27, s.theme.toUpperCase(), () =>
-    act.updateSettings({ theme: themes[(themes.indexOf(s.theme) + 1) % themes.length] }), themeTip[s.theme]);
-  ui.para("LIGHT, DARK, OR AUTO: FADING BETWEEN THEM BY THE TIME OF DAY.", LX, BY + 40);
-
-  pc.small("RANK AURA", LX, BY + 65);
-  ui.chip("rank-aura", LX, BY + 73, s.rankAura ? "ON" : "OFF", () => act.updateSettings({ rankAura: !s.rankAura }),
-    s.rankAura ? "A SIGIL UNDER THE STUDENT SHOWS YOUR RANK. CLICK TO HIDE" : "CLICK TO SHOW YOUR RANK'S SIGIL UNDER THE STUDENT");
-
-  pc.small("AUTOMATIC THEME", RX, BY + 5);
-  if (s.theme !== "auto") {
-    ui.para("SET THEME TO AUTO TO FADE BETWEEN LIGHT AND DARK BY TIME.", RX, BY + 15);
-    return;
-  }
-  const shift = (t: string, mins: number) => {
-    const [h, m] = t.split(":").map(Number);
-    const v = (((h * 60 + m + mins) % 1440) + 1440) % 1440;
-    return `${pad(Math.floor(v / 60))}:${pad(v % 60)}`;
-  };
-  const timeRow = (label: string, key: "darkFrom" | "lightFrom", y: number, what: string) => {
-    pc.small(label, RX, y);
-    let tx = RX;
-    tx += ui.chip(`${key}-down`, tx, y + 8, "-", () => act.updateSettings({ [key]: shift(s[key], -30) }), "30 MINUTES EARLIER");
-    const vx = tx;
-    tx += pc.small(s[key], tx + 1, y + 8) + 4;
-    ui.tip(`${key}-value`, vx, y + 6, tx - vx - 2, 9, `STARTS FADING TO ${what} AT ${s[key]}`);
-    ui.chip(`${key}-up`, tx, y + 8, "+", () => act.updateSettings({ [key]: shift(s[key], 30) }), "30 MINUTES LATER");
-  };
-  timeRow("DARK FROM", "darkFrom", BY + 15, "DARK");
-  timeRow("LIGHT FROM", "lightFrom", BY + 34, "LIGHT");
 }

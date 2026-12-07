@@ -1,0 +1,100 @@
+//! Pixel icons. Each is a list of rows: `#` ink, `o` paper (covers what is underneath),
+//! `:` dithered grey, `.` see-through. Drawn at whole-pixel scales.
+
+use crate::frame::{Canvas, Frame};
+
+pub type Icon = &'static [&'static str];
+
+pub fn draw(f: &mut impl Canvas, icon: Icon, x: i32, y: i32, scale: i32) {
+    for (j, row) in icon.iter().enumerate() {
+        for (i, c) in row.chars().enumerate() {
+            let (px, py) = (x + i as i32 * scale, y + j as i32 * scale);
+            match c {
+                '#' => f.rect(px, py, scale, scale, true),
+                'o' => f.rect(px, py, scale, scale, false),
+                ':' => f.rect(px, py, scale, scale, (i + j) % 2 == 0),
+                _ => {}
+            }
+        }
+    }
+}
+
+pub const THERMOMETER: Icon = &[".###.", ".#.#.", ".#.#.", ".###.", ".###.", "#####", "#####", "#####", ".###."];
+pub const DROP: Icon = &["...#...", "...#...", "..###..", "..###..", ".#####.", "#######", "#######", "#######", ".#####."];
+pub const FEATHER: Icon = &[".......##", "......#o#", ".....#oo#", "....#oo#.", "...#oo#..", "..#oo#...", "..###....", ".#.......", "#........"];
+
+/// Battery outline with up to four bars, 22 x 10 pixels.
+pub fn battery(f: &mut Frame, x: i32, y: i32, percent: u8) {
+    f.frame(x, y, 20, 10);
+    f.rect(x + 20, y + 3, 2, 4, true);
+    let bars = ((percent.min(100) as i32) * 4 + 50) / 100;
+    for i in 0..bars {
+        f.rect(x + 2 + i * 4, y + 2, 3, 6, true);
+    }
+}
+
+/// A framed bar, filled solid up to `fraction` and dotted for the rest.
+pub fn progress(f: &mut Frame, x: i32, y: i32, w: i32, h: i32, fraction: f32) {
+    f.frame(x, y, w, h);
+    f.dither(x + 2, y + 2, w - 4, h - 4);
+    let fill = ((w - 4) as f32 * fraction.clamp(0.0, 1.0)) as i32;
+    f.rect(x + 2, y + 2, fill, h - 4, true);
+}
+
+/// The kinds of weather the display shows (the user's icon set).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Weather {
+    Clear,
+    PartlyCloudy,
+    Cloudy,
+    Fog,
+    Rain,
+    HeavyRain,
+    Sleet,
+    Snow,
+    ThunderRain,
+    SevereStorm,
+}
+
+impl Weather {
+    /// From a WMO weather code as Open-Meteo reports it.
+    pub fn from_wmo(code: u8) -> Self {
+        match code {
+            0 => Self::Clear,
+            1 | 2 => Self::PartlyCloudy,
+            3 => Self::Cloudy,
+            45 | 48 => Self::Fog,
+            51..=55 | 61 | 63 | 80 => Self::Rain,
+            65 | 81 | 82 => Self::HeavyRain,
+            56 | 57 | 66 | 67 => Self::Sleet,
+            71..=77 | 85 | 86 => Self::Snow,
+            95 => Self::ThunderRain,
+            96 | 99 => Self::SevereStorm,
+            _ => Self::Cloudy,
+        }
+    }
+
+    /// The icon, 19 x 14 cells (drawn at 2x on the clock). Some kinds have a night version.
+    pub fn icon(self, night: bool) -> Icon {
+        use weather::*;
+        match (self, night) {
+            (Self::Clear, false) => SUN,
+            (Self::Clear, true) => CLEAR_NIGHT,
+            (Self::PartlyCloudy, false) => PARTLY,
+            (Self::PartlyCloudy, true) => PARTLY_NIGHT,
+            (Self::Cloudy, _) => CLOUDY,
+            (Self::Fog, _) => FOG,
+            (Self::Rain, _) => RAIN,
+            (Self::HeavyRain, _) => HEAVY_RAIN,
+            (Self::Sleet, _) => SLEET,
+            (Self::Snow, false) => SNOW,
+            (Self::Snow, true) => SNOW_NIGHT,
+            (Self::ThunderRain, _) => THUNDER_RAIN,
+            (Self::SevereStorm, _) => SEVERE,
+        }
+    }
+}
+
+/// The weather icons the user supplied, redrawn in the display's two colours.
+#[path = "weather_icons.rs"]
+mod weather;

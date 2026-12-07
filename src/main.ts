@@ -1,10 +1,12 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { startFull } from "./full";
 import { startMini } from "./mini";
-
-document.addEventListener("contextmenu", (e) => e.preventDefault());
+import { startSettings } from "./settings";
 
 const root = document.getElementById("app")!;
-const start = getCurrentWindow().label === "mini" ? startMini : startFull;
+const label = getCurrentWindow().label;
+// No browser menu in the pixel windows; the settings keep it (pasting links).
+if (label !== "settings") document.addEventListener("contextmenu", (e) => e.preventDefault());
+const start = label === "mini" ? startMini : label === "settings" ? startSettings : startFull;
 
 start(root).catch((err) => console.error("failed to start", err));

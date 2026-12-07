@@ -2,16 +2,17 @@
 
 mod autostart;
 mod counter;
+mod desk;
 mod fullscreen;
 mod game;
 mod modes;
+mod settings;
 mod state;
 mod stats;
 mod tray;
 mod winutil;
 
 use state::{Core, Mode, Shared, Snapshot};
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -19,7 +20,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 /// Default hotkey that cycles full -> small -> tray.
 const CYCLE_HOTKEY: &str = "ctrl+alt+w";
 
-/// Sends the current numbers to the open window and the tray.
+/// Sends the current numbers to the open windows and the tray.
 pub fn publish(app: &AppHandle, snap: &Snapshot) {
     let _ = app.emit("stats", snap);
     tray::update(app, snap);
@@ -28,6 +29,27 @@ pub fn publish(app: &AppHandle, snap: &Snapshot) {
 pub fn publish_now(app: &AppHandle) {
     let snap = app.state::<Shared>().lock().unwrap().snapshot(false);
     publish(app, &snap);
+}
+
+/// Every change the user makes (a click in a window or the tray) goes through here: it changes
+/// the shared state, saves right away (a click is worth keeping even if the PC crashes a second
+/// later) and tells the windows and the tray.
+pub fn change<T>(app: &AppHandle, f: impl FnOnce(&mut Core) -> Result<T, String>) -> Result<T, String> {
+    let shared = app.state::<Shared>();
+    let out = {
+        let mut core = shared.lock().unwrap();
+        let out = f(&mut core)?;
+        core.dirty = true;
+        out
+    };
+    state::persist(&shared, true);
+    publish_now(app);
+    Ok(out)
+}
+
+/// Runs blocking work (network, Wi-Fi scans) off the command thread.
+pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -40,81 +62,114 @@ fn set_mode(app: AppHandle, mode: Mode) {
     modes::request_mode(&app, mode);
 }
 
-/// Everything the menus need: full game state plus the price of each next upgrade level.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TierInfo {
+    id: game::Tier,
+    words: u32,
+    /// Arcane Capacity level needed.
+    capacity: u32,
+}
+
+/// Everything the spellbook needs beyond the snapshot, including the game's rules, so the UI
+/// never keeps its own copy of them.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct GameDetails {
-    state: game::GameState,
+    /// Finished assignments.
+    shelf: Vec<game::Finished>,
+    tiers: Vec<TierInfo>,
+    /// Quill, Insight, Capacity: price of the next level (none at the top) and the top level.
     upgrade_costs: [Option<u64>; 3],
+    upgrade_max: [u32; 3],
+    /// Crowns per word now and after the next Quill level.
+    crowns_per_word: [f64; 2],
+    /// Finished essays (or bigger) per subject, and how many unlock its character.
+    mastery: Vec<(game::Subject, u32)>,
+    mastery_for_character: u32,
     unlocked_characters: Vec<&'static str>,
-    /// Ritual rules and the locations it unlocks, so the UI never hard-codes them.
+    /// Ritual length, warning, break time and bonus.
     ritual_rules: [u64; 4],
+    /// Rooms as (id, name, completed rituals needed).
     locations: Vec<(&'static str, &'static str, u32)>,
 }
 
 #[tauri::command]
 fn get_game(shared: State<Shared>) -> GameDetails {
+    use game::{Tier, Upgrade};
     let core = shared.lock().unwrap();
     let g = &core.data.game;
-    let cost = |u: game::Upgrade| u.cost(g.upgrades.level(u));
+    let upgrades = [Upgrade::Quill, Upgrade::Insight, Upgrade::Capacity];
     GameDetails {
-        state: g.clone(),
-        upgrade_costs: [cost(game::Upgrade::Quill), cost(game::Upgrade::Insight), cost(game::Upgrade::Capacity)],
+        shelf: g.shelf.clone(),
+        tiers: Tier::ALL.iter().map(|&t| TierInfo { id: t, words: t.words(), capacity: t.required_capacity() }).collect(),
+        upgrade_costs: upgrades.map(|u| u.cost(g.upgrades.level(u))),
+        upgrade_max: upgrades.map(|u| u.max_level()),
+        crowns_per_word: [g.crowns_per_word(), game::crowns_per_word_at(g.upgrades.quill + 1)],
+        mastery: game::Subject::ALL.iter().map(|&s| (s, g.mastery(s))).collect(),
+        mastery_for_character: game::MASTERY_FOR_CHARACTER,
         unlocked_characters: g.unlocked_characters(),
         ritual_rules: [game::RITUAL_SECS, game::RITUAL_WARN_SECS, game::RITUAL_BREAK_SECS, game::RITUAL_CROWNS],
         locations: game::LOCATIONS.to_vec(),
     }
 }
 
+/// A piece of dorm furniture, for the windows (the table is desk_render::dorm).
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PieceInfo {
+    art: &'static str,
+    name: &'static str,
+    x: i32,
+    bottom: i32,
+    front: bool,
+    track: game::Upgrade,
+    from: u32,
+    until: Option<u32>,
+}
+
+#[tauri::command]
+fn dorm_furniture() -> Vec<PieceInfo> {
+    use desk_render::dorm::{PIECES, Track};
+    PIECES
+        .iter()
+        .map(|p| PieceInfo {
+            art: p.art,
+            name: p.name,
+            x: p.x,
+            bottom: p.bottom,
+            front: p.front,
+            track: match p.track {
+                Track::Quill => game::Upgrade::Quill,
+                Track::Insight => game::Upgrade::Insight,
+                Track::Capacity => game::Upgrade::Capacity,
+            },
+            from: p.from,
+            until: p.until,
+        })
+        .collect()
+}
+
 #[tauri::command]
 fn start_assignment(app: AppHandle, tier: game::Tier, subject: game::Subject) -> Result<(), String> {
-    {
-        let shared = app.state::<Shared>();
-        let mut core = shared.lock().unwrap();
-        core.data.game.start_assignment(tier, subject).map_err(|e| format!("{e:?}"))?;
-        core.dirty = true;
-    }
-    publish_now(&app);
-    Ok(())
+    change(&app, |c| Ok(c.data.game.start_assignment(tier, subject)?))
 }
 
 #[tauri::command]
 fn buy_upgrade(app: AppHandle, upgrade: game::Upgrade) -> Result<u32, String> {
-    let level = {
-        let shared = app.state::<Shared>();
-        let mut core = shared.lock().unwrap();
-        let level = core.data.game.buy_upgrade(upgrade).map_err(|e| format!("{e:?}"))?;
-        core.dirty = true;
-        level
-    };
-    publish_now(&app);
-    Ok(level)
+    change(&app, |c| Ok(c.data.game.buy_upgrade(upgrade)?))
 }
 
 /// Picks the character at the desk (must be unlocked).
 #[tauri::command]
 fn set_character(app: AppHandle, id: String) -> Result<(), String> {
-    {
-        let shared = app.state::<Shared>();
-        let mut core = shared.lock().unwrap();
-        core.data.game.select_character(&id).map_err(|e| format!("{e:?}"))?;
-        core.dirty = true;
-    }
-    publish_now(&app);
-    Ok(())
+    change(&app, |c| Ok(c.data.game.select_character(&id)?))
 }
 
 /// Picks the room shown (must be unlocked by completed rituals).
 #[tauri::command]
 fn set_location(app: AppHandle, id: String) -> Result<(), String> {
-    {
-        let shared = app.state::<Shared>();
-        let mut core = shared.lock().unwrap();
-        core.data.game.select_location(&id).map_err(|e| format!("{e:?}"))?;
-        core.dirty = true;
-    }
-    publish_now(&app);
-    Ok(())
+    change(&app, |c| Ok(c.data.game.select_location(&id)?))
 }
 
 #[tauri::command]
@@ -124,115 +179,79 @@ fn get_stats(shared: State<Shared>) -> stats::Stats {
 
 #[tauri::command]
 fn start_ritual(app: AppHandle) -> Result<(), String> {
-    {
-        let shared = app.state::<Shared>();
-        let mut core = shared.lock().unwrap();
-        core.data.game.start_ritual(game::unix_now()).map_err(|e| format!("{e:?}"))?;
-        core.dirty = true;
-    }
-    state::persist(&app.state::<Shared>(), true);
-    publish_now(&app);
-    Ok(())
+    change(&app, |c| Ok(c.data.game.start_ritual(game::unix_now())?))
 }
 
 #[tauri::command]
 fn abandon_ritual(app: AppHandle) -> Result<(), String> {
-    let end = {
-        let shared = app.state::<Shared>();
-        let mut core = shared.lock().unwrap();
-        let end = core.data.game.abandon_ritual().map_err(|e| format!("{e:?}"))?;
-        core.dirty = true;
-        end
-    };
+    let end = change(&app, |c| Ok(c.data.game.abandon_ritual()?))?;
     let _ = app.emit("ritualEnded", end);
-    publish_now(&app);
     Ok(())
 }
 
-/// Fields the settings page may change; anything left out stays as it is.
-#[derive(serde::Deserialize)]
+/// Fields the settings window may change; anything left out stays as it is.
+#[derive(serde::Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-struct SettingsPatch {
-    theme: Option<state::Theme>,
-    dark_from: Option<String>,
-    light_from: Option<String>,
+pub struct SettingsPatch {
     daily_goal: Option<u32>,
+    day_rollover_hour: Option<u32>,
     fullscreen_auto_hide: Option<bool>,
-    rank_aura: Option<bool>,
     paused: Option<bool>,
     start_with_windows: Option<bool>,
 }
 
-fn valid_time(t: &str) -> bool {
-    let mut parts = t.split(':');
-    matches!(
-        (parts.next().and_then(|h| h.parse::<u32>().ok()), parts.next().and_then(|m| m.parse::<u32>().ok()), parts.next()),
-        (Some(h), Some(m), None) if h < 24 && m < 60
-    )
+impl SettingsPatch {
+    /// Everything the settings window's "writing" section holds, as a new install has it.
+    pub fn defaults() -> Self {
+        let d = state::Settings::default();
+        Self {
+            daily_goal: Some(d.daily_goal),
+            day_rollover_hour: Some(d.day_rollover_hour),
+            fullscreen_auto_hide: Some(d.fullscreen_auto_hide),
+            paused: Some(d.paused),
+            start_with_windows: Some(d.start_with_windows),
+        }
+    }
+
+    /// Applies the patch, within the allowed ranges.
+    pub fn apply(self, s: &mut state::Settings) -> Result<(), String> {
+        if let Some(v) = self.start_with_windows
+            && v != s.start_with_windows {
+                autostart::set(v)?;
+                s.start_with_windows = v;
+            }
+        if let Some(v) = self.daily_goal {
+            s.daily_goal = v.clamp(50, 100_000);
+        }
+        if let Some(v) = self.day_rollover_hour {
+            s.day_rollover_hour = v.min(12);
+        }
+        if let Some(v) = self.fullscreen_auto_hide {
+            s.fullscreen_auto_hide = v;
+        }
+        if let Some(v) = self.paused {
+            s.paused = v;
+        }
+        Ok(())
+    }
 }
 
 #[tauri::command]
 fn update_settings(app: AppHandle, patch: SettingsPatch) -> Result<(), String> {
-    {
-        let shared = app.state::<Shared>();
-        let mut core = shared.lock().unwrap();
-        let s = &mut core.data.settings;
-        if let Some(v) = patch.theme {
-            s.theme = v;
-        }
-        if let Some(v) = patch.dark_from {
-            if !valid_time(&v) {
-                return Err(format!("invalid time {v}"));
-            }
-            s.dark_from = v;
-        }
-        if let Some(v) = patch.light_from {
-            if !valid_time(&v) {
-                return Err(format!("invalid time {v}"));
-            }
-            s.light_from = v;
-        }
-        if let Some(v) = patch.daily_goal {
-            s.daily_goal = v.clamp(50, 100_000);
-        }
-        if let Some(v) = patch.rank_aura {
-            s.rank_aura = v;
-        }
-        if let Some(v) = patch.fullscreen_auto_hide {
-            s.fullscreen_auto_hide = v;
-        }
-        if let Some(v) = patch.start_with_windows {
-            autostart::set(v)?;
-            s.start_with_windows = v;
-        }
-        if let Some(v) = patch.paused {
-            s.paused = v;
-        }
-        core.dirty = true;
-    }
-    tray::sync_menu(&app);
-    publish_now(&app);
-    Ok(())
+    change(&app, |c| patch.apply(&mut c.data.settings))
 }
 
-/// Debug builds only: ACADEMYTYPER_DEBUG_PAGE=<page> opens the spellbook on that page at start
-/// (for screenshot checks without clicking).
+/// Debug builds only: ACADEMYTYPER_DEBUG_<NAME> for screenshot checks without clicking.
+/// - PAGE=<page>: opens the spellbook on that page
+/// - TIME=HH:MM: pins the window's sky to that time
+/// - SCENE=character@location: shows that character and room without touching the save
+/// - SETTINGS=<section>: opens the settings scrolled to a section
+/// - DESK=<view>: opens the settings with the display preview on that view
 #[tauri::command]
-fn debug_page() -> Option<String> {
-    if cfg!(debug_assertions) { std::env::var("ACADEMYTYPER_DEBUG_PAGE").ok() } else { None }
-}
-
-/// Debug builds only: ACADEMYTYPER_DEBUG_TIME=HH:MM pins the window's sky to that time.
-#[tauri::command]
-fn debug_time() -> Option<String> {
-    if cfg!(debug_assertions) { std::env::var("ACADEMYTYPER_DEBUG_TIME").ok() } else { None }
-}
-
-/// Debug builds only: ACADEMYTYPER_DEBUG_SCENE=character@location shows that character and
-/// room without touching the save (for checking art that isn't unlocked yet).
-#[tauri::command]
-fn debug_scene() -> Option<String> {
-    if cfg!(debug_assertions) { std::env::var("ACADEMYTYPER_DEBUG_SCENE").ok() } else { None }
+fn debug_env(name: String) -> Option<String> {
+    let known = ["PAGE", "TIME", "SCENE", "SETTINGS", "DESK"];
+    let name = name.to_uppercase();
+    if cfg!(debug_assertions) && known.contains(&name.as_str()) { std::env::var(format!("ACADEMYTYPER_DEBUG_{name}")).ok() } else { None }
 }
 
 /// Small mode has fully dissolved (hide it so it can't catch clicks) or is coming back.
@@ -241,12 +260,8 @@ fn set_faded(window: WebviewWindow, shared: State<Shared>, faded: bool) {
     if window.label() != modes::MINI {
         return;
     }
-    winutil::MINI_FADED.store(faded, Ordering::Relaxed);
-    if faded {
-        winutil::hide(&window);
-    } else if !shared.lock().unwrap().fullscreen_hidden() {
-        winutil::show_no_activate(&window);
-    }
+    shared.lock().unwrap().mini_faded = faded;
+    modes::apply_visibility(window.app_handle());
 }
 
 fn main() {
@@ -276,17 +291,28 @@ fn main() {
             set_mode,
             set_faded,
             get_game,
+            dorm_furniture,
             start_assignment,
             buy_upgrade,
             update_settings,
-            debug_page,
-            debug_time,
-            debug_scene,
+            debug_env,
             start_ritual,
             get_stats,
             abandon_ritual,
             set_character,
-            set_location
+            set_location,
+            settings::open_settings,
+            settings::reset_settings,
+            settings::wifi_networks,
+            settings::wifi_status,
+            settings::wifi_set,
+            settings::wifi_take_over,
+            settings::open_location_settings,
+            desk::window::desk_frame,
+            desk::window::desk_problems,
+            desk::window::desk_settings,
+            desk::window::desk_update_settings,
+            desk::window::desk_search_place
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -296,6 +322,11 @@ fn main() {
             }
             counter::start(handle.clone(), shared.clone());
             fullscreen::start(handle.clone(), shared.clone());
+            desk::start(&handle);
+            // Debug builds only: ACADEMYTYPER_DEBUG_SETTINGS or _DESK open the settings at start.
+            if debug_env("SETTINGS".into()).is_some() || debug_env("DESK".into()).is_some() {
+                settings::open(&handle);
+            }
             let (mode, autostart_on) = {
                 let core = shared.lock().unwrap();
                 (core.data.settings.mode, core.data.settings.start_with_windows)

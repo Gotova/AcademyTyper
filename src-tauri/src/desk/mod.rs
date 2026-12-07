@@ -1,0 +1,412 @@
+//! The desk display (the Waveshare board, see DESK_DISPLAY.md): gathers what its screens show
+//! and draws them with the shared `desk-render` library, exactly as the board will.
+//!
+//! Until the boards arrive this feeds the preview window; later the same data goes to the
+//! board over USB or Wi-Fi.
+
+pub mod academy;
+pub mod calendar;
+pub mod http;
+pub mod music;
+pub mod weather;
+pub mod wifi;
+pub mod window;
+pub mod zone;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use chrono::{Datelike, Local, Timelike};
+use desk_render::scene::Pose;
+use desk_render::sprite::Sprite;
+use desk_render::rules::{self, Screen};
+use desk_render::{AcademyData, Appointment, Assignment, CalendarData, ClockData, Common, Date, DateTime, Frame, Lang, MusicData, WeatherNow};
+use serde::{Deserialize, Serialize};
+use std::sync::mpsc::{self, Sender};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::state::Shared;
+use weather::Place;
+
+/// The display's settings (part of the app settings).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DeskSettings {
+    /// How the display greets the user.
+    pub nickname: String,
+    /// "de" (default) or "en".
+    pub language: String,
+    /// Private calendar links (ICS / webcal), shown together.
+    pub calendars: Vec<CalendarLink>,
+    /// Where the weather is for.
+    pub place: Option<Place>,
+    /// Mark the days the writing goal was met in the calendar.
+    pub show_goal_markers: bool,
+    /// "HH:MM" from when it is night on the display (sleeping character, moon), and until when.
+    pub night_from: String,
+    pub night_to: String,
+    /// Sound volume on the display, 0-100.
+    pub volume: u8,
+    /// Every nickname known on the display (each keeps its own progress there); the nickname
+    /// above is this PC's.
+    pub profiles: Vec<String>,
+    /// Show the display preview at the top of the settings window.
+    pub show_preview: bool,
+}
+
+/// A calendar the user added: a name to recognise it by and its private link.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct CalendarLink {
+    pub name: String,
+    pub url: String,
+}
+
+impl Default for DeskSettings {
+    fn default() -> Self {
+        Self {
+            nickname: String::new(),
+            language: "de".into(),
+            calendars: Vec::new(),
+            place: None,
+            show_goal_markers: true,
+            night_from: rules::NIGHT_FROM.into(),
+            night_to: rules::NIGHT_TO.into(),
+            volume: 60,
+            profiles: Vec::new(),
+            show_preview: false,
+        }
+    }
+}
+
+impl DeskSettings {
+    pub fn lang(&self) -> Lang {
+        if self.language == "en" { Lang::En } else { Lang::De }
+    }
+}
+
+/// Which screen the preview asks for.
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum View {
+    /// Follow the display's own rules (desk_render::rules), as the board does.
+    Auto,
+    Clock,
+    Calendar,
+    Academy,
+    Music,
+}
+
+impl View {
+    fn fixed(self) -> Option<Screen> {
+        match self {
+            View::Auto => None,
+            View::Clock => Some(Screen::Clock),
+            View::Calendar => Some(Screen::Calendar),
+            View::Academy => Some(Screen::Academy),
+            View::Music => Some(Screen::Music),
+        }
+    }
+}
+
+/// What the screens show besides the words: fetched in the background, cached here.
+#[derive(Default)]
+pub struct Cache {
+    pub weather: Option<WeatherNow>,
+    pub weather_error: Option<String>,
+    weather_for: Option<Place>,
+    weather_at: Option<Instant>,
+    pub appointments: Vec<Appointment>,
+    /// Per calendar link (by its URL): the error from the last attempt, if it failed.
+    pub calendar_errors: Vec<(String, String)>,
+    calendars_for: Vec<CalendarLink>,
+    calendar_at: Option<Instant>,
+    pub music: Option<music::NowPlaying>,
+    /// The playing song's cover in black and white, and when the song started showing.
+    music_cover: Option<desk_render::frame::Bitmap>,
+    music_since: Option<Instant>,
+    sprites: HashMap<String, Option<Sprite>>,
+}
+
+pub type SharedCache = Arc<Mutex<Cache>>;
+
+const WEATHER_EVERY: Duration = Duration::from_secs(30 * 60);
+const CALENDAR_EVERY: Duration = Duration::from_secs(15 * 60);
+
+/// Wakes the fetcher thread (after the settings changed), so it doesn't wait for its next round.
+struct Wake(Mutex<Sender<()>>);
+
+pub fn nudge(app: &AppHandle) {
+    if let Some(w) = app.try_state::<Wake>() {
+        let _ = w.0.lock().unwrap().send(());
+    }
+}
+
+/// Starts the background work: one thread fetches weather and calendars (every 30 s it checks
+/// what is due, or right away when nudged), one follows the music while the preview shows.
+pub fn start(app: &AppHandle) {
+    app.manage(SharedCache::default());
+    let (tx, rx) = mpsc::channel();
+    app.manage(Wake(Mutex::new(tx)));
+    let handle = app.clone();
+    std::thread::spawn(move || loop {
+        if refresh(&handle) {
+            // The settings window shows problems (a broken link) as soon as they are known.
+            let _ = handle.emit("desk", ());
+        }
+        if let Err(mpsc::RecvTimeoutError::Disconnected) = rx.recv_timeout(Duration::from_secs(30)) {
+            return;
+        }
+        while rx.try_recv().is_ok() {}
+    });
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        music::init_thread();
+        let cache = handle.state::<SharedCache>().inner().clone();
+        loop {
+            std::thread::sleep(Duration::from_secs(2));
+            // Only the preview shows the music until the board exists.
+            let wanted = handle.state::<Shared>().lock().unwrap().data.desk.show_preview && handle.get_webview_window(crate::settings::LABEL).is_some();
+            let now = if wanted { music::now_playing() } else { None };
+            let key = |m: &music::NowPlaying| (m.title.clone(), m.artist.clone());
+            let new_song = {
+                let c = cache.lock().unwrap();
+                now.as_ref().map(|(m, _)| key(m)) != c.music.as_ref().map(key)
+            };
+            // The cover is read and converted once per song, outside the lock.
+            let cover = if new_song { now.as_ref().and_then(|(_, props)| music::cover(props)) } else { None };
+            let mut c = cache.lock().unwrap();
+            if new_song {
+                c.music_cover = cover;
+                c.music_since = now.as_ref().map(|_| Instant::now());
+            }
+            c.music = now.map(|(m, _)| m);
+        }
+    });
+}
+
+/// Fetches whatever is due: the weather every 30 minutes, the calendars every 15, and both as
+/// soon as their settings changed. Network calls happen outside the locks. Returns whether
+/// anything was fetched.
+fn refresh(app: &AppHandle) -> bool {
+    let settings = app.state::<Shared>().lock().unwrap().data.desk.clone();
+    let cache = app.state::<SharedCache>();
+    let (weather_due, calendar_due) = {
+        let mut c = cache.lock().unwrap();
+        if settings.place.is_none() {
+            (c.weather, c.weather_error, c.weather_for) = (None, None, None);
+        }
+        let due = |at: Option<Instant>, every| at.is_none_or(|t: Instant| t.elapsed() >= every);
+        (
+            settings.place.is_some() && (due(c.weather_at, WEATHER_EVERY) || c.weather_for != settings.place),
+            due(c.calendar_at, CALENDAR_EVERY) || c.calendars_for != settings.calendars,
+        )
+    };
+    if let (true, Some(place)) = (weather_due, &settings.place) {
+        let result = weather::fetch(place);
+        let mut c = cache.lock().unwrap();
+        c.weather_at = Some(Instant::now());
+        c.weather_for = Some(place.clone());
+        match result {
+            Ok(w) => (c.weather, c.weather_error) = (Some(w), None),
+            Err(e) => c.weather_error = Some(e),
+        }
+    }
+    if calendar_due {
+        let (appointments, errors) = calendar::load(&settings.calendars, &zone::current());
+        let mut c = cache.lock().unwrap();
+        c.calendar_at = Some(Instant::now());
+        c.calendars_for = settings.calendars.clone();
+        c.appointments = appointments;
+        c.calendar_errors = errors;
+    }
+    weather_due || calendar_due
+}
+
+fn now_local() -> DateTime {
+    let n = Local::now();
+    DateTime { date: Date::new(n.year(), n.month() as u8, n.day() as u8), hour: n.hour() as u8, minute: n.minute() as u8 }
+}
+
+/// Art from the app's sprite files (the same files the windows use), by path under public/.
+fn sprite_at(app: &AppHandle, cache: &SharedCache, path: &str) -> Option<Sprite> {
+    if let Some(s) = cache.lock().unwrap().sprites.get(path) {
+        return s.clone();
+    }
+    let loaded = app.asset_resolver().get(path.to_string()).and_then(|a| decode_png(&a.bytes));
+    cache.lock().unwrap().sprites.insert(path.to_string(), loaded.clone());
+    loaded
+}
+
+fn decode_png(bytes: &[u8]) -> Option<Sprite> {
+    let img = tauri::image::Image::from_bytes(bytes).ok()?;
+    Some(Sprite::from_rgba(img.width() as i32, img.height() as i32, img.rgba()))
+}
+
+/// Draws the screen the display would show now.
+pub fn render(app: &AppHandle, view: View) -> Frame {
+    let shared = app.state::<Shared>();
+    let cache = app.state::<SharedCache>();
+    let now = now_local();
+    let core = shared.lock().unwrap();
+    let settings = core.data.desk.clone();
+    let lang = settings.lang();
+    let prefix = format!("{:04}-{:02}-", now.date.year, now.date.month);
+    let goal_days: Vec<u8> = core.data.goal_days.iter().filter_map(|k| k.strip_prefix(&prefix)?.parse().ok()).collect();
+    // Night: the moon replaces the sun (the display stays light, like the app).
+    let night = rules::is_night(now, &settings.night_from, &settings.night_to);
+    let game = core.data.game.view(core.data.lifetime_words);
+    let since_word = core.last_word_at.map(|t| t.elapsed().as_secs());
+    let (today, goal, lifetime, upgrades) = (core.today() as u64, core.data.settings.daily_goal as u64, core.data.lifetime_words, core.data.game.upgrades.clone());
+    drop(core);
+    let common = Common { lang, now, battery: None };
+    let music_playing = cache.lock().unwrap().music.as_ref().is_some_and(|m| m.playing);
+
+    let screen = view.fixed().unwrap_or_else(|| rules::auto_screen(since_word, game.ritual.is_some(), music_playing));
+    match screen {
+        Screen::Calendar => {
+            let appointments = cache.lock().unwrap().appointments.clone();
+            desk_render::calendar(&CalendarData { common, goal_days, show_goals: settings.show_goal_markers, appointments })
+        }
+        Screen::Academy => {
+            let art = academy::scene_art(&game.location, &game.character, &upgrades, |p| sprite_at(app, &cache, p));
+            // Asleep: the display zooms in (also during a ritual).
+            let asleep = rules::asleep(since_word);
+            let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+            let ritual_left = game.ritual.as_ref().map(|r| (r.started + crate::game::RITUAL_SECS).saturating_sub(crate::game::unix_now()) as u32);
+            desk_render::academy(&AcademyData {
+                common,
+                room_name: academy::room_name(&game.location),
+                art,
+                pose: if asleep { Pose::Asleep } else { Pose::Writing },
+                // About 7 animation steps a second, like the app's writing loop.
+                frame: (ms / 140 % 1_000_000) as u32,
+                words_today: today,
+                daily_goal: goal,
+                assignment: game.assignment.as_ref().map(|a| Assignment {
+                    name: format!("{} - {}", academy::tier_name(a.tier), academy::subject_name(a.subject)),
+                    words: a.words as u64,
+                    target: a.target as u64,
+                }),
+                crowns: game.crowns,
+                rank: game.rank_name.to_uppercase(),
+                next_rank: game.next_rank_at.map(|at| (crate::game::RANKS[game.rank + 1].0.to_uppercase(), at)),
+                rank_from: game.rank_from,
+                lifetime,
+                ritual_left,
+            })
+        }
+        Screen::Music => {
+            let c = cache.lock().unwrap();
+            match &c.music {
+                Some(m) => desk_render::music(&MusicData {
+                    common,
+                    title: m.title.clone(),
+                    artist: m.artist.clone(),
+                    playing: m.playing,
+                    position: m.position,
+                    length: m.length,
+                    cover: c.music_cover.clone(),
+                    character: None,
+                    shown_ms: c.music_since.map_or(0, |t| t.elapsed().as_millis() as u64),
+                }),
+                None => {
+                    drop(c);
+                    render(app, View::Clock)
+                }
+            }
+        }
+        Screen::Clock => {
+            let pose = if night { "sleeping" } else { "idle" };
+            let character = sprite_at(app, &cache, &format!("sprites/characters/{}_{pose}.png", game.character));
+            let weather = cache.lock().unwrap().weather;
+            desk_render::clock(&ClockData {
+                common,
+                nickname: settings.nickname.clone(),
+                night,
+                weather,
+                room: None,
+                words_today: today,
+                daily_goal: goal,
+                character,
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_saves_get_desk_defaults() {
+        let s: crate::state::SaveData = serde_json::from_str("{\"settings\": {\"dailyGoal\": 900}}").unwrap();
+        assert_eq!(s.desk, DeskSettings::default());
+        assert_eq!(s.desk.lang(), Lang::De);
+    }
+}
+
+/// Real network checks (run with `cargo test -- --ignored`): they reach Open-Meteo and a
+/// public Google holiday calendar, and send nothing about the user.
+#[cfg(test)]
+mod online {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn weather_and_place_search() {
+        let places = weather::search("Hannover", "de").expect("place search");
+        assert!(!places.is_empty());
+        let w = weather::fetch(&places[0]).expect("weather");
+        assert!(w.low <= w.high, "{w:?}");
+        println!("{} -> {w:?}", places[0].name);
+    }
+
+    #[test]
+    #[ignore]
+    fn public_calendar_link() {
+        let url = "https://calendar.google.com/calendar/ical/de.german%23holiday%40group.v.calendar.google.com/public/basic.ics".to_string();
+        let (list, errors) = calendar::load(&[CalendarLink { name: "Feiertage".into(), url }], &zone::current());
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(!list.is_empty());
+        for o in list.iter().take(5) {
+            println!("{:?} {}", o.start, o.title);
+        }
+    }
+}
+
+/// The AcademyTyper view with the app's real art, as the preview draws it while you type.
+#[cfg(test)]
+mod academy_view {
+    use super::*;
+
+    #[test]
+    fn draws_every_frame_with_the_real_art() {
+        let load = |p: &str| std::fs::read(format!("../public/{p}")).ok().and_then(|b| decode_png(&b));
+        let upgrades = crate::game::Upgrades { quill: 3, insight: 1, capacity: 1 };
+        let art = academy::scene_art("dorm", "apprentice", &upgrades, load);
+        assert!(art.room.is_some() && art.typing.is_some(), "art found");
+        for pose in [Pose::Writing, Pose::Asleep] {
+            for frame in [0u32, 1, 7, 8, 13, 1_000_000, u32::MAX] {
+                let d = AcademyData {
+                    common: Common { lang: Lang::De, now: DateTime { date: Date::new(2026, 12, 7), hour: 14, minute: 5 }, battery: None },
+                    room_name: academy::room_name("dorm"),
+                    art: art.clone(),
+                    pose,
+                    frame,
+                    words_today: 1234,
+                    daily_goal: 500,
+                    assignment: Some(Assignment { name: "ESSAY - SORCERY".into(), words: 1475, target: 3000 }),
+                    crowns: 12_345,
+                    rank: "APPRENTICE".into(),
+                    next_rank: Some(("MAGE".into(), 20_000)),
+                    rank_from: 0,
+                    lifetime: 5_000,
+                    ritual_left: None,
+                };
+                let _ = desk_render::academy(&d);
+            }
+        }
+    }
+}

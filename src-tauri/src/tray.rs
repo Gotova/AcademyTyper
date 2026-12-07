@@ -1,11 +1,11 @@
 //! Tray icon (a ring showing today's progress) and its menu.
 
 use crate::modes;
-use crate::state::{Mode, Shared, Snapshot, Theme};
+use crate::state::{Mode, Shared, Snapshot};
 use std::f32::consts::TAU;
 use std::sync::atomic::{AtomicU32, Ordering};
 use tauri::image::Image;
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
 
@@ -17,9 +17,6 @@ pub struct TrayMenu {
     full: CheckMenuItem<Wry>,
     mini: CheckMenuItem<Wry>,
     tray: CheckMenuItem<Wry>,
-    light: CheckMenuItem<Wry>,
-    dark: CheckMenuItem<Wry>,
-    auto: CheckMenuItem<Wry>,
     pause: CheckMenuItem<Wry>,
 }
 
@@ -29,12 +26,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         full: check("mode_full", "Full mode")?,
         mini: check("mode_mini", "Small mode")?,
         tray: check("mode_tray", "Tray only")?,
-        light: check("theme_light", "Light")?,
-        dark: check("theme_dark", "Dark")?,
-        auto: check("theme_auto", "Automatic (by time)")?,
         pause: check("pause", "Pause counting")?,
     };
-    let theme = Submenu::with_items(app, "Theme", true, &[&items.light, &items.dark, &items.auto])?;
+    let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -43,8 +37,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             &items.mini,
             &items.tray,
             &PredefinedMenuItem::separator(app)?,
-            &theme,
             &items.pause,
+            &settings,
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
@@ -64,24 +58,23 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .build(app)?;
 
     app.manage(items);
-    sync_menu(app);
     Ok(())
 }
 
 fn on_menu(app: &AppHandle, id: &str) {
+    // Check items tick themselves on click; the next update puts them back in line with the state.
+    LAST_MENU.store(u32::MAX, Ordering::Relaxed);
     match id {
         "mode_full" => modes::request_mode(app, Mode::Full),
         "mode_mini" => modes::request_mode(app, Mode::Mini),
         "mode_tray" => modes::request_mode(app, Mode::Tray),
-        "theme_light" | "theme_dark" | "theme_auto" => {
-            let theme = match id {
-                "theme_light" => Theme::Light,
-                "theme_dark" => Theme::Dark,
-                _ => Theme::Auto,
-            };
-            update_settings(app, |s| s.theme = theme);
+        "pause" => {
+            let _ = crate::change(app, |c| {
+                c.data.settings.paused = !c.data.settings.paused;
+                Ok(())
+            });
         }
-        "pause" => update_settings(app, |s| s.paused = !s.paused),
+        "settings" => crate::settings::open(app),
         "quit" => {
             crate::state::persist(&app.state::<Shared>(), true);
             app.exit(0);
@@ -90,36 +83,25 @@ fn on_menu(app: &AppHandle, id: &str) {
     }
 }
 
-fn update_settings(app: &AppHandle, change: impl FnOnce(&mut crate::state::Settings)) {
-    {
-        let shared = app.state::<Shared>();
-        let mut core = shared.lock().unwrap();
-        change(&mut core.data.settings);
-        core.dirty = true;
-    }
-    sync_menu(app);
-    crate::publish_now(app);
-}
-
-/// Makes the check marks match the current settings (menu items toggle themselves on click).
-pub fn sync_menu(app: &AppHandle) {
-    let Some(items) = app.try_state::<TrayMenu>() else { return };
-    let settings = app.state::<Shared>().lock().unwrap().data.settings.clone();
-    let _ = items.full.set_checked(settings.mode == Mode::Full);
-    let _ = items.mini.set_checked(settings.mode == Mode::Mini);
-    let _ = items.tray.set_checked(settings.mode == Mode::Tray);
-    let _ = items.light.set_checked(settings.theme == Theme::Light);
-    let _ = items.dark.set_checked(settings.theme == Theme::Dark);
-    let _ = items.auto.set_checked(settings.theme == Theme::Auto);
-    let _ = items.pause.set_checked(settings.paused);
-}
-
 /// Last drawn icon state (percent, plus 1000 when paused), to avoid redrawing for nothing.
 static LAST_ICON: AtomicU32 = AtomicU32::new(u32::MAX);
+/// Last menu state (mode and pause), likewise.
+static LAST_MENU: AtomicU32 = AtomicU32::new(u32::MAX);
 
+/// Brings the icon, its tooltip and the menu's check marks up to date.
 pub fn update(app: &AppHandle, snap: &Snapshot) {
+    let s = &snap.settings;
+    let menu = s.mode as u32 * 2 + s.paused as u32;
+    if LAST_MENU.swap(menu, Ordering::Relaxed) != menu
+        && let Some(items) = app.try_state::<TrayMenu>() {
+            let _ = items.full.set_checked(s.mode == Mode::Full);
+            let _ = items.mini.set_checked(s.mode == Mode::Mini);
+            let _ = items.tray.set_checked(s.mode == Mode::Tray);
+            let _ = items.pause.set_checked(s.paused);
+        }
     let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
-    let progress = if snap.goal == 0 { 1.0 } else { (snap.today as f32 / snap.goal as f32).min(1.0) };
+    let goal = s.daily_goal;
+    let progress = if goal == 0 { 1.0 } else { (snap.today as f32 / goal as f32).min(1.0) };
     let key = (progress * 100.0) as u32 + if snap.paused { 1000 } else { 0 };
     if LAST_ICON.swap(key, Ordering::Relaxed) != key {
         let _ = tray.set_icon(Some(render_icon(progress, snap.paused)));
@@ -128,7 +110,7 @@ pub fn update(app: &AppHandle, snap: &Snapshot) {
     let _ = tray.set_tooltip(Some(format!(
         "AcademyTyper\n{} / {} words today{status}",
         group(snap.today as u64),
-        group(snap.goal as u64)
+        group(goal as u64)
     )));
 }
 
@@ -136,7 +118,7 @@ fn group(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);

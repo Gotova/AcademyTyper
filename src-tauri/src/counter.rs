@@ -203,11 +203,10 @@ impl KeyTracker {
             return None;
         }
         let now = Instant::now();
-        if let Some(since) = self.down_since[vk] {
-            if now.duration_since(since) < REPEAT_RESET {
+        if let Some(since) = self.down_since[vk]
+            && now.duration_since(since) < REPEAT_RESET {
                 return None; // auto-repeat while held
             }
-        }
         self.down_since[vk] = Some(now);
         if is_modifier(vk as u32) || shortcut_modifier_held() {
             return None;

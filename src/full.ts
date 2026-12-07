@@ -1,24 +1,23 @@
 // Full mode: the room scene, a switchable progress footer and the spellbook menu.
 
 import { invoke } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  type Finished, type GameDetails, type Settings, type Snapshot, type Stats, buyUpgrade, fmt, getGame, getSnapshot, getStats,
-  abandonRitual, onAssignmentFinished, onRitualEnded, onStats, setCharacter, setLocation, setMode, startAssignment,
-  startRitual, updateSettings,
+  type Finished, type GameDetails, type Snapshot, type Stats, buyUpgrade, debugEnv, fmt, getGame, getSnapshot,
+  getStats, abandonRitual, onAssignmentFinished, onRitualEnded, onStats, setCharacter, setLocation, setMode,
+  startAssignment, startRitual,
 } from "./api";
 import { auraAnimated, auraNextFrameMs } from "./aura";
-import { DEFAULT_RULES, type RitualRules, drawRunes, formatClock, isWarning, secondsLeft } from "./ritual";
-import { type BookState, type Region, drawBook, newBookState } from "./book";
+import { type BookState, STATS_PAGES, drawBook, newBookState } from "./book";
+import { enableDrag } from "./drag";
 import { hasGlyph, textWidth } from "./font";
 import { CHARACTERS, GRADE_NAME, TIER_NAME } from "./names";
-import { PixelCanvas } from "./pixel";
+import { PixelCanvas, type Region } from "./pixel";
+import { drawRunes, formatClock, isWarning, secondsLeft } from "./ritual";
 import { type Principal, newPrincipal, principalDelay, updatePrincipal } from "./principal";
 import {
   type Pose, type SceneArt, SNOW_STEP_MS, deskShift, drawScene, emptySceneArt, hasSnow, loadSceneArt, sceneTips,
 } from "./scene";
 import { pinSkyTime } from "./sky";
-import { darkness, themeChanging } from "./theme";
 
 const W = 256;
 const H = 144;
@@ -36,6 +35,21 @@ type Footer = "assignment" | "today" | "ritual";
 const BTN_W = 11;
 const BTN_H = 9;
 
+/** The spellbook in the top bar: an open book with lines (13 x 9). */
+const SPELLBOOK = [
+  ".###.....###.",
+  "#...##.##...#",
+  "#.....#.....#",
+  "#.###.#.###.#",
+  "#.....#.....#",
+  "#.###.#.###.#",
+  "#.....#.....#",
+  "####..#..####",
+  "....#####....",
+];
+/** The settings button: two sliders (7 x 5). */
+const SLIDERS = [".#.....", "#######", ".#...#.", "#######", ".....#."];
+
 export async function startFull(root: HTMLElement): Promise<void> {
   const canvas = document.createElement("canvas");
   root.appendChild(canvas);
@@ -45,7 +59,8 @@ export async function startFull(root: HTMLElement): Promise<void> {
   root.appendChild(input);
 
   let snap: Snapshot = await getSnapshot();
-  let game: GameDetails | null = null;
+  /** The game's details and rules (ritual length, prices); fetched again after changes. */
+  let game: GameDetails = await getGame();
   let stats: Stats | null = null;
   let art: SceneArt = emptySceneArt();
   /** The principal's state while her office is shown. */
@@ -61,12 +76,11 @@ export async function startFull(root: HTMLElement): Promise<void> {
   const book: BookState = newBookState();
   let regions: Region[] = [];
   let hover: string | null = null;
-  let rules: RitualRules = DEFAULT_RULES;
-  void getGame().then((g) => (rules = g.ritualRules));
   if (snap.game.ritual) footer = "ritual";
 
+  /** Fetches what the open book shows: the game's details, and the statistics on their pages. */
   const refreshGame = async () => {
-    [game, stats] = await Promise.all([getGame(), getStats()]);
+    [game, stats] = await Promise.all([getGame(), STATS_PAGES.includes(book.page) ? getStats() : stats]);
     render();
   };
   let lastGameFetch = 0;
@@ -92,7 +106,6 @@ export async function startFull(root: HTMLElement): Promise<void> {
       });
     },
     buyUpgrade: (u: Parameters<typeof buyUpgrade>[0]) => void buyUpgrade(u).then(refreshGame),
-    updateSettings: (patch: Partial<Settings>) => void updateSettings(patch),
     startRitual: () => {
       void startRitual().then(() => {
         bookOpen = false;
@@ -103,7 +116,8 @@ export async function startFull(root: HTMLElement): Promise<void> {
     abandonRitual: () => void abandonRitual(),
     setCharacter: (id: string) => void setCharacter(id).then(refreshGame),
     setLocation: (id: string) => void setLocation(id).then(refreshGame),
-    redraw: () => render(),
+    // Turning to a stats page fetches the statistics (they are only kept fresh while one is open).
+    redraw: () => (STATS_PAGES.includes(book.page) ? void refreshGame() : render()),
   };
 
   const pose = (now: number): Pose => {
@@ -116,15 +130,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
 
   function header(): void {
     const buttons: { id: string; label: string; icon: (x: number, y: number) => void; action: () => void }[] = [
-      {
-        id: "btn-book",
-        label: "Spellbook",
-        icon: (x, y) => {
-          pc.rect(x + 2, y + 2, 3, 5); pc.rect(x + 6, y + 2, 3, 5); pc.rect(x + 5, y + 3, 1, 4);
-          pc.rect(x + 3, y + 3, 1, 3, 0); pc.rect(x + 7, y + 3, 1, 3, 0);
-        },
-        action: () => (bookOpen ? ((bookOpen = false), render()) : openBook()),
-      },
+      { id: "btn-settings", label: "Settings", icon: (x, y) => pc.icon(SLIDERS, x + 2, y + 2), action: () => void invoke("open_settings") },
       { id: "btn-mini", label: "Small mode", icon: (x, y) => pc.box(x + 2, y + 3, 7, 3), action: () => void setMode("mini") },
       {
         id: "btn-tray",
@@ -141,8 +147,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
     for (const b of buttons) {
       pc.box(bx, 2, BTN_W, BTN_H);
       b.icon(bx, 2);
-      const active = b.id === "btn-book" && bookOpen;
-      if (hover === b.id || active) pc.invert(bx + 1, 3, BTN_W - 2, BTN_H - 2);
+      if (hover === b.id) pc.invert(bx + 1, 3, BTN_W - 2, BTN_H - 2);
       regions.push({ id: b.id, x: bx, y: 2, w: BTN_W, h: BTN_H, action: b.action, tip: b.label.toUpperCase() });
       bx += BTN_W + 1;
     }
@@ -154,8 +159,18 @@ export async function startFull(root: HTMLElement): Promise<void> {
     pc.text(crowns, cx, 3);
     pc.crown(cx - 8, 4);
 
+    // The spellbook: its own look (no button frame), left of the crowns
+    const bookW = SPELLBOOK[0].length;
+    const kx = cx - 8 - 7 - bookW;
+    pc.icon(SPELLBOOK, kx, 2);
+    if (hover === "btn-book" || bookOpen) pc.invert(kx - 2, 2, bookW + 4, BTN_H);
+    regions.push({
+      id: "btn-book", x: kx - 2, y: 2, w: bookW + 4, h: BTN_H, tip: "SPELLBOOK",
+      action: () => (bookOpen ? ((bookOpen = false), render()) : openBook()),
+    });
+
     // Rank name: big font if it fits, otherwise the small one
-    const room = cx - 8 - 6 - 5;
+    const room = kx - 2 - 6 - 5;
     const rank = snap.game.rankName.toUpperCase();
     const rw = textWidth(rank) <= room ? pc.text(rank, 5, 3) : pc.small(rank, 5, 4);
     const g = snap.game;
@@ -209,12 +224,13 @@ export async function startFull(root: HTMLElement): Promise<void> {
     let progress = 0;
     const ritual = snap.game.ritual;
     if (footer === "ritual" && ritual) {
-      const left = secondsLeft(ritual, rules);
+      const left = secondsLeft(ritual, game.ritualRules);
       value = formatClock(left);
-      progress = 1 - left / rules[0];
+      progress = 1 - left / game.ritualRules[0];
     } else if (footer === "today") {
-      value = snap.paused ? "PAUSED" : `${fmt(snap.today)} / ${fmt(snap.goal)}`;
-      progress = snap.goal > 0 ? snap.today / snap.goal : 1;
+      const goal = snap.settings.dailyGoal;
+      value = snap.paused ? "PAUSED" : `${fmt(snap.today)} / ${fmt(goal)}`;
+      progress = goal > 0 ? snap.today / goal : 1;
     } else if (snap.game.assignment) {
       const a = snap.game.assignment;
       value = `${fmt(a.words)} / ${fmt(a.target)}`;
@@ -227,17 +243,9 @@ export async function startFull(root: HTMLElement): Promise<void> {
     pc.text(value, barX - 6, y0 + 2, "right");
     pc.box(barX, y0 + 3, barW, 5);
     pc.rect(barX + 1, y0 + 4, Math.round((barW - 2) * Math.min(1, progress)), 3);
-    const tabs = footerTabs();
-    const nextTab = tabs[(tabs.indexOf(footer) + 1) % tabs.length].toUpperCase();
-    const a = snap.game.assignment;
-    const tip =
-      footer === "ritual" && ritual ? `RITUAL: ${formatClock(secondsLeft(ritual, rules))} LEFT, ${fmt(ritual.words)} WORDS. CLICK: ${nextTab}`
-      : footer === "today" ? `TODAY: ${fmt(snap.today)} OF ${fmt(snap.goal)} WORDS. CLICK: ${nextTab}`
-      : a ? `${TIER_NAME[a.tier]} ON ${a.subject.toUpperCase()}: ${Math.floor((a.words / a.target) * 100)}%. CLICK: ${nextTab}`
-      : "NO ASSIGNMENT. CLICK TO PICK ONE";
+    // Clickable, but no hover tip: the bar itself stays put while the pointer is over it.
     regions.push({
       id: "footer",
-      tip,
       x: 1, y: y0 - 1, w: W - 2, h: BOTTOM_H,
       action: () => {
         if (footer === "assignment" && !snap.game.assignment) openBook("assignments");
@@ -254,7 +262,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
     regions = [];
     pc.clear();
     const p = pose(now);
-    const aura = snap.settings.rankAura ? snap.game.rank : null;
+    const aura = snap.game.rank;
     const { character, location } = debugScene ?? snap.game;
     if (location !== "office") principal = null;
     else {
@@ -262,13 +270,13 @@ export async function startFull(root: HTMLElement): Promise<void> {
       updatePrincipal(principal, now, p === "typing");
     }
     const scene = { pose: p, frame, upgrades: snap.game.upgrades, aura, ms: now, character, location, principal };
-    drawScene(pc, 0, 0, scene, art);
+    drawScene(pc, scene, art);
     const ritual = snap.game.ritual;
-    if (ritual && !bookOpen) drawRunes(pc, now, isWarning(ritual, rules), deskShift(location));
+    if (ritual && !bookOpen) drawRunes(pc, now, isWarning(ritual, game.ritualRules), deskShift(location));
     const info = CHARACTERS.find((c) => c.id === character);
     const who = !info || info.id === "apprentice" ? "THE APPRENTICE" : info.short;
     const apprentice = ritual
-      ? `${who}, IN A FOCUS RITUAL: ${formatClock(secondsLeft(ritual, rules))} LEFT`
+      ? `${who}, IN A FOCUS RITUAL: ${formatClock(secondsLeft(ritual, game.ritualRules))} LEFT`
       : p === "typing" ? `${who}, WRITING ALONG WITH YOU`
       : p === "sleeping" ? `${who}, ASLEEP. WRITE TO WAKE THEM`
       : `${who}, WAITING FOR YOUR NEXT WORD`;
@@ -279,7 +287,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
     if (bookOpen) drawBook(pc, book, snap, game, stats, actions, hover, regions);
     if (!(notice && now < notice.until)) drawTip();
     pc.frame();
-    pc.present(darkness(snap.settings));
+    pc.present();
   }
 
   // --------------------------------------------------------------------------------- input
@@ -295,20 +303,16 @@ export async function startFull(root: HTMLElement): Promise<void> {
     return null;
   };
 
-  let press: { x: number; y: number; region: Region | null } | null = null;
-  input.addEventListener("mousedown", (e) => {
-    if (e.button === 0) press = { x: e.screenX, y: e.screenY, region: at(e) };
+  // A click counts when it is pressed and released on the same region; moving drags the window.
+  enableDrag(input, (down, up) => {
+    const r = at(up);
+    if (r?.action && r.id === at(down)?.id) r.action();
   });
   input.addEventListener("mousemove", (e) => {
-    if (press && (Math.abs(e.screenX - press.x) > 3 || Math.abs(e.screenY - press.y) > 3)) {
-      press = null;
-      void getCurrentWindow().startDragging();
-      return;
-    }
-    const id = at(e)?.id ?? null;
-    if (id !== hover) {
-      hover = id;
-      input.style.cursor = at(e)?.action ? "pointer" : "default";
+    const r = at(e);
+    if ((r?.id ?? null) !== hover) {
+      hover = r?.id ?? null;
+      input.style.cursor = r?.action ? "pointer" : "default";
       render();
     }
   });
@@ -317,12 +321,6 @@ export async function startFull(root: HTMLElement): Promise<void> {
       hover = null;
       render();
     }
-  });
-  window.addEventListener("mouseup", (e) => {
-    if (!press) return;
-    const r = at(e);
-    if (r?.action && press.region && r.id === press.region.id) r.action();
-    press = null;
   });
 
   // --------------------------------------------------------------------------------- timing
@@ -340,13 +338,11 @@ export async function startFull(root: HTMLElement): Promise<void> {
     else if (p === "typing") delay = 125;
     else if (p === "sleeping") delay = 350;
     else delay = Math.min(lastTyped + SLEEP_MS - now, 4_000); // sky clouds drift slowly
-    if (!bookOpen && snap.settings.rankAura && auraAnimated(snap.game.rank)) delay = Math.min(delay, auraNextFrameMs(snap.game.rank, now));
-    if (!bookOpen && p === "sleeping") delay = Math.min(delay, 350);
+    if (!bookOpen && auraAnimated(snap.game.rank)) delay = Math.min(delay, auraNextFrameMs(snap.game.rank, now));
     if (!bookOpen && principal) delay = Math.min(delay, principalDelay(principal, now));
     if (!bookOpen && hasSnow((debugScene ?? snap.game).character)) delay = Math.min(delay, SNOW_STEP_MS);
     if (snap.game.ritual && footer === "ritual") delay = Math.min(delay, 1_000); // countdown
     if (notice && now < notice.until) delay = Math.min(delay, notice.until - now + 10);
-    if (snap.settings.theme === "auto") delay = Math.min(delay, themeChanging(snap.settings) ? 5_000 : 30_000);
     timer = window.setTimeout(tick, Math.max(16, delay));
   }
 
@@ -377,20 +373,20 @@ export async function startFull(root: HTMLElement): Promise<void> {
   });
 
   tick();
-  void invoke<string | null>("debug_page").then((p) => p && openBook(p as BookState["page"]));
-  void invoke<string | null>("debug_time").then((t) => {
+  void debugEnv("page").then((p) => p && openBook(p as BookState["page"]));
+  void debugEnv("time").then((t) => {
     if (!t) return;
     const [h, m] = t.split(":").map(Number);
     pinSkyTime(h * 60 + (m || 0));
     render();
   });
-  void invoke<string | null>("debug_scene").then((v) => {
+  void debugEnv("scene").then((v) => {
     if (!v) return;
     const [character, location] = v.split("@");
     debugScene = { character: character || "apprentice", location: location || "dorm" };
     render();
   });
-  void loadSceneArt((loaded) => {
+  void loadSceneArt().then((loaded) => {
     art = loaded;
     render();
   });

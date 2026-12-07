@@ -3,14 +3,7 @@
 // 18:00, the moon the rest of the time. Daytime: light sky with drifting clouds. Night:
 // dark sky with stars. Dawn and dusk are dithered half-tones. Strictly two colours.
 
-import type { PixelCanvas } from "./pixel";
-
-export interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
+import type { PixelCanvas, Rect } from "./pixel";
 
 /** Debug builds can pin the sky to a time of day (minutes past midnight) for screenshots. */
 let pinnedMinutes: number | null = null;

@@ -1,10 +1,8 @@
 //! Hides the companion and pauses counting while a fullscreen app or game is in front.
 
-use crate::modes::{FULL, MINI};
 use crate::state::Shared;
-use crate::winutil;
 use std::time::Duration;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
 use windows::Win32::UI::Shell::{
@@ -24,24 +22,20 @@ pub fn start(app: AppHandle, shared: Shared) {
             let mut previous = false;
             loop {
                 std::thread::sleep(POLL_EVERY);
-                let enabled = shared.lock().unwrap().data.settings.fullscreen_auto_hide;
-                let now = enabled && unsafe { fullscreen_in_front() };
-                if now == previous {
+                let in_front = unsafe { fullscreen_in_front() };
+                // Hidden only while the setting is on, so turning it off shows the windows again.
+                let hidden = {
+                    let mut core = shared.lock().unwrap();
+                    core.fullscreen = in_front;
+                    core.fullscreen_hidden()
+                };
+                if hidden == previous {
                     continue;
                 }
-                previous = now;
-                shared.lock().unwrap().fullscreen = now;
+                previous = hidden;
                 let handle = app.clone();
                 let _ = app.run_on_main_thread(move || {
-                    for label in [FULL, MINI] {
-                        if let Some(window) = handle.get_webview_window(label) {
-                            if now {
-                                winutil::hide(&window);
-                            } else if !winutil::is_faded(label) {
-                                winutil::show_no_activate(&window);
-                            }
-                        }
-                    }
+                    crate::modes::apply_visibility(&handle);
                     crate::publish_now(&handle);
                 });
             }

@@ -29,29 +29,14 @@ impl Mode {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum Theme {
-    #[default]
-    Light,
-    Dark,
-    Auto,
-}
-
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub mode: Mode,
-    pub theme: Theme,
-    /// "HH:MM" when the automatic theme starts fading to dark.
-    pub dark_from: String,
-    /// "HH:MM" when the automatic theme starts fading back to light.
-    pub light_from: String,
     pub daily_goal: u32,
     /// Hour at which a new day starts (late-night writing still counts as "today").
     pub day_rollover_hour: u32,
     pub fullscreen_auto_hide: bool,
-    pub rank_aura: bool,
     pub paused: bool,
     /// Launch at Windows sign-in (a value under the current user's Run key).
     pub start_with_windows: bool,
@@ -61,13 +46,9 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             mode: Mode::Full,
-            theme: Theme::Light,
-            dark_from: "20:00".into(),
-            light_from: "07:00".into(),
             daily_goal: 500,
             day_rollover_hour: 4,
             fullscreen_auto_hide: true,
-            rank_aura: true,
             paused: false,
             start_with_windows: false,
         }
@@ -98,6 +79,11 @@ pub struct SaveData {
     pub goal_days: BTreeSet<String>,
     /// Presses per physical key (scan code, +0x100 if extended). Totals only, no order.
     pub key_counts: BTreeMap<u16, u64>,
+    /// The desk display's settings (kept apart from `settings`, which every window gets with
+    /// each update).
+    pub desk: crate::desk::DeskSettings,
+    /// The network the desk display joins. Its password never leaves the Rust side.
+    pub wifi: Option<crate::desk::wifi::WifiSettings>,
 }
 
 impl Default for SaveData {
@@ -112,6 +98,8 @@ impl Default for SaveData {
             active_ms: BTreeMap::new(),
             goal_days: BTreeSet::new(),
             key_counts: BTreeMap::new(),
+            desk: crate::desk::DeskSettings::default(),
+            wifi: None,
         }
     }
 }
@@ -157,7 +145,35 @@ pub fn load() -> SaveData {
 
 fn parse(text: &str) -> serde_json::Result<SaveData> {
     // Some editors (and Windows PowerShell) write a UTF-8 byte-order mark; JSON parsers reject it.
-    serde_json::from_str(text.trim_start_matches('\u{feff}'))
+    let mut value: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
+    migrate(&mut value);
+    serde_json::from_value(value)
+}
+
+/// Brings saves from older versions up to date before they are read.
+fn migrate(save: &mut serde_json::Value) {
+    use serde_json::{Value, json};
+    let Some(save) = save.as_object_mut() else { return };
+    // The desk display's settings used to sit inside the app settings, with the Wi-Fi inside them.
+    let old_desk = save.get_mut("settings").and_then(Value::as_object_mut).and_then(|s| s.remove("desk"));
+    if let Some(mut desk) = old_desk {
+        if let Some(wifi) = desk.as_object_mut().and_then(|d| d.remove("wifi")) {
+            save.entry("wifi").or_insert(wifi);
+        }
+        save.entry("desk").or_insert(desk);
+    }
+    // Calendar links used to be plain links; now each has a name.
+    if let Some(desk) = save.get_mut("desk").and_then(Value::as_object_mut) {
+        let english = desk.get("language").and_then(Value::as_str) == Some("en");
+        if let Some(Value::Array(list)) = desk.get_mut("calendars") {
+            for (i, entry) in list.iter_mut().enumerate() {
+                if let Value::String(url) = entry {
+                    let name = format!("{} {}", if english { "Calendar" } else { "Kalender" }, i + 1);
+                    *entry = json!({ "name": name, "url": url });
+                }
+            }
+        }
+    }
 }
 
 /// Writes atomically: temp file first, then rename over the old save.
@@ -176,7 +192,6 @@ pub fn store(data: &SaveData) -> std::io::Result<()> {
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub today: u32,
-    pub goal: u32,
     pub lifetime: u64,
     /// Counting is paused (by the user or by a fullscreen app).
     pub paused: bool,
@@ -194,6 +209,8 @@ pub struct Core {
     pub fullscreen: bool,
     /// When the last counted word arrived (for active writing time).
     pub last_word_at: Option<Instant>,
+    /// Small mode has dissolved after a while without typing and is hidden until the next word.
+    pub mini_faded: bool,
 }
 
 pub type Shared = Arc<Mutex<Core>>;
@@ -205,7 +222,7 @@ impl Core {
             let goal = data.settings.daily_goal;
             data.goal_days = data.days.iter().filter(|(_, w)| **w >= goal).map(|(k, _)| k.clone()).collect();
         }
-        Self { data, dirty: false, last_save: Instant::now(), fullscreen: false, last_word_at: None }
+        Self { data, dirty: false, last_save: Instant::now(), fullscreen: false, last_word_at: None, mini_faded: false }
     }
 
     pub fn today(&self) -> u32 {
@@ -215,6 +232,12 @@ impl Core {
 
     pub fn fullscreen_hidden(&self) -> bool {
         self.fullscreen && self.data.settings.fullscreen_auto_hide
+    }
+
+    /// Whether a window should be on screen now (hidden behind fullscreen apps, and small mode
+    /// while it has faded).
+    pub fn window_visible(&self, label: &str) -> bool {
+        !self.fullscreen_hidden() && !(label == crate::modes::MINI && self.mini_faded)
     }
 
     pub fn counting_paused(&self) -> bool {
@@ -247,7 +270,6 @@ impl Core {
     pub fn snapshot(&self, typed: bool) -> Snapshot {
         Snapshot {
             today: self.today(),
-            goal: self.data.settings.daily_goal,
             lifetime: self.data.lifetime_words,
             paused: self.counting_paused(),
             typed,
@@ -258,7 +280,7 @@ impl Core {
 
     pub fn stats(&self) -> crate::stats::Stats {
         let d = &self.data;
-        let mut s = crate::stats::compute(&d.days, &d.active_ms, &d.goal_days, d.lifetime_words, d.settings.daily_goal, &day_key(d.settings.day_rollover_hour));
+        let mut s = crate::stats::compute(&d.days, &d.active_ms, &d.goal_days, d.lifetime_words, &day_key(d.settings.day_rollover_hour));
         // Labels for every main-block key (so the keyboard can be drawn) plus any other key used.
         let codes: BTreeSet<u16> = (0x01..=0x58).chain(d.key_counts.keys().copied()).collect();
         s.keys = codes
@@ -282,11 +304,10 @@ impl Core {
 /// Saves now if anything changed.
 pub fn persist(shared: &Shared, force: bool) {
     let copy = shared.lock().unwrap().take_save(force);
-    if let Some(data) = copy {
-        if let Err(err) = store(&data) {
+    if let Some(data) = copy
+        && let Err(err) = store(&data) {
             eprintln!("could not save: {err}");
         }
-    }
 }
 
 #[cfg(test)]
@@ -303,7 +324,25 @@ mod tests {
     fn missing_fields_fall_back_to_defaults() {
         let data = parse("{\"settings\": {\"dailyGoal\": 900}}").unwrap();
         assert_eq!(data.settings.daily_goal, 900);
-        assert_eq!(data.settings.theme, Theme::Light);
-        assert_eq!(data.settings.dark_from, "20:00");
+        assert_eq!(data.settings.day_rollover_hour, 4);
+    }
+
+    #[test]
+    fn old_desk_settings_move_out_of_the_app_settings() {
+        let data = parse(r#"{"settings": {"dailyGoal": 700, "desk": {"nickname": "Alex", "language": "en",
+            "calendars": ["https://a.example/one.ics", "webcal://b.example/two"], "wifi": {"ssid": "Home", "password": "00ff"}}}}"#)
+        .unwrap();
+        assert_eq!(data.settings.daily_goal, 700);
+        assert_eq!(data.desk.nickname, "Alex");
+        let names: Vec<_> = data.desk.calendars.iter().map(|c| (c.name.as_str(), c.url.as_str())).collect();
+        assert_eq!(names, [("Calendar 1", "https://a.example/one.ics"), ("Calendar 2", "webcal://b.example/two")]);
+        assert_eq!(data.wifi.map(|w| w.ssid), Some("Home".to_string()));
+    }
+
+    #[test]
+    fn old_theme_settings_are_ignored() {
+        // Saves from before the app became always light still load.
+        let data = parse("{\"settings\": {\"theme\": \"dark\", \"darkFrom\": \"20:00\", \"rankAura\": false, \"dailyGoal\": 700}}").unwrap();
+        assert_eq!(data.settings.daily_goal, 700);
     }
 }

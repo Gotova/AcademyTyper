@@ -1,7 +1,8 @@
 # AcademyTyper
 
 A two-colour pixel-art desktop companion for Windows. A magic-academy student sits on your desktop and grows
-with every word you type. See [DESIGN.md](DESIGN.md) for the full design.
+with every word you type. See [DESIGN.md](DESIGN.md) for the full design, [DESK_DISPLAY.md](DESK_DISPLAY.md) for
+the desk display (a separate board, in progress) and [ART_CHECKLIST.md](ART_CHECKLIST.md) for the hand-drawn art.
 
 ## Requirements
 
@@ -15,7 +16,14 @@ with every word you type. See [DESIGN.md](DESIGN.md) for the full design.
 npm.cmd install
 npm.cmd run tauri dev        # run with hot reload
 npm.cmd run tauri build      # installer in src-tauri/target/release/bundle/nsis
-cd src-tauri; cargo test     # word-counting tests
+cd src-tauri; cargo test     # the app's tests (word counting, game rules, save file, stats, desk display data)
+```
+
+The desk display library is tested on its own, from `crates/desk-render`:
+
+```powershell
+cargo test                   # screens, fonts, dates, time zones, calendar links
+cargo run --example preview  # every screen as PNGs in target/desk-preview
 ```
 
 Use `npm.cmd` rather than `npm` in Windows PowerShell: when script execution is disabled (the default policy),
@@ -29,7 +37,7 @@ Use `npm.cmd` rather than `npm` in Windows PowerShell: when script execution is 
 - Installs for the current user only (no admin prompt) into `%LOCALAPPDATA%\AcademyTyper`, with a Start menu entry.
 - It isn't code-signed, so Windows SmartScreen warns on first run: **More info → Run anyway**.
 - WebView2 is part of Windows 11; on older Windows 10 the installer downloads it.
-- **Start with Windows** is a switch in Spellbook → Settings (off by default). It writes a value under
+- **Start with Windows** is a switch in the settings window (off by default). It writes a value under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; release builds refresh the path on every launch, and the
   uninstaller removes it (`src-tauri/windows/nsis-hooks.nsh`).
 - Uninstalling keeps the save in `%APPDATA%\AcademyTyper`, so a reinstall picks up where you left off.
@@ -39,28 +47,39 @@ Use `npm.cmd` rather than `npm` in Windows PowerShell: when script execution is 
 - **Ctrl+Alt+W** cycles full mode → small mode → tray only.
 - Drag either window anywhere. It snaps to screen edges and remembers its position.
 - Small mode: double-click to open full mode.
-- Tray icon: left-click opens full mode. Right-click for modes, theme, pause and quit.
+- Full mode: the open book left of the crowns opens the spellbook, the sliders button opens the settings window.
+- Tray icon: left-click opens full mode. Right-click for the modes, pause counting, settings and quit.
 
 ## Where things live
 
 | Path | What |
 |---|---|
 | `src-tauri/src/counter.rs` | Global keyboard hook and word detection (nothing typed is stored) |
+| `src-tauri/src/game.rs` | Game rules (tiers, upgrades, Crowns, ritual, rooms); the spellbook gets them through `get_game` |
 | `src-tauri/src/modes.rs` | Full, small and tray mode windows; snapping; WebView2 memory flags |
 | `src-tauri/src/tray.rs` | Tray icon (progress ring) and menu |
 | `src-tauri/src/fullscreen.rs` | Hide and pause while a fullscreen app is in front |
-| `src-tauri/src/state.rs` | Save file and settings (`%APPDATA%\AcademyTyper\save.json`) |
-| `src/pixel.ts` | Two-colour renderer (1-bit buffer, dithered theme crossfade) |
-| `src/font.ts` | Placeholder 5×7 bitmap font |
+| `src-tauri/src/state.rs` | Save file (`%APPDATA%\AcademyTyper\save.json`) |
+| `src-tauri/src/settings.rs`, `src/settings.ts` | The settings window |
+| `src-tauri/src/desk/` | Desk display data: weather, calendars, music, time zone, Wi-Fi, the preview |
+| `crates/desk-render/` | Desk display library (`no_std`, no dependencies): screens, fonts, icons, dates, time zones, calendar links; shared by the app and the future board firmware |
+| `src/pixel.ts` | Two-colour renderer (1-bit buffer, ordered dither for small mode's fade) |
+| `src/font.ts` | Placeholder 5×7 and 3×5 bitmap fonts |
 | `src/scene.ts` | The room scene: background, desk character, furniture, aura |
 | `src/principal.ts` | The principal NPC in her office (reads, paces, glares at typing) |
 | `src/full.ts`, `src/mini.ts` | Full mode and small mode |
+| `tools/desk-fonts.mjs` | Writes the display fonts (`crates/desk-render/src/fonts.rs`) from `art/fonts/glyphs.json` and `src/font.ts` |
 
 ## Testing switches (debug builds only)
 
 - `ACADEMYTYPER_DATA_DIR=<folder>` uses a throwaway save folder (works in any build). In a debug build it also
   gets its own WebView2 profile and skips the single-instance check, so it runs next to the installed app.
-- `ACADEMYTYPER_DEBUG_SCENE=<character>@<location>` shows that character and room (e.g. `aster@office`)
-  without unlocking anything.
+- `ACADEMYTYPER_DEBUG_<NAME>`, read through the `debug_env` command, for screenshot checks without clicking:
+  - `PAGE=<page>` opens the spellbook on that page (e.g. `keys`, `places`).
+  - `TIME=HH:MM` pins the window's sky to that time.
+  - `SCENE=<character>@<location>` shows that character and room (e.g. `aster@office`) without unlocking anything.
+  - `SETTINGS=<section>` opens the settings window scrolled to a section (e.g. `calendars`).
+  - `DESK=<view>` opens the settings window with the display preview on that view (`clock`, `calendar`,
+    `academy`, `music`).
 - `ACADEMYTYPER_COUNT_INJECTED=1` also counts software-generated keystrokes, so scripts can type.
-- `ACADEMYTYPER_WEBVIEW_ARGS="..."` adds extra WebView2 flags for memory experiments.
+- `ACADEMYTYPER_WEBVIEW_ARGS="..."` adds extra WebView2 arguments for memory experiments.

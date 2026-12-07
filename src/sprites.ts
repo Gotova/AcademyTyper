@@ -2,6 +2,8 @@
 // pixels become ink and light pixels become (opaque) parchment. Animations are horizontal
 // strips of equally wide frames.
 
+import type { Rect } from "./pixel";
+
 export const CLEAR = 0;
 export const PAPER = 1;
 export const INK = 2;
@@ -17,13 +19,16 @@ export interface Sprite {
 
 const cache = new Map<string, Promise<Sprite>>();
 
-/** Bounding box of the see-through pixels of frame 0 (e.g. a window cut into a room). */
-export function clearBounds(s: Sprite): { x: number; y: number; w: number; h: number } | null {
+/**
+ * Bounding box of frame 0's see-through pixels (`clear`: a window cut into a room) or of its
+ * visible ones (what hovering should count), or null when there are none.
+ */
+export function bounds(s: Sprite, clear: boolean): Rect | null {
   let x0 = s.w, y0 = s.h, x1 = -1, y1 = -1;
   const px = s.pixels[0];
   for (let y = 0; y < s.h; y++)
     for (let x = 0; x < s.w; x++)
-      if (px[y * s.w + x] === CLEAR) {
+      if ((px[y * s.w + x] === CLEAR) === clear) {
         x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
       }
   return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
@@ -67,16 +72,4 @@ async function decode(url: string, frameWidth?: number): Promise<Sprite> {
     pixels.push(out);
   }
   return { w, h, frames, pixels };
-}
-
-/** Bounding box of the visible (non-clear) pixels of frame 0. */
-export function spriteBounds(s: Sprite): { x: number; y: number; w: number; h: number } {
-  let x0 = s.w, y0 = s.h, x1 = -1, y1 = -1;
-  const px = s.pixels[0];
-  for (let y = 0; y < s.h; y++)
-    for (let x = 0; x < s.w; x++)
-      if (px[y * s.w + x] !== CLEAR) {
-        x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
-      }
-  return x1 < 0 ? { x: 0, y: 0, w: s.w, h: s.h } : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }

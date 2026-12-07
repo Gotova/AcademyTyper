@@ -1,10 +1,28 @@
 // Two-colour pixel renderer. Everything is drawn into a 1-bit "ink" buffer at native
-// resolution; `present` turns it into parchment/ink pixels. The theme (light, dark or anything
-// in between) is applied there with an ordered dither, so every pixel is always exactly one of
-// the two colours, even halfway through the automatic day/night crossfade.
+// resolution; `present` turns it into ink-on-parchment pixels (the app is always light). Small
+// mode's fade uses an ordered dither, so every pixel is always exactly one of the two colours.
 
-import { FONT_HEIGHT, type FontSize, LETTER_SPACING, glyph, textWidth } from "./font";
+import { type FontSize, LETTER_SPACING, glyph, textWidth } from "./font";
 import { CLEAR, INK as INK_PIXEL, type Sprite } from "./sprites";
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** An area of a window that reacts to the mouse. */
+export interface Region extends Rect {
+  id: string;
+  /** Clickable when set. */
+  action?: () => void;
+  /** Shown in the bottom strip while hovered. */
+  tip?: string;
+}
+
+/** The pixels of a sprite frame (any frame number wraps around). */
+const framePixels = (s: Sprite, frame: number) => s.pixels[((frame % s.frames) + s.frames) % s.frames];
 
 type RGB = [number, number, number];
 const PARCHMENT: RGB = [0xee, 0xe0, 0xc2];
@@ -29,6 +47,8 @@ const BAYER: Float32Array = (() => {
 })();
 
 export type Align = "left" | "center" | "right";
+
+const CROWN = ["#.#.#", "#####", "#####"];
 
 export class PixelCanvas {
   readonly w: number;
@@ -56,10 +76,10 @@ export class PixelCanvas {
     this.ink.fill(0);
   }
 
-  private clips: { x: number; y: number; w: number; h: number }[] = [];
+  private clips: Rect[] = [];
 
   /** Restricts drawing to a rectangle until popClip(). */
-  pushClip(r: { x: number; y: number; w: number; h: number }): void {
+  pushClip(r: Rect): void {
     this.clips.push(r);
   }
 
@@ -111,7 +131,7 @@ export class PixelCanvas {
    * readable in front of a busy background. Draw the sprite itself afterwards.
    */
   halo(s: Sprite, frame: number, x: number, y: number, flip = false): void {
-    const px = s.pixels[((frame % s.frames) + s.frames) % s.frames];
+    const px = framePixels(s, frame);
     const solid = (i: number, j: number) => i >= 0 && j >= 0 && i < s.w && j < s.h && px[j * s.w + (flip ? s.w - 1 - i : i)] !== CLEAR;
     for (let j = -1; j <= s.h; j++) {
       const ty = y + j;
@@ -126,7 +146,7 @@ export class PixelCanvas {
 
   /** Draws a rectangle cut from a sprite frame at (x, y), e.g. a desk that stands in front of someone. */
   spritePart(s: Sprite, frame: number, sx: number, sy: number, w: number, h: number, x: number, y: number): void {
-    const px = s.pixels[((frame % s.frames) + s.frames) % s.frames];
+    const px = framePixels(s, frame);
     for (let j = 0; j < h; j++) {
       const ty = y + j;
       if (ty < 0 || ty >= this.h || sy + j < 0 || sy + j >= s.h) continue;
@@ -144,7 +164,7 @@ export class PixelCanvas {
    * `flip` mirrors it left to right (a character walking the other way).
    */
   sprite(s: Sprite, frame: number, x: number, y: number, flip = false): void {
-    const px = s.pixels[((frame % s.frames) + s.frames) % s.frames];
+    const px = framePixels(s, frame);
     for (let j = 0; j < s.h; j++) {
       const ty = y + j;
       if (ty < 0 || ty >= this.h) continue;
@@ -157,28 +177,21 @@ export class PixelCanvas {
     }
   }
 
-  /**
-   * Draws text with a bitmap font; returns its width. `dim` draws every other pixel, which
-   * reads as grey in a two-colour palette (used for locked or unavailable items).
-   */
-  text(text: string, x: number, y: number, align: Align = "left", on = 1, size: FontSize = "big", dim = false): number {
+  /** Draws text with a bitmap font; returns its width. */
+  text(text: string, x: number, y: number, align: Align = "left", on = 1, size: FontSize = "big"): number {
     const width = textWidth(text, size);
     let cx = align === "center" ? Math.round(x - width / 2) : align === "right" ? x - width : x;
     for (const ch of text) {
       const g = glyph(ch, size);
-      for (const [gx, gy] of g.pixels) {
-        // Checkered "dim" text is only legible at the big size; small text stays solid.
-        if (dim && size === "big" && (cx + gx + y + gy) % 2) continue;
-        this.px(cx + gx, y + gy, on);
-      }
+      for (const [gx, gy] of g.pixels) this.px(cx + gx, y + gy, on);
       cx += g.width + LETTER_SPACING;
     }
     return width;
   }
 
   /** Small-font shorthand. */
-  small(text: string, x: number, y: number, align: Align = "left", on = 1, dim = false): number {
-    return this.text(text, x, y, align, on, "small", dim);
+  small(text: string, x: number, y: number, align: Align = "left", on = 1): number {
+    return this.text(text, x, y, align, on, "small");
   }
 
   /** 50% checkerboard fill. */
@@ -186,13 +199,24 @@ export class PixelCanvas {
     for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if ((i + j) % 2 === 0) this.px(i, j);
   }
 
-  /** Tiny 5x4 crown icon (the currency). */
-  crown(x: number, y: number): void {
-    for (const [i, j] of [[0, 0], [2, 0], [4, 0], [0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [0, 2], [1, 2], [2, 2], [3, 2], [4, 2]]) this.px(x + i, y + j + 1);
+  /**
+   * A small picture from rows of "#" (drawn) and "." (left alone), as a list of rows or one
+   * string with the rows split by "|". `on` is the colour, or "invert" to flip what is behind.
+   */
+  icon(pattern: string | readonly string[], x: number, y: number, on: number | "invert" = 1): void {
+    const rows = typeof pattern === "string" ? pattern.split("|") : pattern;
+    rows.forEach((row, j) => {
+      for (let i = 0; i < row.length; i++) {
+        if (row[i] !== "#") continue;
+        if (on === "invert") this.invert(x + i, y + j, 1, 1);
+        else this.px(x + i, y + j, on);
+      }
+    });
   }
 
-  get fontHeight(): number {
-    return FONT_HEIGHT;
+  /** Tiny 5x4 crown icon (the currency). */
+  crown(x: number, y: number): void {
+    this.icon(CROWN, x, y + 1);
   }
 
   /** Window border with pixel-stepped round corners; the area outside them is see-through. */
@@ -212,11 +236,8 @@ export class PixelCanvas {
     for (const [x, y] of [[1, 1], [w - 2, 1], [1, h - 2], [w - 2, h - 2]]) this.px(x, y);
   }
 
-  /**
-   * @param dark 0 = light theme, 1 = dark theme, in between = dithered crossfade.
-   * @param visible 1 = fully shown, 0 = gone, in between = dithered dissolve.
-   */
-  present(dark: number, visible = 1): void {
+  /** @param visible 1 = fully shown, 0 = gone, in between = dithered dissolve. */
+  present(visible = 1): void {
     const data = this.image.data;
     const { w, h, ink, outside } = this;
     for (let y = 0; y < h; y++) {
@@ -228,8 +249,7 @@ export class PixelCanvas {
           data[o + 3] = 0;
           continue;
         }
-        const inverted = threshold < dark;
-        const c = ink[i] ^ (inverted ? 1 : 0) ? INK : PARCHMENT;
+        const c = ink[i] ? INK : PARCHMENT;
         data[o] = c[0];
         data[o + 1] = c[1];
         data[o + 2] = c[2];

@@ -93,8 +93,6 @@ export function hasGlyph(ch: string, size: FontSize = "big"): boolean {
 
 export type FontSize = "big" | "small";
 
-export const FONT_HEIGHT = 7;
-export const SMALL_HEIGHT = 5;
 export const LETTER_SPACING = 1;
 
 export interface Glyph {

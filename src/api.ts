@@ -2,17 +2,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 export type Mode = "full" | "mini" | "tray";
-export type Theme = "light" | "dark" | "auto";
 
 export interface Settings {
   mode: Mode;
-  theme: Theme;
-  darkFrom: string;
-  lightFrom: string;
   dailyGoal: number;
   dayRolloverHour: number;
   fullscreenAutoHide: boolean;
-  rankAura: boolean;
   paused: boolean;
   startWithWindows: boolean;
 }
@@ -34,7 +29,6 @@ export interface GameView {
   crowns: number;
   rank: number;
   rankName: string;
-  rankFrom: number;
   nextRankAt: number | null;
   assignment: { tier: Tier; subject: Subject; words: number; target: number } | null;
   upgrades: Upgrades;
@@ -64,16 +58,20 @@ export interface Finished {
   day: string;
 }
 
+/** Everything the spellbook needs beyond the snapshot, the game's rules included. */
 export interface GameDetails {
-  state: {
-    crowns: number;
-    assignment: { tier: Tier; subject: Subject; words: number } | null;
-    shelf: Finished[];
-    upgrades: Upgrades;
-    ritualsCompleted: number;
-  };
-  /** Next level price for quill, insight, capacity (null at max). */
+  /** Finished assignments. */
+  shelf: Finished[];
+  /** Words and Arcane Capacity needed per tier, smallest first. */
+  tiers: { id: Tier; words: number; capacity: number }[];
+  /** Quill, insight, capacity: next level's price (null at the top) and the top level. */
   upgradeCosts: [number | null, number | null, number | null];
+  upgradeMax: [number, number, number];
+  /** Crowns per word now and after the next Quill level. */
+  crownsPerWord: [number, number];
+  /** Finished essays (or bigger) per subject, and how many unlock its character. */
+  mastery: [Subject, number][];
+  masteryForCharacter: number;
   unlockedCharacters: string[];
   /** [duration, warn after, break after, bonus Crowns] in seconds / Crowns. */
   ritualRules: [number, number, number, number];
@@ -82,8 +80,6 @@ export interface GameDetails {
 }
 
 export interface Stats {
-  today: number;
-  goal: number;
   week: number;
   total: number;
   bestDay: [string, number] | null;
@@ -103,7 +99,6 @@ export interface Stats {
 
 export interface Snapshot {
   today: number;
-  goal: number;
   lifetime: number;
   paused: boolean;
   /** A counted key was typed since the last update. */
@@ -119,6 +114,8 @@ export const setFaded = (faded: boolean) => invoke<void>("set_faded", { faded })
 export const onStats = (cb: (s: Snapshot) => void) => listen<Snapshot>("stats", (e) => cb(e.payload));
 
 export const getGame = () => invoke<GameDetails>("get_game");
+/** Debug builds only: the value of ACADEMYTYPER_DEBUG_<name>, for screenshot checks. */
+export const debugEnv = (name: "page" | "time" | "scene" | "settings" | "desk") => invoke<string | null>("debug_env", { name });
 export const updateSettings = (patch: Partial<Settings>) => invoke<void>("update_settings", { patch });
 export const startAssignment = (tier: Tier, subject: Subject) => invoke<void>("start_assignment", { tier, subject });
 export const buyUpgrade = (upgrade: Upgrade) => invoke<number>("buy_upgrade", { upgrade });
@@ -128,7 +125,7 @@ export const abandonRitual = () => invoke<void>("abandon_ritual");
 export const setCharacter = (id: string) => invoke<void>("set_character", { id });
 export const setLocation = (id: string) => invoke<void>("set_location", { id });
 export const onRitualEnded = (cb: (e: RitualEnd) => void) => listen<RitualEnd>("ritualEnded", (e) => cb(e.payload));
-export const onAssignmentFinished =(cb: (f: Finished) => void) =>
+export const onAssignmentFinished = (cb: (f: Finished) => void) =>
   listen<Finished>("assignmentFinished", (e) => cb(e.payload));
 
-export const fmt =(n: number) => n.toLocaleString("en-US");
+export const fmt = (n: number) => n.toLocaleString("en-US");

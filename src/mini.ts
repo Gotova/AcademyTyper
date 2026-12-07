@@ -6,7 +6,6 @@ import { fmt, getSnapshot, onStats, setFaded, setMode, type Snapshot } from "./a
 import { enableDrag } from "./drag";
 import { glyph, LETTER_SPACING, textWidth } from "./font";
 import { PixelCanvas } from "./pixel";
-import { darkness, themeChanging } from "./theme";
 
 const W = 84;
 const H = 20;
@@ -89,9 +88,7 @@ export async function startMini(root: HTMLElement): Promise<void> {
         if (y < 2) continue;
         const shape = RUNES[(cycle * 3 + side * 2 + k) % RUNES.length];
         const dx = ((cycle + k + side) % 3) - 1;
-        shape.split("|").forEach((row, j) => {
-          for (let i = 0; i < 3; i++) if (row[i] === "#") pc.px(cx - 1 + dx + i, y + j);
-        });
+        pc.icon(shape, cx - 1 + dx, y);
       }
     });
   }
@@ -107,32 +104,32 @@ export async function startMini(root: HTMLElement): Promise<void> {
 
     pc.clear();
     pc.frame();
+    const counter = `${fmt(snap.today)} / ${fmt(snap.settings.dailyGoal)}`;
     let delay: number;
     if (snap.paused) {
       pc.text("PAUSED", W / 2, TEXT_Y, "center");
       delay = idle < FADE_AT ? FADE_AT - idle : 60;
     } else if (idle < MORPH_AT) {
-      drawCounter(`${fmt(snap.today)} / ${fmt(snap.goal)}`, 0);
+      drawCounter(counter, 0);
       delay = MORPH_AT - idle;
     } else if (idle < MORPH_AT + MORPH_MS) {
-      drawCounter(`${fmt(snap.today)} / ${fmt(snap.goal)}`, (idle - MORPH_AT) / MORPH_MS);
+      drawCounter(counter, (idle - MORPH_AT) / MORPH_MS);
       delay = 150;
     } else {
       drawSnoring();
       delay = idle < FADE_AT ? 300 : 60;
     }
     if (snap.game.ritual && !snap.paused) {
-      drawRunes(textWidth(idle < MORPH_AT + MORPH_MS ? `${fmt(snap.today)} / ${fmt(snap.goal)}` : "z Z z Z z"), Math.floor(now / RUNE_STEP_MS));
+      drawRunes(textWidth(idle < MORPH_AT + MORPH_MS ? counter : "z Z z Z z"), Math.floor(now / RUNE_STEP_MS));
       delay = Math.min(delay, RUNE_STEP_MS);
     }
     if (visible < 1 && idle < FADE_AT) delay = 30; // fading in
-    pc.present(darkness(snap.settings), visible);
+    pc.present(visible);
 
     if (visible <= 0) {
       setGone(true);
       return; // fully gone: no timers until the next word
     }
-    if (snap.settings.theme === "auto") delay = Math.min(delay, themeChanging(snap.settings) ? 5_000 : 30_000);
     timer = window.setTimeout(tick, Math.max(16, delay));
   }
 

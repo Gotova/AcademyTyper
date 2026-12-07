@@ -4,6 +4,7 @@
 // type. All her sprites are drawn facing right and mirrored when she faces left (the
 // student's desk is on the left).
 
+import type { Rect } from "./pixel";
 import type { Sprite } from "./sprites";
 
 export interface PrincipalArt {
@@ -152,12 +153,11 @@ const readFrame = (p: Principal, art: PrincipalArt, now: number): number => {
 
 /** Draws her (and her chair) standing on `floorY`. */
 export function drawPrincipal(
-  p: Principal, art: PrincipalArt, now: number, ox: number, floorY: number,
+  p: Principal, art: PrincipalArt, now: number, floorY: number,
   halo: (s: Sprite, frame: number, x: number, y: number, flip: boolean) => void,
 ): void {
-  const at = (s: Sprite, frame: number, x: number, flip: boolean) => halo(s, frame, ox + Math.round(x), floorY - s.h + 1, flip);
-  const seated = p.act === "read" || p.act === "glareSeated" || p.act === "rise" || p.act === "sit";
-  if (seated) {
+  const at = (s: Sprite, frame: number, x: number, flip: boolean) => halo(s, frame, Math.round(x), floorY - s.h + 1, flip);
+  if (principalSeated(p)) {
     const s = p.act === "glareSeated" ? art.glare ?? art.read : art.read;
     if (s) at(s, p.act === "read" ? readFrame(p, art, now) : 0, CHAIR_X, true);
     return;
@@ -192,8 +192,8 @@ export function principalTip(p: Principal): string {
 }
 
 /** Her hover box for the current pose (scene pixels, relative to the scene). */
-export function principalBounds(p: Principal, art: PrincipalArt, floorY: number): { x: number; y: number; w: number; h: number } | null {
-  const seated = p.act === "read" || p.act === "glareSeated" || p.act === "rise" || p.act === "sit";
+export function principalBounds(p: Principal, art: PrincipalArt, floorY: number): Rect | null {
+  const seated = principalSeated(p);
   const s = seated ? art.read : art.stand;
   if (!s) return null;
   return { x: Math.round(seated ? CHAIR_X : p.x) + 8, y: floorY - s.h + 4, w: s.w - 16, h: s.h - 4 };

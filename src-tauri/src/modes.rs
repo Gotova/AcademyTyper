@@ -2,12 +2,11 @@
 //! web view (the heavy part) is fully released while the app sits in the tray.
 
 use crate::state::{Mode, Shared};
-use crate::{tray, winutil};
-use std::sync::atomic::Ordering;
+use crate::winutil;
 use std::sync::{Mutex, OnceLock};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::Duration;
-use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
 
 pub const FULL: &str = "full";
 pub const MINI: &str = "mini";
@@ -20,27 +19,59 @@ const SNAP: f64 = 20.0;
 /// Gap (logical px) to the screen edge for the default position.
 const MARGIN: f64 = 24.0;
 
+/// Held while a window is created or destroyed: WebView2 fails when two start at once.
 static SWITCHING: Mutex<()> = Mutex::new(());
 
-/// Switches mode on a background thread. Creating a web view on the main thread (tray,
-/// hotkey and menu handlers run there) deadlocks on Windows, because WebView2 needs the main
-/// thread's message loop while it starts up.
-pub fn request_mode(app: &AppHandle, mode: Mode) {
+/// Creates or destroys windows on a background thread, one at a time. Creating a web view on
+/// the main thread (tray, hotkey and menu handlers run there) deadlocks on Windows, because
+/// WebView2 needs the main thread's message loop while it starts up.
+pub fn on_window_thread(app: &AppHandle, work: impl FnOnce(&AppHandle) + Send + 'static) {
     let app = app.clone();
-    std::thread::spawn(move || apply_mode(&app, mode));
+    std::thread::spawn(move || {
+        let _one_at_a_time = SWITCHING.lock().unwrap_or_else(|e| e.into_inner());
+        work(&app);
+    });
+}
+
+/// A new window with what every window shares: the same browser profile and arguments
+/// (WebView2 refuses a second window with different ones).
+pub fn window_builder<'a>(app: &'a AppHandle, label: &str) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
+    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()));
+    // A debug build with its own data folder also gets its own browser profile, so it can
+    // run next to the installed app (WebView2 won't share a profile between them).
+    if let (true, Some(dir)) = (cfg!(debug_assertions), std::env::var_os("ACADEMYTYPER_DATA_DIR")) {
+        builder = builder.data_directory(std::path::PathBuf::from(dir).join("webview"));
+    }
+    builder.additional_browser_args(&browser_args())
+}
+
+pub fn request_mode(app: &AppHandle, mode: Mode) {
+    on_window_thread(app, move |app| apply_mode(app, mode));
 }
 
 /// Switches to the next mode: full -> small -> tray -> full.
 pub fn cycle_mode(app: &AppHandle) {
-    let app = app.clone();
-    std::thread::spawn(move || {
+    on_window_thread(app, |app| {
         let current = app.state::<Shared>().lock().unwrap().data.settings.mode;
-        apply_mode(&app, current.next());
+        apply_mode(app, current.next());
     });
 }
 
+/// Shows or hides the companion windows as the state says (fullscreen apps, faded small mode),
+/// always without taking focus from the app the user is typing in.
+pub fn apply_visibility(app: &AppHandle) {
+    for label in [FULL, MINI] {
+        if let Some(window) = app.get_webview_window(label) {
+            if app.state::<Shared>().lock().unwrap().window_visible(label) {
+                winutil::show_no_activate(&window);
+            } else {
+                winutil::hide(&window);
+            }
+        }
+    }
+}
+
 fn apply_mode(app: &AppHandle, mode: Mode) {
-    let _one_at_a_time = SWITCHING.lock().unwrap_or_else(|e| e.into_inner());
     {
         let shared = app.state::<Shared>();
         let mut core = shared.lock().unwrap();
@@ -64,7 +95,6 @@ fn apply_mode(app: &AppHandle, mode: Mode) {
             _ => {}
         }
     }
-    tray::sync_menu(app);
     crate::publish_now(app);
 }
 
@@ -77,11 +107,10 @@ const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreen
     --disable-extensions --disable-background-networking --disable-component-update";
 
 fn browser_args() -> String {
-    if cfg!(debug_assertions) {
-        if let Ok(args) = std::env::var("ACADEMYTYPER_WEBVIEW_ARGS") {
+    if cfg!(debug_assertions)
+        && let Ok(args) = std::env::var("ACADEMYTYPER_WEBVIEW_ARGS") {
             return format!("{BROWSER_ARGS} {args}");
         }
-    }
     BROWSER_ARGS.to_string()
 }
 
@@ -89,16 +118,9 @@ fn build(app: &AppHandle, label: &str) -> tauri::Result<()> {
     let (w, h) = if label == FULL { FULL_SIZE } else { MINI_SIZE };
     let (x, y) = initial_position(app, label, (w, h));
     if label == MINI {
-        winutil::MINI_FADED.store(false, Ordering::Relaxed);
+        app.state::<Shared>().lock().unwrap().mini_faded = false;
     }
-    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()));
-    // A debug build with its own data folder also gets its own browser profile, so it can
-    // run next to the installed app (WebView2 won't share a profile between them).
-    if let (true, Some(dir)) = (cfg!(debug_assertions), std::env::var_os("ACADEMYTYPER_DATA_DIR")) {
-        builder = builder.data_directory(std::path::PathBuf::from(dir).join("webview"));
-    }
-    let window = builder
-        .additional_browser_args(&browser_args())
+    let window = window_builder(app, label)
         .title("AcademyTyper")
         .inner_size(w, h)
         .position(x, y)
@@ -119,7 +141,7 @@ fn build(app: &AppHandle, label: &str) -> tauri::Result<()> {
         .visible(true)
         .build()?;
 
-    if app.state::<Shared>().lock().unwrap().fullscreen_hidden() {
+    if !app.state::<Shared>().lock().unwrap().window_visible(label) {
         winutil::hide(&window);
     }
     Ok(())

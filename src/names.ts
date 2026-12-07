@@ -1,4 +1,5 @@
-// Display names (all wording shown in the app lives here).
+// Display names for the game's ids (tiers, subjects, grades, upgrades, characters). The rules
+// themselves (words per tier, prices, levels) come from the core with get_game.
 
 import type { Grade, Subject, Tier, Upgrade } from "./api";
 
@@ -12,26 +13,6 @@ export const TIER_NAME: Record<Tier, string> = {
   spellbook: "SPELLBOOK",
   grimoire: "GRIMOIRE",
   magnumOpus: "MAGNUM OPUS",
-};
-
-export const TIER_WORDS: Record<Tier, number> = {
-  lessonNotes: 300,
-  homeworkScroll: 1_000,
-  essay: 3_000,
-  spellTreatise: 10_000,
-  spellbook: 30_000,
-  grimoire: 80_000,
-  magnumOpus: 200_000,
-};
-
-export const TIER_CAPACITY: Record<Tier, number> = {
-  lessonNotes: 0,
-  homeworkScroll: 0,
-  essay: 1,
-  spellTreatise: 2,
-  spellbook: 3,
-  grimoire: 4,
-  magnumOpus: 5,
 };
 
 export const SUBJECTS: Subject[] = [
@@ -50,10 +31,10 @@ export const GRADE_NAME: Record<Grade, string> = {
 
 export const UPGRADES: Upgrade[] = ["quill", "insight", "capacity"];
 
-export const UPGRADE_INFO: Record<Upgrade, { short: string; name: string; text: string; max: number }> = {
-  quill: { short: "QUILL", name: "ENCHANTED QUILL", text: "MORE CROWNS FOR EVERY WORD YOU WRITE.", max: 10 },
-  insight: { short: "INSIGHT", name: "INSIGHT", text: "BETTER GRADES, SO BIGGER PAYOUTS.", max: 10 },
-  capacity: { short: "CAPACITY", name: "ARCANE CAPACITY", text: "UNLOCKS BIGGER ASSIGNMENTS.", max: 5 },
+export const UPGRADE_INFO: Record<Upgrade, { short: string; name: string; text: string }> = {
+  quill: { short: "QUILL", name: "ENCHANTED QUILL", text: "MORE CROWNS FOR EVERY WORD YOU WRITE." },
+  insight: { short: "INSIGHT", name: "INSIGHT", text: "BETTER GRADES, SO BIGGER PAYOUTS." },
+  capacity: { short: "CAPACITY", name: "ARCANE CAPACITY", text: "UNLOCKS BIGGER ASSIGNMENTS." },
 };
 
 export interface CharacterInfo {
@@ -71,8 +52,3 @@ export const CHARACTERS: CharacterInfo[] = [
   { id: "bela", short: "BELA", name: "BELA GAN'KIBBREDA", subject: "alchemy" },
   { id: "aman", short: "AMAN", name: "AMAN GAN'KIBBREDA", subject: "transmutation" },
 ];
-
-export const MASTERY_FOR_CHARACTER = 5;
-
-/** Crowns per word at a Quill level (mirrors game.rs). */
-export const crownsPerWord = (quill: number) => 0.1 * (1 + 0.25 * quill);

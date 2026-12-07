@@ -52,8 +52,6 @@ pub fn best_streak(goal_days: &BTreeSet<String>) -> u32 {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Stats {
-    pub today: u32,
-    pub goal: u32,
     pub week: u32,
     pub total: u64,
     pub best_day: Option<(String, u32)>,
@@ -84,7 +82,6 @@ pub fn compute(
     active_ms: &BTreeMap<String, u64>,
     goal_days: &BTreeSet<String>,
     total: u64,
-    goal: u32,
     today: &str,
 ) -> Stats {
     let today_date = parse_day(today);
@@ -100,8 +97,6 @@ pub fn compute(
     let tracked_words: u64 = active_ms.keys().map(|k| days.get(k).copied().unwrap_or(0) as u64).sum();
 
     Stats {
-        today: today_words,
-        goal,
         week: range(7).into_iter().map(words).sum(),
         total,
         best_day: days.iter().max_by_key(|(_, w)| **w).map(|(k, w)| (k.clone(), *w)),
@@ -152,7 +147,7 @@ mod tests {
         days.insert("2026-11-20".to_string(), 600);
         let mut active = BTreeMap::new();
         active.insert("2026-11-20".to_string(), 20 * 60_000); // 20 active minutes
-        let s = compute(&days, &active, &set(&["2026-11-20"]), 900, 500, "2026-11-20");
+        let s = compute(&days, &active, &set(&["2026-11-20"]), 900, "2026-11-20");
         assert_eq!(s.week, 800);
         assert_eq!(s.wpm_today, 30);
         assert_eq!(s.best_day, Some(("2026-11-20".to_string(), 600)));

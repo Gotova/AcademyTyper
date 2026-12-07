@@ -27,6 +27,7 @@ Personal tool, shared with friends. Not sold. Windows only for now.
 |---|---|---|
 | Global keyboard hook (`WH_KEYBOARD_LL`) | Rust, own thread | Counts only. Callback must stay tiny (Windows drops slow hooks). |
 | Word detection | Rust | See §4. Sends batched counts to the UI every ~150 ms. |
+| Game rules | Rust (`game.rs`) | Tier word counts, capacity, upgrade levels, Crowns per word, mastery, ritual rules and rooms. The spellbook gets them through `get_game`; the TypeScript keeps no copies. |
 | Save data | Rust | JSON in `%APPDATA%\AcademyTyper`, written every 30 s and on exit. |
 | Tray icon and menu | Rust | Icon shows a progress ring and the tooltip shows today's count. |
 | Fullscreen detection | Rust | Polls the foreground window every ~2 s. |
@@ -61,12 +62,13 @@ created visible and unfocused, and are then hidden and shown through `winutil`.
 
 ## 3. Window modes
 
-Toggle with a global hotkey (default `Ctrl+Alt+W`, configurable) or from the tray menu.
+Cycle with the global hotkey `Ctrl+Alt+W` (fixed; the settings window shows it as a note) or pick a mode in the
+tray menu.
 
 ### 3.1 Full mode
 - Borderless, rounded, always-on-top window you can drag anywhere.
 - Remembers its position, snaps to screen edges, and handles multiple monitors and high-DPI screens.
-- UI scale setting: 2× / 3× / 4×.
+- Fixed scale: the 256 × 144 scene is drawn at 2×.
 - Shows the scene (student at desk in the current location), the current assignment with its progress and today's
   words, and opens the menu.
 
@@ -80,7 +82,7 @@ Toggle with a global hotkey (default `Ctrl+Alt+W`, configurable) or from the tra
 
 ### 3.3 Tray mode
 - No window at all. A tray icon with a progress ring and a tooltip showing today's count.
-- Left-click opens full mode. Right-click menu: Full mode · Small mode · Pause counting · Start focus ritual · Settings · Quit.
+- Left-click opens full mode. Right-click menu: Full mode · Small mode · Tray only · Pause counting · Settings… · Quit.
 
 ### 3.4 Fullscreen auto-hide
 - When a fullscreen app or game is in the foreground: hide the window and **pause counting**.
@@ -124,8 +126,8 @@ the rug and boards otherwise) and only animates from Spirit unification on (4 fr
 holds 2 s and fades back; between those turns nothing is drawn and the window sleeps. **Pinnacle**: the full sigil,
 and seven stars around the student join up line by line into a constellation, hold, dissolve, and a new one begins
 (about 11 s each).
-The aura must never be distracting, and a setting turns it off
-(Settings → Theme → Rank aura). Hovering the sigil names it.
+The aura must never be distracting. It is always shown (since 2026-12-07 there is no switch for it). Hovering
+the sigil names it.
 
 ### 5.2 Assignments
 You pick an assignment (tier and subject) in the spellbook and fill it with real words. Finishing one pays Crowns
@@ -143,7 +145,10 @@ inside it (shown only when a section has more than one):
 | Stats | Overview · Calendar · Streaks · Keys |
 | Upgrades | (one page) |
 | Characters | (one page) |
-| Settings | General · Theme |
+
+Settings are not in the spellbook: they have their own window (§9), opened by the sliders button in the top bar.
+The spellbook button is an open book (up to 9 px tall) without a button frame, left of the crown count, not among
+the buttons on the right.
 
 **Hover info:** everything in full mode has a label. While the mouse is over something (a button, a number, a
 calendar day, a key, a piece of furniture, the apprentice, the window), the bottom strip shows what it is in the
@@ -180,7 +185,7 @@ Transmutation.
 More upgrades may come later.
 
 **Room furniture (decided):** the dorm starts nearly empty and each upgrade track furnishes its own part of it
-(`src/furniture.ts` holds positions and levels):
+(`crates/desk-render/src/dorm.rs` holds positions and levels, shared by the app and the desk display):
 
 | Level | Enchanted Quill | Insight | Arcane Capacity |
 |---|---|---|---|
@@ -288,19 +293,16 @@ student). Files: `principal_read` (page-turn loop), `principal_glare`, `principa
 | Parchment | `#eee0c2` |
 | Ink | `#33285a` |
 
-- **Theme setting:** Light (default: parchment background, ink lines) · Dark (inverted) · Automatic by time.
-- **Automatic:** switches to dark at a set evening time (default 20:00) and back to light in the morning (default
-  07:00). The switch is a **smooth crossfade over about 20 minutes**: both colours interpolate gradually, so at any
-  moment there are still exactly two colours on screen.
+- **Always light:** parchment background, ink lines. Since 2026-12-07 there is no dark or automatic theme and no
+  theme setting.
 - Art is authored as **two-tone images** (dark = ink, light = parchment, transparent = see-through; see §8.3).
-  The app recolours them at runtime, so the palette and the light/dark choice are pure settings, never
-  re-exported art.
+  The app recolours them at runtime, so the palette is a setting in code, never re-exported art.
 - No third colour, not even for effects. Magic effects use the ink colour, inverted flashes and dithering.
 
 ### 8.2 Sizes
 | Asset | Native size |
 |---|---|
-| Full-mode scene | 160 × 100 px |
+| Full-mode scene (room backgrounds) | 256 × 144 px |
 | Character at desk (character + stool + desk + candle) | 96 × 64 px per frame, standing on the floor |
 | Small props and decorations | 16 × 16 or 32 × 32 px |
 | UI icons | 12 × 12 px |
@@ -322,64 +324,65 @@ student). Files: `principal_read` (page-turn loop), `principal_glare`, `principa
   - `characters/<id>_idle|typing|sleeping.png` for `apprentice`, `aster`, `lilian`, `oliv`, `bela`, `aman`
 - Replacing a file with your own art (same name, same frame size) is all that's needed to swap art. Missing
   files fall back to drawn placeholders.
-- Raw PixelLab outputs are kept in `art/pixellab/`. `tools/two-tone.ps1` converts any image (with optional
-  background removal and checkerboard dithering of mid-tones). `tools/preview.ps1` makes an enlarged preview.
+- Hand-drawn art: every sprite has an Aseprite template in `art/hand/<category>/<name>.aseprite` (placeholder
+  as a faded reference layer, frame count and timing preset), made by `npm run art:templates`.
+  `npm run art:export` writes the drawn ones to `public/sprites/` (`tools/art.mjs`, no Aseprite needed).
 
-### 8.4 Required assets (placeholder set)
-- **Characters** (each one): `idle` (4 frames), `typing` (4), `distracted` (6, used after 60 s idle), `sleeping`
-  (4), `celebrate` (6).
-- **Locations:** one 160 × 100 background each. The desk and chair are a separate layer so characters sit at them.
-- **Ritual FX:** magic circle (8 frames, looping), rune particles (4 frames), glowing quill (4).
-- **Rank auras:** 9 overlay variants (Oversoul is intentionally empty).
-- **Dorm decorations:** around 10 to start (bookshelf, cauldron, crystal ball, plant, banner, rug, candles, owl
-  perch, star chart, skull).
-- **UI:** window frame (9-slice), buttons, icons, Crown icon.
-- **Font:** a free, open-licence (OFL) pixel font.
+### 8.4 Art list
+`ART_CHECKLIST.md` lists every picture the game loads, with sizes, frame counts and progress. The rank aura, ritual
+runes, sky, spellbook pages and icons and the pixel font are drawn by code, not loaded from files.
 
-### 8.5 Placeholder pipeline (PixelLab)
-What worked (Nov 2026, 1 generation each):
-1. **Create → S-XL (New)** at the exact target size, "Low detail", "Black outline", side view. Prompt ends with
-   "Simple clean black and white line art, only two colors, white fills with black outlines, no shading".
-2. **Animate → Animate with text (V3)** on that image, 8 frames, max colours 2, background removed. The output
-   is a 3 × 3 grid: cell 0 is the input, cells 1–8 are the animation.
-3. **Edit → New (Pixen model)** for pose variants (the sleeping pose). The Standard edit model barely changed the
-   image.
-4. Convert with `tools/two-tone.ps1`. Backgrounds need `-DitherFrom 0.2` or dark greys turn into solid ink.
-
-Gotcha: the round button at the bottom right of the PixelLab toolbar *submits* the last prompt. Open the options
-panel through the tool label ("Create S-XL image (new)") instead.
-
-Characters, rooms and the principal (Dec 2026) were made through the PixelLab API instead:
-1. **Create Image (Pro)** at the target size with the palette `#33285a, #eee0c2`, the campaign picture as a
-   labelled reference ("character appearance") and the apprentice sprite as a second one ("composition, pose,
-   scale, desk"). One call gives 9 to 16 candidates at 96 × 64. Rooms used the dorm as style image (256 × 144).
-2. **Animate image** on the pick for the writing loop (8 frames; frame 0 is the input).
-3. **Edit (Pro Flash)** with palette correction for the sleeping pose, the principal's glare, and taking the
-   chair out of her seated pose.
-4. `python tools/install_characters.py` turns the picks into game sprites (two-tone, strips, loose specks and
-   drawn "z z" removed). New rooms: convert with `tools/two_tone.py`, then `python tools/punch_windows.py`.
-
-The campaign reference pictures live in `art/reference/`, which is not committed.
-
-These are placeholders only. The final art is hand-made.
+### 8.5 Placeholders (PixelLab)
+The placeholder art was generated with PixelLab (web app in Nov 2026, API for the characters, rooms and the principal
+in Dec 2026) and converted to two tones. The raw outputs are in `art/pixellab/`, the conversion scripts in `tools/`
+(`two-tone.ps1`, `two_tone.py`, `install_characters.py`, `punch_windows.py`, `preview.ps1`). These are placeholders
+only. The final art is hand-made.
 
 ---
 
 ## 9. Settings
-Window mode · hotkey · UI scale · theme (light / dark / automatic, with the times) · rank aura on/off · daily goal ·
-day rollover hour · fullscreen auto-hide · start with Windows (off by default) · pause counting. (The app filter was
-dropped: words count everywhere.)
+The settings have their own window (since 2026-12-07; too much for the small pixel-art window), opened by the
+**sliders** button in full mode's top bar (draft B2) or the tray's "Settings…". The whole window is in **Jersey 10**
+(draft P) and follows the desk display's language (German by default, English), unlike the rest of AcademyTyper.
+
+- **Desk display preview** at the top, behind a switch (off by default): exactly what the board would show, with
+  buttons for Automatic, Clock, Calendar, AcademyTyper and Music. Music on the PC is only followed while this window
+  is open with the preview on (only the preview uses it until the board exists).
+- Every section has a **red reset button with a bin icon** right of its heading; it resets that section. Resets and
+  deletes share one "click twice" rule: the first click arms the button for 4 s and says so, a second click does it.
+- Each section redraws on its own, so nothing typed in another section is lost.
+
+Sections:
+- **Writing:** daily goal · new day starts at · counting on/paused · fullscreen apps · start with Windows (off by
+  default). The hotkey (Ctrl+Alt+W, fixed) is shown as a note.
+- **Profile:** the nickname the display greets with, and the profiles on the display (each keeps its own progress
+  there, see DESK_DISPLAY.md 3.5): a click picks this PC's, "+ New profile" adds one.
+- **Desk display:** preview switch · language (Deutsch / English) · night times (default 21:00 to 07:00: sleeping
+  character, moon instead of sun) · goal markers in the calendar · sound volume.
+- **Wi-Fi:** a dropdown of nearby networks scanned by the PC (5 GHz-only networks are greyed out: the display can't
+  use them), "Other network" to type a name, a password field, and a button that takes over this PC's network
+  **only when pressed**, never automatically. "Send to display" stays disabled until the board is linked.
+- **Weather:** search for the place (Open-Meteo). Weather errors show under this section.
+- **Calendars:** pick the service (Google, Outlook, Apple, other) for a short text guide to finding its private
+  link; below it a name field, a link field and **Add**. Added calendars are listed with their name (and the link's
+  host as a hint), each with **Edit** (rename) and a red bin to delete it (click twice). A calendar without a name
+  gets "Kalender N" / "Calendar N". A link's error shows under its calendar. No sign-in with Google or Microsoft.
+- **Reset the display:** forgets Wi-Fi, calendars and profiles on the display (click twice). Does nothing until the
+  board is linked.
+
+Weather and calendars are fetched by one background thread: every 30 s it checks what is due (weather every 30 min,
+calendars every 15 min), and it fetches right away after a settings change.
+
+**In the save file** the app settings are in `settings`, the desk display's in `desk` (each calendar as
+`{name, url}`) and the Wi-Fi in `wifi`. The Wi-Fi password is encrypted for the Windows user (DPAPI) and never sent
+to any window. Older saves (with the display settings inside `settings`, calendars as plain links) are converted
+when loaded.
+
+There is no theme section: the app is always light (§8.1) and the rank aura is always on (§5.1). The app filter was
+dropped: words count everywhere. Window mode lives in the top bar and the tray.
 
 ---
 
 ## 10. Build order
-1. **Skeleton:** Tauri app, three window modes, tray, drag, always-on-top, save/load.
-2. **Counting:** keyboard hook, word detection, batching, fullscreen pause.
-3. **Small mode:** zZz transition and fade, idle timers.
-4. **Scene:** placeholder art, renderer, character animation states.
-5. **Progression:** assignments, subjects, Crowns, upgrades, ranks.
-6. **Focus ritual:** timer, effects, idle rules, location unlocks.
-7. **Daily goal, streaks, stats.** Done.
-8. **Characters and decorations:** unlocks and dorm decorating. Characters, locations and the principal are
-   done; subject decorations are still open.
-9. **Polish and installer.**
+Built in this order: skeleton and window modes, word counting, small mode, scene, progression, focus ritual, daily
+goal and stats, characters and rooms, installer. Still open: decorations for the other subjects (§6).

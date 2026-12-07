@@ -6,7 +6,6 @@ import type { PixelCanvas } from "./pixel";
 
 /** Rules as sent by the core: [duration, warn after, break after, bonus] (seconds / Crowns). */
 export type RitualRules = [number, number, number, number];
-export const DEFAULT_RULES: RitualRules = [3600, 120, 300, 150];
 
 export const nowSecs = () => Date.now() / 1000;
 
@@ -51,6 +50,6 @@ export function drawRunes(pc: PixelCanvas, ms: number, warning: boolean, dx = 0)
     const x = BOOK_X + dx + ((r * 13) % 20) - 6 + Math.round(Math.sin(ms / 400 + r) * 2);
     const y = Math.round(BOOK_Y - life * RISE);
     const glyph = RUNES[(r + Math.floor(ms / 3200)) % RUNES.length];
-    glyph.forEach((row, j) => [...row].forEach((ch, i) => ch === "#" && pc.invert(x + i, y + j, 1, 1)));
+    pc.icon(glyph, x, y, "invert");
   }
 }

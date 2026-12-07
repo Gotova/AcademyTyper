@@ -5,6 +5,7 @@
 //   8    Pinnacle: the full sigil, and stars above it join up line by line into a constellation.
 // Each sigil pixel gets a thin paper edge so it reads over the rug and the floorboards.
 
+import type { Rect } from "./pixel";
 import type { PixelCanvas } from "./pixel";
 
 /** Where the sigil sits in the scene: under the chair, on the floor (dorm desk position). */
@@ -32,7 +33,7 @@ const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 const dithered = (x: number, y: number, level: number) => BAYER[y & 3][x & 3] / 16 < level;
 
 /** Rough box around the aura for its hover label. */
-export function auraBounds(rank: number): { x: number; y: number; w: number; h: number } | null {
+export function auraBounds(rank: number): Rect | null {
   if (rank === OVERSOUL) return { x: SIGIL_X - 30, y: SIGIL_Y - 8, w: 61, h: 17 };
   const r = RADIUS[rank] ?? 0;
   if (!r) return null;

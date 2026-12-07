@@ -352,6 +352,18 @@ pub enum GameError {
     Locked,
 }
 
+/// Commands report errors as text; this lets `?` turn a game error into one.
+impl From<GameError> for String {
+    fn from(e: GameError) -> String {
+        format!("{e:?}")
+    }
+}
+
+/// Crowns per word at a Quill level.
+pub fn crowns_per_word_at(quill: u32) -> f64 {
+    BASE_CROWNS_PER_WORD * (1.0 + QUILL_BONUS_PER_LEVEL * quill as f64)
+}
+
 impl GameState {
     pub fn start_ritual(&mut self, now: u64) -> Result<(), GameError> {
         if self.ritual.is_some() {
@@ -363,12 +375,11 @@ impl GameState {
 
     /// Words typed during a ritual keep it alive.
     pub fn ritual_words(&mut self, n: u32, now: u64) {
-        if let Some(r) = self.ritual.as_mut() {
-            if now < r.started + RITUAL_SECS {
+        if let Some(r) = self.ritual.as_mut()
+            && now < r.started + RITUAL_SECS {
                 r.words += n;
                 r.last_word = now;
             }
-        }
     }
 
     /// Ends the ritual when its hour is up (completed) or after a too-long silence (broken).
@@ -400,7 +411,7 @@ impl GameState {
 
 impl GameState {
     pub fn crowns_per_word(&self) -> f64 {
-        BASE_CROWNS_PER_WORD * (1.0 + QUILL_BONUS_PER_LEVEL * self.upgrades.quill as f64)
+        crowns_per_word_at(self.upgrades.quill)
     }
 
     /// Counts `n` real words: earns Crowns and fills the active assignment. A finished

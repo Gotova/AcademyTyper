@@ -1,0 +1,417 @@
+# AcademyTyper Desk Display
+
+Notes for the desk version of AcademyTyper on the Waveshare ESP32-S3-RLCD-4.2 board.
+**Status:** work started 2026-12-06 with the user's OK. The boards are not here yet; phases 1 and 2 (the shared
+display library and the PC side) are built and checked on the PC (see 10).
+
+> **Microphones are forbidden (high priority).** The board's two microphones stay switched off and are never used by
+> any feature. The firmware never initialises the microphone chip (ES7210).
+
+---
+
+## 1. Hardware
+
+- Waveshare ESP32-S3-RLCD-4.2, the version without a battery (4 ordered).
+- 4.2" reflective LCD, 400 × 300, black and white, no backlight, refreshes at about 30 Hz.
+- ESP32-S3 with 2.4 GHz Wi-Fi (and Bluetooth LE, unused), 16 MB flash, 8 MB PSRAM, TF card slot.
+- USB-C port for power and data.
+- Real-time clock chip; a rechargeable PH1.0 backup battery for it is optional.
+- 18650 battery holder, so a battery can be added later. Battery use is not a concern: it would stay charged.
+- Buttons: KEY (free to use), BOOT and PWR.
+- Temperature and humidity sensor and a speaker header.
+- Two microphones: **never used** (see the note at the top).
+
+---
+
+## 2. Connection: USB and Wi-Fi
+
+- The display connects to the PC over **USB or Wi-Fi**. No Bluetooth.
+- While it is connected either way, it works exactly like the AcademyTyper we already built (and will refine later):
+  word counting, upgrades, character select and everything else.
+- **Wi-Fi setup:** plug the display into the PC once over USB and give it a network in the settings window (details
+  in 6). After that the display can be unplugged and joins that network by itself.
+- Wi-Fi also lets the display reach the internet by itself: time, calendar, weather and Spotify work even when the
+  PC is off.
+
+---
+
+## 3. What the display shows
+
+The views switch **automatically**, by priority:
+
+| Priority | View | When |
+|---|---|---|
+| 1 | AcademyTyper | Typing on the connected PC, or a focus ritual running |
+| 2 | Music | Music is playing (and no typing) |
+| 3 | Clock (default idle view) | Otherwise |
+| – | Calendar | Only when picked with KEY |
+
+- **The time is shown on every view**, not only on the clock.
+- **Switching rule (decided, fixed, not configurable):** back to AcademyTyper as soon as the user starts typing; away
+  from it **after 2 minutes without typing** (the same moment small mode fades out). A word-count rule was dropped
+  because it flickers for slow writers.
+- **During a focus ritual** the AcademyTyper scene with the countdown stays on, even in short typing pauses.
+
+**Controls (decided):** the game (book, upgrades, character select and so on) is controlled on the PC only. There is
+no menu on the board. A short press on **KEY switches between clock and calendar**; the automatic views take over
+again at the next event (typing, music starting).
+
+The user's **characters appear on the idle screens** (drawn by the user, like all final art). For example, the
+student asleep at night on the clock screen.
+
+### 3.1 Clock
+
+- Current time and date, taken from the internet so it is always exact (including daylight saving changes).
+- **Room temperature and humidity** from the board's sensor.
+- **Weather** for the user's location (set in settings).
+- **Today's words and the daily goal**, so progress is visible at a glance even when idle.
+- **Layout (decided): draft B**, "character beside the clock": greeting with the nickname across the top, the
+  character large on the left half, and on the right the time, the date, weather, room climate and today's words
+  with a progress bar.
+- **The weather icon changes with the weather:** sun, partly cloudy, cloud, rain, thunderstorm, snow, fog; a moon
+  instead of the sun at night. The icons are the set the user supplied, converted to the two colours.
+- Clear icons for temperature and humidity, and a slightly larger battery icon. The icon next to "HEUTE" is the
+  feather (T1).
+- **Night** (sleeping character, moon instead of sun) follows the night times in the settings (default 21:00 to
+  07:00).
+
+### 3.2 Calendar
+
+- **Left side:** the current month.
+  - Each day also shows whether the writing goal was met.
+  - The user can turn the goal markers off in settings.
+- **Right side:** upcoming appointments, ordered by date.
+- Connects to a calendar service: Google Calendar, Outlook or Apple, and anything else that offers a calendar link
+  (ICS / webcal). Several calendars can be added (for example private and work) and are shown together.
+- The display fetches appointments itself over Wi-Fi, so they stay up to date while the PC is off.
+- **Layout (decided): draft K2**, "goal days filled in": month and year with the time across the top; the month on
+  the left with goal days filled in solid, today framed and a "goal met" key; upcoming appointments on the right in
+  the smaller font, grouped by day.
+
+### 3.3 Music
+
+- Turns on when music is playing, from either of two sources:
+  - **The PC** (USB or Wi-Fi), via Windows' media controls: Spotify, browsers and most players.
+  - **Spotify directly**, after a one-time Spotify sign-in: shows what's playing on any of the user's devices
+    (phone included), with no PC needed.
+  - When both report something, **music on the PC wins** over Spotify.
+- Shows the song, the artist, the current time and the song length, and whether it is paused.
+- **Layout (decided): draft M1**: the picture large at the top, a dark box below with the title, the artist, a
+  thick progress line with a big round knob, the times and a play / pause sign. Titles that are too long scroll right
+  and back (30 px/s, 1.5 s pauses).
+- **Picture setting:** album cover, or the user's character with headphones (drawn by the user).
+- **Album covers** get stronger contrast before dithering: the darkest 3 % go black, the brightest 3 % white, then a
+  gentle S-curve, then error diffusion.
+- **No music controls on the board.** It only shows what is playing.
+
+### 3.4 AcademyTyper view and focus ritual
+
+- **While writing: draft A3**: the room at 1x with a side panel; labels such as "HEUTE" and "NÄCHSTER RANG" in the
+  small font; Crowns as a small crown sign with the number in Jersey 10.
+- **When the student falls asleep** (a minute without typing, as in the app) the display switches to **draft A2**:
+  zoomed in 2x with the rising z's, so a glance shows the writer has stopped. Two minutes without typing switch to
+  the clock.
+- **During a focus ritual** a large countdown sits centred at the bottom, so the PC window can stay hidden.
+- Room, furniture (by upgrades), the character's writing animation and the z's are drawn by the display library.
+  Not drawn on the display yet: the sky behind the window, the rank aura, the principal in her office, Lilian's snow.
+
+### 3.5 Nickname and profiles
+
+- **During installation the user enters a nickname**, so the board can address them directly (for example a
+  greeting on the clock screen).
+- **One display per PC.**
+- **The board keeps a separate progress per nickname.** A PC belongs to one nickname. When a friend plugs the board
+  into their own PC, their words go to their own profile, never into the owner's.
+- **Several PCs of the same person** (laptop and home PC) share one profile and so one progress.
+- **Profile suggestion:** when the app is installed on another PC and the board already has profiles, the app
+  suggests them directly ("Are you Alex? 12,345 words"), so the nickname doesn't have to be typed again. Choosing a
+  profile joins it; "Someone else" creates a new profile. With several profiles on the board, all are listed.
+- **Internally every profile has a hidden ID**, so two people who choose the same nickname never share progress.
+- **Idle screens show the last signed-in user** (the profile of the PC that was connected last).
+- A PC's profile can be changed in the settings.
+
+### 3.6 Language, font and look
+
+- **The display is German by default**; English can be picked in the settings. The existing PC app stays English for
+  now; translating it comes later.
+- **AcademyTyper itself stays English on the display too** (decided 2026-12-07): room names, assignment sizes,
+  subjects and ranks appear exactly as in the app ("DORM ROOM", "ESSAY - CONJURATION", "MAGE"); only the display's
+  own labels ("HEUTE", "AUFGABE", "RANG"), dates and greetings follow the display language.
+- **The display font is Jersey 10** (free, OFL licence; file and licence in public/fonts). Readable and compact
+  without looking extremely pixelated.
+- Rules for every screen: text must always stay readable, so there is always at least one empty pixel row between
+  lines (more where umlaut dots sit above a line), and text is centred in its space (for example the day numbers in
+  the calendar).
+- **Small font:** umlauts are drawn like V1 (full 5-row letter, dots two rows above it), and it writes **ß as SS**.
+  The weekday letters and the calendar's day headings stay in the small font, which has a **rounder 8** so "8" can't
+  be read as "B" (example D2).
+- The app font keeps umlaut version V1 for the PC app (full-height letter, dots above with a one-row gap).
+- **No inverted / dark theme on the display** at all (decided 2026-12-07): the light look (dark ink on the pale
+  screen) reads clearly better.
+
+### 3.7 Sounds
+
+- Each event gets its own short sound: daily goal reached, ritual finished, rank-up, assignment finished.
+- A volume setting; no quiet hours.
+
+---
+
+## 4. Installing from the display
+
+- When the display is connected to a PC, it brings its own software and installs it.
+- Once installed, the app can be configured the same way as the AcademyTyper we already built.
+- **Default window mode: Tray mode** (configurable). The app stays invisible unless set to small or full mode.
+  - Reason: the PC counts words even while the display is not connected. When the display is connected again, it
+    gets the correct progress automatically.
+
+---
+
+## 5. Settings
+
+The display is configured on the PC, in the app's settings window, together with the app's own settings; the board
+has no menu. The window is described in [DESIGN.md](DESIGN.md) §9 (profile, display, Wi-Fi, weather, calendars,
+reset, and the preview). Still to add when their features come: Spotify sign-in, and the music picture (album cover
+or character with headphones).
+
+---
+
+## 6. Technical notes
+
+Findings from the discussion, to check against once the boards arrive.
+
+- **Wi-Fi is 2.4 GHz only.** The ESP32-S3 cannot join 5 GHz networks. Most home routers offer both bands, often under
+  one name, which works fine; a 5 GHz-only network does not.
+- **Wi-Fi setup in detail.** The user picks a network from the list the PC sees, types a name, or presses the button
+  that takes over the network the PC is on (only on that button press, never automatically). Windows only hands out
+  a saved Wi-Fi password to programs running as administrator, so otherwise the user types the password once. The
+  password is stored encrypted on the PC, goes to the display over USB and is stored there. It never goes through the
+  internet. The display can remember several networks (home, a friend's place). Work or school networks that need a
+  username / certificate (WPA2-Enterprise), or that block devices from talking to each other, may not work; the
+  display then falls back to USB and its idle screens.
+- **PC ↔ display over Wi-Fi** only works when both are on the same network. The app finds the display on the
+  network by itself.
+- **Speed:** Wi-Fi carries about 1 MB/s or more, so full AcademyTyper animations work wirelessly as well as over USB.
+- **Self-install.** Windows will not run software from a USB device automatically (autorun has been blocked since
+  Windows 7). The closest possible: the display shows up as a USB drive with the installer on it, the screen says
+  "Open the drive and run Setup", and the user double-clicks once. After that the app takes over. The first install
+  must be over USB (or via a download link / QR code on the screen). Making the board pretend to be a keyboard that
+  types an install command is technically possible but **rejected**: it is how attack USB sticks work.
+- **"Windows protected your PC" warning.** It comes from SmartScreen, which checks files marked as downloaded from
+  the internet. A file started from the board's USB drive carries no such mark (the drive is FAT, which cannot store
+  it), so the warning should not appear when installing from the board. To verify with a real board. Exception: PCs
+  with Windows 11's Smart App Control switched on block unsigned programs from anywhere. Paid code signing is not
+  planned. Offering the installer as a download is not planned for now either.
+- **Without a PC** the display still needs power (a USB charger, or a battery). With Wi-Fi it gets the time,
+  calendar, weather and Spotify itself.
+- **Music from the PC** comes from Windows' media controls. They give the title, artist, album, position, length,
+  playing / paused state, and usually the **album cover**, which is dithered to black and white (3.3).
+- **Spotify directly** uses Spotify's Web API with a one-time sign-in. It needs a free Spotify developer app
+  registration (a client ID), and Spotify's rules for small developer apps (user limits, possibly a Premium
+  requirement) need checking.
+- **Calendar services:** Google and Outlook both need a sign-in (OAuth) and an app registration; Apple uses an
+  app-specific password. All three also offer a private calendar link (ICS), which is read-only and needs no
+  sign-in. The simplest way to start, and easy for the display to fetch by itself.
+  - Google: Settings → the calendar → "Secret address in iCal format" (private).
+  - Outlook / Microsoft 365: Settings → Calendar → Shared calendars → "Publish a calendar" → ICS link. Work accounts
+    may have publishing turned off by the company.
+  - Apple iCloud: share the calendar as a "Public calendar" (webcal link). Anyone who has the link can read it, so it
+    must be kept private.
+  - Also works with Proton, Nextcloud, Fastmail and other services that offer an ICS link.
+  - The links are fetched every 15 minutes. Read-only: the board never changes appointments.
+- **Calendar setup in the app (decided):** private links with a **short text guide** per service (Google, Outlook,
+  Apple, other) for finding the link. No sign-in with Google or Microsoft (that would need app registrations with
+  both and shows an "unverified app" notice). The window is described in DESIGN.md §9.
+- **Weather:** free services such as Open-Meteo need no account or key.
+- **Time zones and daylight saving (must not be forgotten):**
+  - The board gets its time zone from the PC's Windows time zone at setup and whenever a PC connects, stored with its
+    daylight saving rules, so summer / winter time switches correctly even without a PC.
+  - The internet time (NTP) is always UTC; the board converts it to local time itself.
+  - Progress changes are stored with UTC time **and** the PC's time zone, so daily totals, streaks and the day
+    rollover hour stay right when PCs in different time zones sync (for example a laptop on a trip).
+  - Calendar appointments carry their own time zones (ICS / Google / Outlook) and are converted to the board's time.
+  - Night (sleeping character, moon icon) follows the board's local time.
+- **Idle screens are drawn on the display itself.** So the display's program is more than a "dumb screen": it needs
+  fonts and layouts for the clock, calendar and music screens (see 10).
+
+---
+
+## 7. Still open
+
+- What the sounds should sound like (3.7).
+- The look of the status screens (plug in, connecting, no Wi-Fi); they exist as first drafts.
+- The setup screens in the app for a newly plugged-in board.
+
+---
+
+## 8. Feature checklist
+
+Everything agreed so far, in a rough build order. Tick a box when it works on a real board. Items marked
+*built on PC, waiting for the board* work in the PC app and its preview (or in the display library's tests) but have
+not been tried on a board yet.
+
+### 8.1 Board basics
+
+- [ ] Development tools on the PC: put a program on the board and read its logs over USB
+- [ ] Display driver: show a 400 × 300 black-and-white picture
+- [ ] Screenshot command: the board sends what it shows to the PC (for testing without looking)
+- [ ] KEY button: short and long press
+- [ ] Real-time clock: read and set the time
+- [ ] Temperature and humidity sensor
+- [ ] Speaker: play short sounds
+- [ ] Store settings and Wi-Fi networks on the board
+- [ ] Two program slots, so a failed update falls back to the old program
+- [ ] Status screens: "Plug me into a PC to set up", "Connecting…", "No Wi-Fi" — *built on PC as first drafts,
+      look still open*
+
+### 8.2 Connection
+
+- [ ] USB: the app finds the board and sends it its data
+- [ ] Send only what changed
+- [ ] Wi-Fi setup over USB: pick or take over a network in the settings, password sent over the cable (the
+      settings part is built on PC)
+- [ ] Remember several Wi-Fi networks
+- [ ] The app finds the board on the network
+- [ ] Switch between USB and Wi-Fi on its own; reconnect after Wi-Fi drops or the PC wakes from sleep
+
+### 8.3 PC app
+
+- [ ] **Display language: German by default, English in the settings**, including dates (MO, 6. DEZ) and numbers
+      (1.234, 21,4°) — *built on PC, waiting for the board*
+- [ ] Later, separately: translate the existing PC app (stays English for now)
+- [ ] Display font: Jersey 10 as a bitmap font (tools/desk-fonts.mjs writes `crates/desk-render/src/fonts.rs`),
+      with its licence — *built on PC, waiting for the board*
+- [ ] Umlauts and ß in the app's big pixel font: version V1 (full-height letter, dots above with a one-row gap) —
+      *built on PC, waiting for the board*
+- [ ] AcademyTyper view: A3 while writing (room at 1x with a side panel), A2 zoomed in once the student is asleep —
+      *built on PC, waiting for the board*
+- [ ] Preview that shows exactly what the board would show (works without a board) — *built on PC*
+- [ ] Desk display settings in the settings window — *built on PC*
+- [ ] Desk version starts in tray mode by default
+- [ ] Switching rule: AcademyTyper at the first keystroke, idle screens after 2 minutes without typing (not during a
+      ritual) — *built on PC, waiting for the board*
+- [ ] Send the board what the idle screens need: today's words, goal, goal days, ritual state, settings
+
+### 8.4 Idle screens
+
+Clock
+- [ ] Time and date from the internet, real-time clock as backup
+- [ ] Time zone from the PC, with daylight saving switching correctly without a PC — *built on PC, waiting for the
+      board*
+- [ ] Room temperature and humidity
+- [ ] Weather for the location set in the settings — *built on PC (fetched by the PC), waiting for the board*
+- [ ] Today's words and the daily goal — *built on PC, waiting for the board*
+- [ ] Character on the screen (for example asleep at night) — *built on PC, waiting for the board*
+
+Calendar
+- [ ] Month on the left, with goal markers (can be turned off) — *built on PC, waiting for the board*
+- [ ] Upcoming appointments on the right, by date — *built on PC, waiting for the board*
+- [ ] Private calendar link (ICS), fetched by the board itself — *reading the links built on PC (fetched by the PC),
+      waiting for the board*
+- [ ] Google, Outlook and Apple sign-in (after the ICS link works)
+
+Music
+- [ ] Music playing on the PC (Windows media controls) — *built on PC, waiting for the board*
+- [ ] Spotify sign-in: music playing on any device, fetched by the board itself
+- [ ] Title, artist, position, length, paused — *built on PC, waiting for the board*
+- [ ] Picture: album cover dithered to black and white (*built on PC, waiting for the board*), or the character
+      with headphones (art still to come)
+
+Focus ritual
+- [ ] Countdown on the display while a ritual runs — *built on PC, waiting for the board*
+
+Buttons
+- [ ] KEY short press: switch between clock and calendar (no menu on the board)
+
+Sounds
+- [ ] A different sound for each event: daily goal reached, ritual finished, rank-up, assignment finished
+- [ ] Volume setting (the slider in the settings is built on PC)
+
+Battery
+- [ ] Battery level in a corner, once a battery is fitted
+
+Settings
+- [ ] Reset the display (forget Wi-Fi, calendars and profiles) from the settings, click twice (the button is built
+      on PC and works once the board is linked)
+
+### 8.5 Install and updates
+
+- [ ] The board shows up as a USB drive with the AcademyTyper installer on it
+- [ ] Test: no "Windows protected your PC" warning when installing from the board's drive
+- [ ] Setup in the app when a new board is plugged in for the first time (Wi-Fi, calendar, weather location)
+- [ ] The app updates the board's program: over USB first, later over Wi-Fi
+
+### 8.6 Progress stored on the board (part of the display update)
+
+- [ ] Save system based on changes ("+200 words on 6 Dec", "bought upgrade X") instead of one save file
+- [ ] The board keeps the total progress and the list of changes (the one source of truth)
+- [ ] Every PC keeps a full copy, and can restore a new or reset board from it
+- [ ] PCs send only what is new since the last sync; offline PCs collect changes and send them later
+- [ ] Game rules stay in the PC app; the board only stores
+- [ ] Changes carry UTC time and time zone, so days and streaks stay right across time zones
+- [ ] The same upgrade bought offline on two PCs counts once, and the Crowns are refunded
+- [ ] Move existing save files over without losing anything
+
+### 8.7 Art (placeholders first, final art by the user)
+
+- [ ] Pixel font(s) sized for the display — *built on PC (Jersey 10 and the small font), waiting for the board*
+- [ ] Icons: weather, temperature, humidity, feather, battery, play / pause (*built on PC, waiting for the board*);
+      Wi-Fi still to draw
+- [ ] Idle characters: asleep, with headphones
+- [ ] Pictures for the status screens
+
+---
+
+## 9. Ideas
+
+Accepted (now in the checklist): different sounds per event with a volume setting (no quiet hours), battery level,
+reset from the settings (click twice), and **several PCs sharing one progress stored on the board** (8.6). For that,
+PCs send what is new since the last sync rather than their whole state, because "the higher state wins" would lose
+words when two PCs typed since the last sync, and would undo purchases.
+
+Rejected: starting a ritual by holding KEY (KEY is for navigation), appointment reminder banners (the calendar view
+is enough), night mode and morning summary, study group, backup on the display, fresh-air hint, quiet meter
+(microphones are forbidden), reset by holding KEY at power-on.
+
+---
+
+## 10. Build plan
+
+Started 2026-12-06 with the user's OK. The boards are not here yet, so everything that can be built and checked
+without them comes first.
+
+**Architecture:** the board draws every screen itself from data; the PC sends data, not pictures. One shared Rust
+library, `crates/desk-render` (`no_std`, needs only `alloc`, no dependencies), holds everything both sides need, so
+the PC preview and the board firmware draw exactly the same pixels and read the same data:
+- `screens.rs`: every screen (clock B, calendar K2, AcademyTyper A3 / A2, music M1, the status screens);
+- fonts (`fonts.rs`, written by `tools/desk-fonts.mjs` from `art/fonts/glyphs.json` and `src/font.ts`), icons,
+  German / English texts;
+- `ics.rs`: calendar links (time zones, repeats, skipped and moved dates, all-day); `zone.rs`: time zones with their
+  daylight saving rules; `date.rs`: dates and Unix time conversions;
+- `rules.rs`: what the board decides by itself, also while the PC is off (which screen shows, when the student is
+  asleep, when it is night); `dorm.rs`: the dorm's furniture table, which the app's windows get from the core too;
+- `Frame`: one screen, stored packed the way the display takes it (1 bit per pixel, 15,000 bytes).
+
+This keeps the PC app light: in tray mode it needs no web view. Tests: `cargo test` in `crates/desk-render`;
+example images: `cargo run --example preview` writes PNGs to `target/desk-preview`.
+
+| Phase | What | Needs a board |
+|---|---|---|
+| 1 | Shared display library: frame buffer, fonts (Jersey 10, app font with V1 umlauts, small font), icons, German / English texts, all screens, calendar links and time zones; PNG previews and tests | no |
+| 2 | PC app: data for the screens (words, goal, goal days, nickname, language), weather (Open-Meteo), calendar links, music from Windows' media controls, switching rule, preview, settings | no |
+| 3 | Progress as a list of changes (sync between PCs and the board), moving existing saves over | no |
+| 4 | Link to the board: USB message protocol, finding the board, Wi-Fi setup over USB, Wi-Fi link | partly |
+| 5 | Board firmware: display driver, drawing with the shared library, clock chip, sensor, sound, Wi-Fi, internet time, calendar / weather / Spotify, updates, USB drive with the installer | yes |
+| 6 | Designs still to draft with the user first: status screens, setup screens in the app | no |
+
+### Progress
+
+- **Phase 1 done** (checked in PNG previews and tests, not yet on a board): `crates/desk-render` draws all screens
+  in German and English; calendar links were tested with a real Google calendar. The status screens are first
+  drafts and still need the user's look.
+- **Phase 2 done** (2026-12-07): the app's desk module (`src-tauri/src/desk`) gathers weather from Open-Meteo,
+  calendar links, music from Windows' media controls and the PC's time zone, with downloads through Windows' WinHTTP.
+  One background thread fetches weather and calendars (see DESIGN.md §9). The automatic view follows the switching
+  rule. The preview and the display's settings live in the settings window; music on the PC is only followed while
+  that window is open with the preview on. Not working until the board is linked (phase 4): "Send to display" and
+  "Reset the display".
+- **Next:** phase 3 (progress as a list of changes) and phase 4 (the USB link to the board).

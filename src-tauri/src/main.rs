@@ -266,7 +266,8 @@ fn set_faded(window: WebviewWindow, shared: State<Shared>, faded: bool) {
 }
 
 fn main() {
-    let shared: Shared = Arc::new(Mutex::new(Core::new(state::load())));
+    let (data, had_save) = state::load();
+    let shared: Shared = Arc::new(Mutex::new(Core::new(data)));
 
     let mut builder = tauri::Builder::default();
     // A debug build with its own data folder may run next to the installed app.
@@ -317,6 +318,8 @@ fn main() {
             desk::window::desk_search_place,
             update::app_version,
             update::check_update,
+            update::start_update,
+            update::update_mode,
             update::install_update
         ])
         .setup(move |app| {
@@ -338,6 +341,7 @@ fn main() {
             };
             autostart::sync(autostart_on);
             modes::request_mode(&handle, mode);
+            update::after_start(&handle, had_save);
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -616,16 +616,11 @@ export async function startSettings(root: HTMLElement): Promise<void> {
     render("app");
   }
 
-  /** On success the installer closes the app, so this only comes back when it failed. */
+  /** The update window takes over: it downloads, then the installer closes the app. */
   async function installUpdate(): Promise<void> {
     update = { state: "installing" };
     render("app");
-    try {
-      await invoke("install_update");
-    } catch (e) {
-      update = { state: "failed", error: String(e) };
-      render("app");
-    }
+    await invoke("start_update");
   }
 
   async function addProfile(): Promise<void> {

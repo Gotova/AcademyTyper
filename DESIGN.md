@@ -372,6 +372,11 @@ Sections:
 - **App** (no reset button): the installed version and **Check for updates**. When GitHub has a newer release it
   says "0.2.0 is out" with **Install**: the app downloads it, checks its signature, saves, and the installer closes
   the app, installs over it and starts it again. The app never looks by itself (decided 2026-12-08).
+- **Update window** (src/update.ts, 128 × 88 pixels at 2x, always on top): while the update downloads it shows the
+  rune circle (`public/sprites/ui/rune.png`, PixelLab) with a light sweeping round it (a 60° wedge drawn inverted,
+  30° per step), "UPDATING", a progress bar and "DOWNLOADING 45%" / "INSTALLING". The installer itself runs silently
+  (no Setup window); for 2–4 s nothing shows, then the app starts again and the window says "UPDATED, VERSION x"
+  for 2.5 s. It also says so after an update installed by hand.
 
 Weather and calendars are fetched by one background thread: every 30 s it checks what is due (weather every 30 min,
 calendars every 15 min), and it fetches right away after a settings change.

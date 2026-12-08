@@ -81,6 +81,8 @@ pub struct SaveData {
     pub progress: Progress,
     /// The focus ritual running on this PC (rituals are not shared until they are completed).
     pub ritual: Option<Ritual>,
+    /// The app version that last ran (to say "updated" once after an update).
+    pub last_version: String,
     pub settings: Settings,
     pub windows: WindowPositions,
     /// The desk display's settings (kept apart from `settings`, which every window gets with
@@ -97,6 +99,7 @@ impl Default for SaveData {
             device: String::new(),
             progress: Progress::default(),
             ritual: None,
+            last_version: String::new(),
             settings: Settings::default(),
             windows: WindowPositions::default(),
             desk: crate::desk::DeskSettings::default(),
@@ -147,18 +150,23 @@ pub fn save_path() -> PathBuf {
     data_dir().join("save.json")
 }
 
-/// Loads the save file. A corrupt file is kept as a backup instead of being overwritten.
-pub fn load() -> SaveData {
+/// Loads the save file, and whether there was one. A corrupt file is kept as a backup instead
+/// of being overwritten.
+pub fn load() -> (SaveData, bool) {
     let path = save_path();
     let Ok(text) = std::fs::read_to_string(&path) else {
-        return with_device(SaveData::default());
+        return (with_device(SaveData::default()), false);
     };
-    match parse(&text) {
+    (load_text(&path, &text), true)
+}
+
+fn load_text(path: &std::path::Path, text: &str) -> SaveData {
+    match parse(text) {
         Ok(data) => {
             if data.converted {
                 // The first start after the update keeps the old file next to the new one, and
                 // writes the new one right away, so this PC keeps the device id it just got.
-                let _ = std::fs::copy(&path, path.with_file_name("save.v1-backup.json"));
+                let _ = std::fs::copy(path, path.with_file_name("save.v1-backup.json"));
                 let data = with_device(data.data);
                 if let Err(err) = store(&data) {
                     eprintln!("could not save the converted progress: {err}");
@@ -171,7 +179,7 @@ pub fn load() -> SaveData {
             let stamp = Local::now().format("%Y%m%d-%H%M%S");
             let backup = path.with_file_name(format!("save.corrupt-{stamp}.json"));
             eprintln!("save file unreadable ({err}), moved to {}", backup.display());
-            let _ = std::fs::rename(&path, &backup);
+            let _ = std::fs::rename(path, &backup);
             with_device(SaveData::default())
         }
     }

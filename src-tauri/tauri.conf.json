@@ -44,7 +44,7 @@
         "https://github.com/Gotova/AcademyTyper/releases/latest/download/latest.json"
       ],
       "windows": {
-        "installMode": "passive"
+        "installMode": "quiet"
       }
     }
   }

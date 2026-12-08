@@ -1,11 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions for the full and small mode windows and the settings window",
-  "windows": ["full", "mini", "settings"],
+  "description": "Permissions for the full and small mode windows, the settings window and the update window",
+  "windows": ["full", "mini", "settings", "update"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
-    "core:window:allow-set-title"
+    "core:window:allow-set-title",
+    "core:window:allow-close"
   ]
 }

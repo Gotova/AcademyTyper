@@ -152,14 +152,15 @@ fn flush(
             finished = core.add_words(*pending);
         }
         if !paused && !presses.is_empty() {
+            let keys = &mut core.data.mine().keys;
             for (scan, n) in presses.iter() {
-                *core.data.key_counts.entry(*scan).or_insert(0) += *n as u64;
+                *keys.entry(*scan).or_insert(0) += *n as u64;
             }
             core.dirty = true;
         }
         presses.clear();
         // Checked on every flush, including the idle wake-ups every 20 s.
-        ritual_end = core.data.game.check_ritual(crate::game::unix_now());
+        ritual_end = core.data.game().check_ritual(crate::game::unix_now());
         if ritual_end.is_some() {
             core.dirty = true;
         }

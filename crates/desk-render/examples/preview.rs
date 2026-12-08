@@ -145,7 +145,6 @@ fn main() {
             position: 83,
             length: 227,
             cover: Some(bitmap.clone()),
-            character: None,
             shown_ms: ms,
         }), &out.join(name));
     }

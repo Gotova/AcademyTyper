@@ -199,7 +199,7 @@ More upgrades may come later.
 
 ### 5.6 Daily goal and streaks
 - Daily goal set by the user (default 500 words).
-- A day is a **goal day** once its words reach the goal at that time. Goal days are saved (`goalDays`), so changing the goal later never rewrites history. Older saves are backfilled once from the daily counts.
+- A day is a **goal day** once its words reach the goal at that time. Goal days are saved (`progress.goalDays`), so changing the goal later never rewrites history. With several PCs, all their words that day count together (DESK_DISPLAY.md 8.6).
 - **Streak** = consecutive goal days ending today, or ending yesterday while today's goal isn't reached yet (so it doesn't look lost every morning). The best streak is shown too. Focus rituals don't affect the streak.
 - The day rolls over at a configurable hour (default 04:00, so late-night writing still counts as "today").
 
@@ -209,9 +209,9 @@ The spellbook's **Stats** section has four pages (left bookmarks):
 - **Calendar:** all 12 months of a year on the left page like a wall calendar (4 x 3 small months, weeks start on Monday, arrows for other years back to the first day written). Each day is 2x2 pixels: solid = goal met, 3 dots = at least half the goal, 2 dots = some words, 1 dot = nothing. Click a month to see it on the right page: words, days written, goal days, best day, average per writing day, change against the month before. Hovering a day shows its date and words.
 - **Streaks:** current and best streak, the six longest streaks with their dates, and how often the goal was met on each weekday (since the first day written; today only counts once its goal is met).
 - **Keys:** a keyboard heatmap across both pages (ISO main block; labels come from the current Windows keyboard layout, so QWERTZ shows Ä, Ö, Ü and ß). Shading: solid >= 50% of the busiest key, dithered >= 20%, dots = some. Hover a key for its presses and share. Keys outside the drawn block (arrows, delete…) are summed as "other keys".
-- **Speed** = words per minute of active writing: only gaps under 10 s between words count as time (`activeMs` per day), so breaks don't drag it down. Shown after one active minute.
-- Every day ever written stays in the save (`days`, `activeMs`, `goalDays`); nothing is pruned. `get_stats` sends the whole history.
-- **Key counts** (`keyCounts`): one total per physical key (scan code, +0x100 for extended keys), counted for the same presses as words (no auto-repeat, no shortcuts, not while paused). Only totals, never order, so no text can be rebuilt from them. All local.
+- **Speed** = words per minute of active writing: only gaps under 10 s between words count as time (active time per day), so breaks don't drag it down. Days from before time was measured don't count. Shown after one active minute.
+- Every day ever written stays in the save (per device: words, active time, goal; see `crates/progress`); nothing is pruned. `get_stats` sends the whole history, all devices added up.
+- **Key counts**: one total per physical key (scan code, +0x100 for extended keys), counted for the same presses as words (no auto-repeat, no shortcuts, not while paused). Only totals, never order, so no text can be rebuilt from them. All local.
 
 ---
 

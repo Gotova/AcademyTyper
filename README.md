@@ -20,7 +20,7 @@ npm.cmd run release -- 0.2.0 "What's new"   # publish an update (see "Updates")
 cd src-tauri; cargo test     # the app's tests (word counting, game rules, save file, stats, desk display data)
 ```
 
-The desk display library is tested on its own, from `crates/desk-render`:
+The shared libraries are tested on their own: `cargo test` in `crates/progress`, and from `crates/desk-render`:
 
 ```powershell
 cargo test                   # screens, fonts, dates, time zones, calendar links
@@ -71,9 +71,10 @@ signed with it. Apps installed before the update button existed need the new ins
 | `src-tauri/src/modes.rs` | Full, small and tray mode windows; snapping; WebView2 memory flags |
 | `src-tauri/src/tray.rs` | Tray icon (progress ring) and menu |
 | `src-tauri/src/fullscreen.rs` | Hide and pause while a fullscreen app is in front |
-| `src-tauri/src/state.rs` | Save file (`%APPDATA%\AcademyTyper\save.json`) |
+| `src-tauri/src/state.rs` | Save file (`%APPDATA%\AcademyTyper\save.json`, version 2; version 1 saves convert on first start) |
 | `src-tauri/src/settings.rs`, `src/settings.ts` | The settings window |
 | `src-tauri/src/desk/` | Desk display data: weather, calendars, music, time zone, Wi-Fi, the preview |
+| `crates/progress/` | The progress (`no_std`): per device counters, upgrades, shelf, goal days, and merging copies from several PCs and the board |
 | `crates/desk-render/` | Desk display library (`no_std`, no dependencies): screens, fonts, icons, dates, time zones, calendar links; shared by the app and the future board firmware |
 | `src/pixel.ts` | Two-colour renderer (1-bit buffer, ordered dither for small mode's fade) |
 | `src/font.ts` | Placeholder 5×7 and 3×5 bitmap fonts |

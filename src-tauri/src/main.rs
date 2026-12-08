@@ -99,17 +99,17 @@ struct GameDetails {
 fn get_game(shared: State<Shared>) -> GameDetails {
     use game::{Tier, Upgrade};
     let core = shared.lock().unwrap();
-    let g = &core.data.game;
-    let upgrades = [Upgrade::Quill, Upgrade::Insight, Upgrade::Capacity];
+    let p = &core.data.progress;
+    let quill = p.level(Upgrade::Quill);
     GameDetails {
-        shelf: g.shelf.clone(),
+        shelf: p.shelf_in_order().into_iter().cloned().collect(),
         tiers: Tier::ALL.iter().map(|&t| TierInfo { id: t, words: t.words(), capacity: t.required_capacity() }).collect(),
-        upgrade_costs: upgrades.map(|u| u.cost(g.upgrades.level(u))),
-        upgrade_max: upgrades.map(|u| u.max_level()),
-        crowns_per_word: [g.crowns_per_word(), game::crowns_per_word_at(g.upgrades.quill + 1)],
-        mastery: game::Subject::ALL.iter().map(|&s| (s, g.mastery(s))).collect(),
+        upgrade_costs: Upgrade::ALL.map(|u| u.cost(p.level(u))),
+        upgrade_max: Upgrade::ALL.map(|u| u.max_level()),
+        crowns_per_word: [game::crowns_per_word_at(quill), game::crowns_per_word_at(quill + 1)],
+        mastery: game::Subject::ALL.iter().map(|&s| (s, game::mastery(p, s))).collect(),
         mastery_for_character: game::MASTERY_FOR_CHARACTER,
-        unlocked_characters: g.unlocked_characters(),
+        unlocked_characters: game::unlocked_characters(p),
         ritual_rules: [game::RITUAL_SECS, game::RITUAL_WARN_SECS, game::RITUAL_BREAK_SECS, game::RITUAL_CROWNS],
         locations: game::LOCATIONS.to_vec(),
     }
@@ -153,24 +153,24 @@ fn dorm_furniture() -> Vec<PieceInfo> {
 
 #[tauri::command]
 fn start_assignment(app: AppHandle, tier: game::Tier, subject: game::Subject) -> Result<(), String> {
-    change(&app, |c| Ok(c.data.game.start_assignment(tier, subject)?))
+    change(&app, |c| Ok(c.data.game().start_assignment(tier, subject, game::unix_ms())?))
 }
 
 #[tauri::command]
 fn buy_upgrade(app: AppHandle, upgrade: game::Upgrade) -> Result<u32, String> {
-    change(&app, |c| Ok(c.data.game.buy_upgrade(upgrade)?))
+    change(&app, |c| Ok(c.data.game().buy_upgrade(upgrade)?))
 }
 
 /// Picks the character at the desk (must be unlocked).
 #[tauri::command]
 fn set_character(app: AppHandle, id: String) -> Result<(), String> {
-    change(&app, |c| Ok(c.data.game.select_character(&id)?))
+    change(&app, |c| Ok(c.data.game().select_character(&id, game::unix_ms())?))
 }
 
 /// Picks the room shown (must be unlocked by completed rituals).
 #[tauri::command]
 fn set_location(app: AppHandle, id: String) -> Result<(), String> {
-    change(&app, |c| Ok(c.data.game.select_location(&id)?))
+    change(&app, |c| Ok(c.data.game().select_location(&id, game::unix_ms())?))
 }
 
 #[tauri::command]
@@ -180,12 +180,12 @@ fn get_stats(shared: State<Shared>) -> stats::Stats {
 
 #[tauri::command]
 fn start_ritual(app: AppHandle) -> Result<(), String> {
-    change(&app, |c| Ok(c.data.game.start_ritual(game::unix_now())?))
+    change(&app, |c| Ok(c.data.game().start_ritual(game::unix_now())?))
 }
 
 #[tauri::command]
 fn abandon_ritual(app: AppHandle) -> Result<(), String> {
-    let end = change(&app, |c| Ok(c.data.game.abandon_ritual()?))?;
+    let end = change(&app, |c| Ok(c.data.game().abandon_ritual()?))?;
     let _ = app.emit("ritualEnded", end);
     Ok(())
 }

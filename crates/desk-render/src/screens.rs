@@ -409,8 +409,6 @@ pub struct MusicData {
     pub length: u32,
     /// The album cover, already black and white (200 x 200, from `cover::dither`).
     pub cover: Option<Bitmap>,
-    /// Shown instead of the cover when there is none (the character with headphones, later).
-    pub character: Option<Sprite>,
     /// Milliseconds since the song started showing, for the scrolling title.
     pub shown_ms: u64,
 }
@@ -444,12 +442,10 @@ const KNOB: icons::Icon = &["...ooooo...", ".ooooooooo.", ".ooooooooo.", "oooo..
 /// The music view (draft M1): the picture large at the top, a dark box with the song over it.
 pub fn music(d: &MusicData) -> Frame {
     let mut f = Frame::new();
-    // The picture: the cover, or the character, 200 x 200 at the top.
+    // The album cover, 200 x 200 at the top (nothing when the player gives none).
     if let Some(cover) = &d.cover {
         f.blit(cover, 0, 0, 200, 200, 100, 4, 1);
         f.frame(99, 3, 202, 202);
-    } else if let Some(c) = &d.character {
-        c.draw(&mut f, 200 - c.width, 104 - c.height, 2);
     }
     BODY.draw_right(&mut f, &hm(d.common.now.hour, d.common.now.minute), 390, 10, true);
     if let Some(p) = d.common.battery {
@@ -650,7 +646,6 @@ mod view_tests {
             position: 83,
             length: 227,
             cover: Some(Bitmap::new(200, 200)),
-            character: None,
             shown_ms: 5000,
         };
         let f = music(&d);

@@ -99,7 +99,8 @@ student asleep at night on the clock screen.
 - **Layout (decided): draft M1**: the picture large at the top, a dark box below with the title, the artist, a
   thick progress line with a big round knob, the times and a play / pause sign. Titles that are too long scroll right
   and back (30 px/s, 1.5 s pauses).
-- **Picture setting:** album cover, or the user's character with headphones (drawn by the user).
+- **Picture:** the album cover (nothing when the player gives none; a character with headphones was dropped on
+  2026-12-08).
 - **Album covers** get stronger contrast before dithering: the darkest 3 % go black, the brightest 3 % white, then a
   gentle S-curve, then error diffusion.
 - **No music controls on the board.** It only shows what is playing.
@@ -170,8 +171,7 @@ student asleep at night on the clock screen.
 
 The display is configured on the PC, in the app's settings window, together with the app's own settings; the board
 has no menu. The window is described in [DESIGN.md](DESIGN.md) §9 (profile, display, Wi-Fi, weather, calendars,
-reset, and the preview). Still to add when their features come: Spotify sign-in, and the music picture (album cover
-or character with headphones).
+reset, and the preview). Still to add when its feature comes: Spotify sign-in.
 
 ---
 
@@ -287,10 +287,11 @@ not been tried on a board yet.
       *built on PC, waiting for the board*
 - [ ] Preview that shows exactly what the board would show (works without a board) — *built on PC*
 - [ ] Desk display settings in the settings window — *built on PC*
-- [ ] Desk version starts in tray mode by default
 - [ ] Switching rule: AcademyTyper at the first keystroke, idle screens after 2 minutes without typing (not during a
       ritual) — *built on PC, waiting for the board*
 - [ ] Send the board what the idle screens need: today's words, goal, goal days, ritual state, settings
+- [ ] Starts in tray mode whenever a board is plugged in at start, whatever mode was used last (decided
+      2026-12-08, needs the link from phase 4); without a board it starts in the mode it was left in
 
 ### 8.4 Idle screens
 
@@ -314,8 +315,7 @@ Music
 - [ ] Music playing on the PC (Windows media controls) — *built on PC, waiting for the board*
 - [ ] Spotify sign-in: music playing on any device, fetched by the board itself
 - [ ] Title, artist, position, length, paused — *built on PC, waiting for the board*
-- [ ] Picture: album cover dithered to black and white (*built on PC, waiting for the board*), or the character
-      with headphones (art still to come)
+- [ ] Picture: album cover dithered to black and white (*built on PC, waiting for the board*)
 
 Focus ritual
 - [ ] Countdown on the display while a ritual runs — *built on PC, waiting for the board*
@@ -344,21 +344,43 @@ Settings
 
 ### 8.6 Progress stored on the board (part of the display update)
 
-- [ ] Save system based on changes ("+200 words on 6 Dec", "bought upgrade X") instead of one save file
-- [ ] The board keeps the total progress and the list of changes (the one source of truth)
+**Decided 2026-12-08 (instead of a list of changes, which would grow without end on the board's flash):** each
+device keeps **its own counters** in the shared progress (`crates/progress`, `no_std`), and merging two copies
+takes, per device, the higher count. Everything shared is a set that only grows (upgrade levels bought, finished
+assignments, goal days) or a choice where the latest wins (current assignment, character, room). Merging in any
+order or twice gives the same result, so offline PCs simply sync whenever they can.
+
+- Per device and day: words, active writing time and that day's goal. Per device: lifetime words, key presses,
+  Crowns earned by words (in thousandths, at the Quill level of the time), words toward each assignment, completed
+  rituals.
+- Crowns are worked out, not stored: earned by words + assignment payouts + rituals − upgrades. The same upgrade
+  level bought on two offline PCs is one entry, so it is paid once. Different upgrades bought offline with too few
+  Crowns together leave the balance below zero until it is earned back (shown as 0).
+- An assignment's words are the sum over devices; whoever sees it complete (also after a merge) puts it on the shelf.
+  Its grade comes from the assignment's id, so every PC rolls the same one.
+- A day is a goal day when all devices' words together reach that day's goal (the lowest goal a device had that
+  day). Offline days bring a streak back after the next sync; two PCs below the goal alone can make a goal day
+  together.
+- Days are the writer's local date (with the new-day hour), so they stay right across time zones.
+- Size: about 10 bytes per device and writing day and 13 per finished assignment, roughly 20 KB per profile and
+  year for heavy use; nothing grows per word. If it ever had to shrink, old days of all devices could be folded
+  into one row.
+
+- [x] Progress kept per device instead of one PC's totals (`crates/progress`, save version 2) — 2026-12-08
+- [x] Merging copies without losing or doubling anything (tests in `crates/progress` and `game.rs`)
+- [x] The same upgrade bought offline on two PCs counts once, and the Crowns are refunded
+- [x] Move existing save files over without losing anything (version 1 saves convert on first start and are kept
+      as `save.v1-backup.json`)
+- [ ] The board keeps the merged progress of every profile
 - [ ] Every PC keeps a full copy, and can restore a new or reset board from it
-- [ ] PCs send only what is new since the last sync; offline PCs collect changes and send them later
-- [ ] Game rules stay in the PC app; the board only stores
-- [ ] Changes carry UTC time and time zone, so days and streaks stay right across time zones
-- [ ] The same upgrade bought offline on two PCs counts once, and the Crowns are refunded
-- [ ] Move existing save files over without losing anything
+- [ ] PCs send only what is new since the last sync (phase 4: per device, the days changed since then)
+- [ ] Game rules stay in the PC app; the board only stores and merges
 
 ### 8.7 Art (placeholders first, final art by the user)
 
 - [ ] Pixel font(s) sized for the display — *built on PC (Jersey 10 and the small font), waiting for the board*
 - [ ] Icons: weather, temperature, humidity, feather, battery, play / pause (*built on PC, waiting for the board*);
       Wi-Fi still to draw
-- [ ] Idle characters: asleep, with headphones
 - [ ] Pictures for the status screens
 
 ---
@@ -366,9 +388,11 @@ Settings
 ## 9. Ideas
 
 Accepted (now in the checklist): different sounds per event with a volume setting (no quiet hours), battery level,
-reset from the settings (click twice), and **several PCs sharing one progress stored on the board** (8.6). For that,
-PCs send what is new since the last sync rather than their whole state, because "the higher state wins" would lose
-words when two PCs typed since the last sync, and would undo purchases.
+reset from the settings (click twice), and **several PCs sharing one progress stored on the board** (8.6). "The
+higher state wins" for the whole state would lose words when two PCs typed since the last sync and undo purchases,
+so each device keeps its own counters and only those are compared (8.6).
+
+Dropped (2026-12-08): idle characters (asleep, with headphones) and the music picture with the character.
 
 Rejected: starting a ritual by holding KEY (KEY is for navigation), appointment reminder banners (the calendar view
 is enough), night mode and morning summary, study group, backup on the display, fresh-air hint, quiet meter
@@ -400,7 +424,7 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
 |---|---|---|
 | 1 | Shared display library: frame buffer, fonts (Jersey 10, app font with V1 umlauts, small font), icons, German / English texts, all screens, calendar links and time zones; PNG previews and tests | no |
 | 2 | PC app: data for the screens (words, goal, goal days, nickname, language), weather (Open-Meteo), calendar links, music from Windows' media controls, switching rule, preview, settings | no |
-| 3 | Progress as a list of changes (sync between PCs and the board), moving existing saves over | no |
+| 3 | Progress kept per device so PCs and the board can merge it, moving existing saves over | no |
 | 4 | Link to the board: USB message protocol, finding the board, Wi-Fi setup over USB, Wi-Fi link | partly |
 | 5 | Board firmware: display driver, drawing with the shared library, clock chip, sensor, sound, Wi-Fi, internet time, calendar / weather / Spotify, updates, USB drive with the installer | yes |
 | 6 | Designs still to draft with the user first: status screens, setup screens in the app | no |
@@ -416,4 +440,7 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
   rule. The preview and the display's settings live in the settings window; music on the PC is only followed while
   that window is open with the preview on. Not working until the board is linked (phase 4): "Send to display" and
   "Reset the display".
-- **Next:** phase 3 (progress as a list of changes) and phase 4 (the USB link to the board).
+- **Phase 3 done** (2026-12-08): progress is kept per device in `crates/progress` (8.6); the app's save is
+  version 2, older saves convert on first start. Merging is built and tested; it is used once the board is linked.
+- **Next:** phase 6 (status and setup screens, sounds) with the user, and phase 4 (the USB link) when the boards
+  arrive (2026-12-10).

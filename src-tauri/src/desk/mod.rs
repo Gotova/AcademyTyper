@@ -253,12 +253,12 @@ pub fn render(app: &AppHandle, view: View) -> Frame {
     let settings = core.data.desk.clone();
     let lang = settings.lang();
     let prefix = format!("{:04}-{:02}-", now.date.year, now.date.month);
-    let goal_days: Vec<u8> = core.data.goal_days.iter().filter_map(|k| k.strip_prefix(&prefix)?.parse().ok()).collect();
+    let goal_days: Vec<u8> = core.data.progress.goal_days.iter().filter_map(|k| k.strip_prefix(&prefix)?.parse().ok()).collect();
     // Night: the moon replaces the sun (the display stays light, like the app).
     let night = rules::is_night(now, &settings.night_from, &settings.night_to);
-    let game = core.data.game.view(core.data.lifetime_words);
+    let game = crate::game::view(&core.data.progress, &core.data.ritual);
     let since_word = core.last_word_at.map(|t| t.elapsed().as_secs());
-    let (today, goal, lifetime, upgrades) = (core.today() as u64, core.data.settings.daily_goal as u64, core.data.lifetime_words, core.data.game.upgrades.clone());
+    let (today, goal, lifetime, upgrades) = (core.today() as u64, core.data.settings.daily_goal as u64, core.data.progress.lifetime(), game.upgrades.clone());
     drop(core);
     let common = Common { lang, now, battery: None };
     let music_playing = cache.lock().unwrap().music.as_ref().is_some_and(|m| m.playing);
@@ -308,7 +308,6 @@ pub fn render(app: &AppHandle, view: View) -> Frame {
                     position: m.position,
                     length: m.length,
                     cover: c.music_cover.clone(),
-                    character: None,
                     shown_ms: c.music_since.map_or(0, |t| t.elapsed().as_millis() as u64),
                 }),
                 None => {

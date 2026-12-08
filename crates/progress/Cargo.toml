@@ -1,0 +1,13 @@
+[package]
+name = "progress"
+version = "0.1.0"
+description = "AcademyTyper progress that several PCs and the desk display change on their own and merge later. Shared by the PC app and the board."
+edition = "2024"
+publish = false
+
+# no_std (with alloc), so the board can store and merge the same data.
+[dependencies]
+serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }
+
+[dev-dependencies]
+serde_json = "1.0.154"

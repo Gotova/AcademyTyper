@@ -81,6 +81,9 @@ const DE = {
   weatherProblem: "Wetter",
   resetDisplay: "Display zurücksetzen", resetDisplayText: "Löscht WLAN, Kalender und Profile auf dem Display.",
   resetBtn: "Zurücksetzen …", resetSure: "Wirklich zurücksetzen?", displayMissing: "Das Display ist nicht angeschlossen.",
+  app: "App", version: "Version", checkUpdate: "Nach Updates suchen", checking: "Suche …", upToDate: "Das ist die neueste Version.",
+  updateReady: "ist da", install: "Installieren", installing: "Lädt …", installHint: "Die App schließt sich kurz und startet neu. Dein Fortschritt bleibt.",
+  updateFailed: "Hat nicht geklappt",
   binTip: "Diese Einstellungen zurücksetzen", binAsk: "Nochmal klicken zum Zurücksetzen",
 };
 type Texts = typeof DE;
@@ -118,6 +121,9 @@ const EN: Texts = {
   weatherProblem: "Weather",
   resetDisplay: "Reset the display", resetDisplayText: "Forgets Wi-Fi, calendars and profiles on the display.",
   resetBtn: "Reset …", resetSure: "Really reset?", displayMissing: "The display isn't plugged in.",
+  app: "App", version: "Version", checkUpdate: "Check for updates", checking: "Checking …", upToDate: "This is the newest version.",
+  updateReady: "is out", install: "Install", installing: "Downloading …", installHint: "The app closes for a moment and starts again. Your progress stays.",
+  updateFailed: "Didn't work",
   binTip: "Reset these settings", binAsk: "Click again to reset",
 };
 
@@ -230,8 +236,8 @@ const shiftTime = (t: string, mins: number) => {
 };
 const bars = (signal: number) => ["▂", "▂▄", "▂▄▆", "▂▄▆█"][Math.min(3, Math.floor(signal / 26))];
 
-type Section = "preview" | "writing" | "profile" | "desk" | "wifi" | "weather" | "calendars" | "reset";
-const SECTIONS: Section[] = ["preview", "writing", "profile", "desk", "wifi", "weather", "calendars", "reset"];
+type Section = "preview" | "writing" | "profile" | "desk" | "wifi" | "weather" | "calendars" | "reset" | "app";
+const SECTIONS: Section[] = ["preview", "writing", "profile", "desk", "wifi", "weather", "calendars", "reset", "app"];
 
 export async function startSettings(root: HTMLElement): Promise<void> {
   const style = document.createElement("style");
@@ -258,6 +264,9 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   let armed: string | null = null;
   let armedTimer = 0;
   let resetNote = "";
+  const version = await invoke<string>("app_version");
+  /** Where the update is: not looked for yet, looking, none, a newer version, installing, or failed. */
+  let update: { state: "idle" | "checking" | "none" | "installing" } | { state: "ready"; version: string } | { state: "failed"; error: string } = { state: "idle" };
   /** Everything typed into the page's text fields, by field id: a redraw never loses it. */
   const drafts: Record<string, string> = {};
 
@@ -434,6 +443,18 @@ export async function startSettings(root: HTMLElement): Promise<void> {
       row(T.resetDisplayText, null, `<button class="danger" data-confirm="display-reset">${armed === "display-reset" ? T.resetSure : T.resetBtn}</button>`, "first"),
       resetNote ? `<div class="note">${esc(resetNote)}</div>` : "",
     ].join("")),
+
+    app: (T) => {
+      const u = update;
+      const ctrl = u.state === "ready" ? chip("update-install", T.install, false)
+        : u.state === "installing" ? `<button disabled>${esc(T.installing)}</button>`
+        : `<button data-act="update-check" ${u.state === "checking" ? "disabled" : ""}>${esc(u.state === "checking" ? T.checking : T.checkUpdate)}</button>`;
+      const hint = u.state === "ready" ? `${esc(u.version)} ${T.updateReady}. ${T.installHint}` : u.state === "none" ? T.upToDate : null;
+      return section(null, T.app, [
+        row(`${T.version} ${esc(version)}`, hint, ctrl, "first"),
+        u.state === "failed" ? problem(`${T.updateFailed}: ${u.error}`) : "",
+      ].join(""));
+    },
   };
 
   /** Draws sections again (all of them without any), keeping the focus and the cursor. */
@@ -578,6 +599,32 @@ export async function startSettings(root: HTMLElement): Promise<void> {
       }
       case "cal-save": return renameCalendar();
       case "cal-cancel": editing = null; render("calendars"); return;
+      case "update-check": return checkUpdate();
+      case "update-install": return installUpdate();
+    }
+  }
+
+  async function checkUpdate(): Promise<void> {
+    update = { state: "checking" };
+    render("app");
+    try {
+      const found = await invoke<{ available: string | null }>("check_update");
+      update = found.available ? { state: "ready", version: found.available } : { state: "none" };
+    } catch (e) {
+      update = { state: "failed", error: String(e) };
+    }
+    render("app");
+  }
+
+  /** On success the installer closes the app, so this only comes back when it failed. */
+  async function installUpdate(): Promise<void> {
+    update = { state: "installing" };
+    render("app");
+    try {
+      await invoke("install_update");
+    } catch (e) {
+      update = { state: "failed", error: String(e) };
+      render("app");
     }
   }
 

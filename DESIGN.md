@@ -369,6 +369,9 @@ Sections:
   gets "Kalender N" / "Calendar N". A link's error shows under its calendar. No sign-in with Google or Microsoft.
 - **Reset the display:** forgets Wi-Fi, calendars and profiles on the display (click twice). Does nothing until the
   board is linked.
+- **App** (no reset button): the installed version and **Check for updates**. When GitHub has a newer release it
+  says "0.2.0 is out" with **Install**: the app downloads it, checks its signature, saves, and the installer closes
+  the app, installs over it and starts it again. The app never looks by itself (decided 2026-12-08).
 
 Weather and calendars are fetched by one background thread: every 30 s it checks what is due (weather every 30 min,
 calendars every 15 min), and it fetches right away after a settings change.

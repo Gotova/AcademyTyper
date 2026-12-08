@@ -9,7 +9,8 @@
     "tauri": "tauri",
     "art:templates": "node tools/art.mjs templates",
     "art:export": "node tools/art.mjs export",
-    "test:unlocked": "node tools/test-unlocked.mjs"
+    "test:unlocked": "node tools/test-unlocked.mjs",
+    "release": "node tools/release.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.6",

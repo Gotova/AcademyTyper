@@ -10,6 +10,7 @@ mod settings;
 mod state;
 mod stats;
 mod tray;
+mod update;
 mod winutil;
 
 use state::{Core, Mode, Shared, Snapshot};
@@ -285,6 +286,7 @@ fn main() {
                 })
                 .build(),
         )
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
@@ -312,7 +314,10 @@ fn main() {
             desk::window::desk_problems,
             desk::window::desk_settings,
             desk::window::desk_update_settings,
-            desk::window::desk_search_place
+            desk::window::desk_search_place,
+            update::app_version,
+            update::check_update,
+            update::install_update
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

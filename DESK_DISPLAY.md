@@ -200,7 +200,8 @@ Findings from the discussion, to check against once the boards arrive.
   the internet. A file started from the board's USB drive carries no such mark (the drive is FAT, which cannot store
   it), so the warning should not appear when installing from the board. To verify with a real board. Exception: PCs
   with Windows 11's Smart App Control switched on block unsigned programs from anywhere. Paid code signing is not
-  planned. Offering the installer as a download is not planned for now either.
+  planned. Since 2026-12-08 the repo is public and the app updates itself from its GitHub releases (README,
+  "Updates"); the first install still comes from the board's drive or the installer file.
 - **Without a PC** the display still needs power (a USB charger, or a battery). With Wi-Fi it gets the time,
   calendar, weather and Spotify itself.
 - **Music from the PC** comes from Windows' media controls. They give the title, artist, album, position, length,
@@ -338,7 +339,8 @@ Settings
 - [ ] The board shows up as a USB drive with the AcademyTyper installer on it
 - [ ] Test: no "Windows protected your PC" warning when installing from the board's drive
 - [ ] Setup in the app when a new board is plugged in for the first time (Wi-Fi, calendar, weather location)
-- [ ] The app updates the board's program: over USB first, later over Wi-Fi
+- [ ] The app updates the board's program: over USB first, later over Wi-Fi. The firmware ships inside the app's
+      update (GitHub releases, see README), so one "Install" button in the settings updates both
 
 ### 8.6 Progress stored on the board (part of the display update)
 

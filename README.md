@@ -16,6 +16,7 @@ the desk display (a separate board, in progress) and [ART_CHECKLIST.md](ART_CHEC
 npm.cmd install
 npm.cmd run tauri dev        # run with hot reload
 npm.cmd run tauri build      # installer in src-tauri/target/release/bundle/nsis
+npm.cmd run release -- 0.2.0 "What's new"   # publish an update (see "Updates")
 cd src-tauri; cargo test     # the app's tests (word counting, game rules, save file, stats, desk display data)
 ```
 
@@ -32,7 +33,7 @@ Use `npm.cmd` rather than `npm` in Windows PowerShell: when script execution is 
 ## Installing (for friends)
 
 `npm.cmd run tauri build` produces `src-tauri/target/release/bundle/nsis/AcademyTyper_<version>_x64-setup.exe`
-(about 2 MB). Send that one file.
+(about 3 MB). Send that one file.
 
 - Installs for the current user only (no admin prompt) into `%LOCALAPPDATA%\AcademyTyper`, with a Start menu entry.
 - It isn't code-signed, so Windows SmartScreen warns on first run: **More info → Run anyway**.
@@ -41,6 +42,17 @@ Use `npm.cmd` rather than `npm` in Windows PowerShell: when script execution is 
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; release builds refresh the path on every launch, and the
   uninstaller removes it (`src-tauri/windows/nsis-hooks.nsh`).
 - Uninstalling keeps the save in `%APPDATA%\AcademyTyper`, so a reinstall picks up where you left off.
+
+## Updates
+
+Installed apps update themselves from this repo's GitHub releases: Settings → App → **Check for updates**, then
+**Install** (`src-tauri/src/update.rs`, tauri-plugin-updater). To publish one, commit everything and run
+`npm.cmd run release -- 0.2.0 "What's new"` (`tools/release.mjs`): it sets the version, builds a signed installer,
+writes `latest.json`, commits "Version 0.2.0", tags `v0.2.0`, pushes and creates the release with `gh`.
+
+The signature uses the key in `%USERPROFILE%\.tauri\academytyper.key` (its public half is in `tauri.conf.json`).
+**Keep a copy of it somewhere safe**: without it no update can be signed, and installed apps only accept updates
+signed with it. Apps installed before the update button existed need the new installer once.
 
 ## Controls
 

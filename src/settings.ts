@@ -3,13 +3,15 @@
 // switch. Every section has a red reset button: the first click asks, a second one resets it.
 // Each section is drawn from the state on its own; what is typed is kept in the state too, so
 // drawing a section again never loses it.
+// The same page also runs the setup window for a new desk display ("setup" window): its sections
+// one step at a time (language and profile, Wi-Fi, weather, calendars, done), without reset buttons.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type Settings, debugEnv, fmt, getSnapshot, onStats, updateSettings } from "./api";
 
-type View = "auto" | "clock" | "calendar" | "academy" | "music";
+type View = "auto" | "clock" | "calendar" | "academy" | "music" | "hello" | "install" | "setup" | "connecting" | "update";
 type Lang = "de" | "en";
 
 interface Place {
@@ -31,7 +33,6 @@ interface DeskSettings {
   showGoalMarkers: boolean;
   nightFrom: string;
   nightTo: string;
-  volume: number;
   profiles: string[];
   showPreview: boolean;
 }
@@ -50,6 +51,12 @@ interface WifiStatus {
 
 const DE = {
   title: "AcademyTyper – Einstellungen",
+  setupTitle: "AcademyTyper – Display einrichten", setupStep: "Display einrichten · Schritt", setupFound: "Display gefunden",
+  setupIntro: "Ein paar Fragen, dann ist dein Display bereit. Alles ab hier kannst du überspringen und später in den Einstellungen ändern.",
+  setupDoneTitle: "Fertig!", setupDoneText: "Dein Display zeigt jetzt Uhr, Wetter und deinen Fortschritt.", setupDoneHint: "Alles Weitere findest du in den Einstellungen.",
+  setupTray: "Die App startet ab jetzt im Tray, wenn das Display angesteckt ist.",
+  back: "Zurück", skip: "Überspringen", next: "Weiter", letsGo: "Los geht's",
+  setupRow: "Display einrichten", setupRowHint: "Führt Schritt für Schritt durch Profil, WLAN, Wetter und Kalender.", setupStart: "Einrichtung starten",
   writing: "Schreiben", goal: "Tagesziel", goalHint: "Vergangene Tage behalten ihr Ergebnis.", words: "Wörter",
   newDay: "Neuer Tag beginnt um", newDayHint: "Schreiben vor dieser Uhrzeit zählt zum Vortag.",
   counting: "Zählen", on: "An", off: "Aus", paused: "Pausiert",
@@ -60,9 +67,10 @@ const DE = {
   newProfile: "+ Neues Profil", add: "Hinzufügen", removeProfile: "Profil entfernen",
   desk: "Display", showPreview: "Vorschau anzeigen", showPreviewHint: "Oben in diesem Fenster.",
   viewAuto: "Automatisch", viewClock: "Uhr", viewCalendar: "Kalender", viewMusic: "Musik",
+  statusScreens: "Status:", stHello: "Neu", stInstall: "Ohne App", stSetup: "Einrichtung", stConnecting: "Verbinde", stUpdate: "Update",
   language: "Sprache", languageHint: "Für das Display und diese Einstellungen.",
   night: "Nacht", nightHint: "Die Figur schläft, der Mond ersetzt die Sonne.", from: "von", to: "bis",
-  goalDays: "Zieltage im Kalender markieren", volume: "Lautstärke",
+  goalDays: "Zieltage im Kalender markieren",
   wifi: "WLAN", network: "Netzwerk", networkHint: "Netzwerke in der Nähe. Das Display kann nur 2,4 GHz.",
   pick: "Netzwerk wählen …", only5: "nur 5 GHz, geht nicht", thisPc: "dieser PC", otherNet: "Anderes Netzwerk …",
   rescan: "Neu suchen", searching: "Suche …", networkName: "Netzwerkname", password: "Passwort",
@@ -90,6 +98,12 @@ type Texts = typeof DE;
 
 const EN: Texts = {
   title: "AcademyTyper – Settings",
+  setupTitle: "AcademyTyper – Set up the display", setupStep: "Set up the display · Step", setupFound: "Display found",
+  setupIntro: "A few questions and your display is ready. You can skip everything from here on and change it later in the settings.",
+  setupDoneTitle: "Done!", setupDoneText: "Your display now shows the clock, the weather and your progress.", setupDoneHint: "Everything else is in the settings.",
+  setupTray: "From now on the app starts in the tray while the display is plugged in.",
+  back: "Back", skip: "Skip", next: "Next", letsGo: "Let's go",
+  setupRow: "Set up the display", setupRowHint: "Goes step by step through profile, Wi-Fi, weather and calendars.", setupStart: "Start setup",
   writing: "Writing", goal: "Daily goal", goalHint: "Past days keep their result.", words: "words",
   newDay: "New day starts at", newDayHint: "Writing before this hour counts for the day before.",
   counting: "Counting", on: "On", off: "Off", paused: "Paused",
@@ -100,9 +114,10 @@ const EN: Texts = {
   newProfile: "+ New profile", add: "Add", removeProfile: "Remove profile",
   desk: "Desk display", showPreview: "Show the preview", showPreviewHint: "At the top of this window.",
   viewAuto: "Automatic", viewClock: "Clock", viewCalendar: "Calendar", viewMusic: "Music",
+  statusScreens: "Status:", stHello: "New", stInstall: "No app", stSetup: "Setup", stConnecting: "Connecting", stUpdate: "Update",
   language: "Language", languageHint: "For the display and these settings.",
   night: "Night", nightHint: "The character sleeps, the moon replaces the sun.", from: "from", to: "to",
-  goalDays: "Mark goal days in the calendar", volume: "Sound volume",
+  goalDays: "Mark goal days in the calendar",
   wifi: "Wi-Fi", network: "Network", networkHint: "Networks nearby. The display only works with 2.4 GHz.",
   pick: "Pick a network …", only5: "5 GHz only, won't work", thisPc: "this PC", otherNet: "Other network …",
   rescan: "Search again", searching: "Searching …", networkName: "Network name", password: "Password",
@@ -210,9 +225,13 @@ html, body { background: var(--paper); color: var(--ink); overflow: auto; user-s
 #settings .row.calendar input#calrename { width: 230px; }
 #settings input[type=text], #settings input[type=password] { width: 230px; }
 #settings select.wifi { width: 300px; }
-#settings input[type=range] { accent-color: var(--ink); border: 0; background: transparent; }
 #settings .value { min-width: 90px; text-align: center; }
 #settings .preview { margin-bottom: 20px; text-align: center; }
+#settings .stepline { font-size: 16px; opacity: .7; margin-bottom: 6px; }
+#settings .foot { display: flex; justify-content: space-between; align-items: center; border-top: 3px solid var(--ink); padding-top: 10px; margin-top: 4px; }
+#settings .foot button.on { padding: 2px 14px; }
+#settings .preview .ctrl.small { margin-top: 6px; font-size: 16px; }
+#settings .preview .ctrl.small button { font-size: 15px; padding: 1px 6px; }
 #settings .preview canvas { width: 600px; max-width: 100%; image-rendering: pixelated; border: 8px solid #2b2b2b; border-radius: 6px; display: block; margin: 0 auto 8px; }
 #settings .guide { margin: 6px 0 8px 18px; padding: 0; font-size: 18px; }
 #settings .danger { border-color: var(--red); color: var(--red); }
@@ -236,14 +255,21 @@ const shiftTime = (t: string, mins: number) => {
 };
 const bars = (signal: number) => ["▂", "▂▄", "▂▄▆", "▂▄▆█"][Math.min(3, Math.floor(signal / 26))];
 
-type Section = "preview" | "writing" | "profile" | "desk" | "wifi" | "weather" | "calendars" | "reset" | "app";
+type Section = "preview" | "writing" | "profile" | "desk" | "wifi" | "weather" | "calendars" | "reset" | "app"
+  | "setupHead" | "setupLang" | "setupDone" | "setupFoot";
 const SECTIONS: Section[] = ["preview", "writing", "profile", "desk", "wifi", "weather", "calendars", "reset", "app"];
+/** The setup window: always its head and foot, and one step's sections in between. */
+const SETUP_SECTIONS: Section[] = ["setupHead", "setupLang", "profile", "wifi", "weather", "calendars", "setupDone", "setupFoot"];
+const SETUP_STEPS: Section[][] = [["setupLang", "profile"], ["wifi"], ["weather"], ["calendars"], ["setupDone"]];
 
 export async function startSettings(root: HTMLElement): Promise<void> {
   const style = document.createElement("style");
   style.textContent = CSS;
   document.head.appendChild(style);
 
+  const setupMode = getCurrentWindow().label === "setup";
+  const LIST = setupMode ? SETUP_SECTIONS : SECTIONS;
+  let step = 0;
   let app: Settings = (await getSnapshot()).settings;
   let desk = await invoke<DeskSettings>("desk_settings");
   let wifi = await invoke<WifiStatus | null>("wifi_status");
@@ -273,7 +299,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   const debugView = await debugEnv("desk");
   if (debugView) {
     desk.showPreview = true;
-    if (["clock", "calendar", "academy", "music"].includes(debugView)) view = debugView as View;
+    if (["clock", "calendar", "academy", "music", "hello", "install", "setup", "connecting", "update"].includes(debugView)) view = debugView as View;
   }
 
   const t = () => (desk.language === "en" ? EN : DE);
@@ -323,13 +349,13 @@ export async function startSettings(root: HTMLElement): Promise<void> {
 
   // ------------------------------------------------------------------------------- page
 
-  root.innerHTML = `<div id="settings">${SECTIONS.map((s) => `<div data-section="${s}"></div>`).join("")}</div>`;
+  root.innerHTML = `<div id="settings">${LIST.map((s) => `<div data-section="${s}"></div>`).join("")}</div>`;
   const page = root.querySelector<HTMLElement>("#settings")!;
   let canvas: HTMLCanvasElement | null = null;
 
   const draft = (id: string, saved = "") => esc(drafts[id] ?? saved);
   function section(id: Section | null, title: string, body: string): string {
-    return `<div class="section"><h2><span>${title}</span>${id ? bin(`bin:${id}`, t().binTip) : ""}</h2>${body}</div>`;
+    return `<div class="section"><h2><span>${title}</span>${id && !setupMode ? bin(`bin:${id}`, t().binTip) : ""}</h2>${body}</div>`;
   }
   /** A red bin button; armed (waiting for the second click) it says so next to it. */
   const bin = (key: string, tip: string) =>
@@ -343,7 +369,9 @@ export async function startSettings(root: HTMLElement): Promise<void> {
     preview: (T) => {
       if (!desk.showPreview) return "";
       const views: [View, string][] = [["auto", T.viewAuto], ["clock", T.viewClock], ["calendar", T.viewCalendar], ["academy", "AcademyTyper"], ["music", T.viewMusic]];
-      return `<div class="preview"><canvas width="${W}" height="${H}"></canvas><div class="ctrl" style="justify-content:center">${views.map(([v, name]) => chip(`view:${v}`, name, v === view)).join("")}</div></div>`;
+      const statuses: [View, string][] = [["hello", T.stHello], ["install", T.stInstall], ["setup", T.stSetup], ["connecting", T.stConnecting], ["update", T.stUpdate]];
+      const chips = (list: [View, string][]) => list.map(([v, name]) => chip(`view:${v}`, name, v === view)).join("");
+      return `<div class="preview"><canvas width="${W}" height="${H}"></canvas><div class="ctrl" style="justify-content:center">${chips(views)}</div><div class="ctrl small" style="justify-content:center">${T.statusScreens} ${chips(statuses)}</div></div>`;
     },
 
     writing: (T) => section("writing", T.writing, [
@@ -373,7 +401,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
       row(T.language, T.languageHint, chip("lang:de", "Deutsch", desk.language !== "en") + chip("lang:en", "English", desk.language === "en")),
       row(T.night, T.nightHint, `${T.from} ${chip("nf:-", "−", false)}<span class="value" style="min-width:56px">${desk.nightFrom}</span>${chip("nf:+", "+", false)} ${T.to} ${chip("nt:-", "−", false)}<span class="value" style="min-width:56px">${desk.nightTo}</span>${chip("nt:+", "+", false)}`),
       row(T.goalDays, null, chip("goals:1", T.on, desk.showGoalMarkers) + chip("goals:0", T.off, !desk.showGoalMarkers)),
-      row(T.volume, null, `<input type="range" id="volume" min="0" max="100" step="5" value="${desk.volume}"><span class="value" style="min-width:40px">${desk.volume}</span>`),
+      row(T.setupRow, T.setupRowHint, chip("open-setup", T.setupStart, false)),
     ].join("")),
 
     wifi: (T) => {
@@ -444,6 +472,20 @@ export async function startSettings(root: HTMLElement): Promise<void> {
       resetNote ? `<div class="note">${esc(resetNote)}</div>` : "",
     ].join("")),
 
+    setupHead: (T) => `<div class="stepline">${T.setupStep} ${step + 1}/${SETUP_STEPS.length}</div>`,
+    setupLang: (T) => section(null, T.setupFound, [
+      `<div class="note">${T.setupIntro}</div>`,
+      row(T.language, T.languageHint, chip("lang:de", "Deutsch", desk.language !== "en") + chip("lang:en", "English", desk.language === "en")),
+    ].join("")),
+    setupDone: (T) => section(null, T.setupDoneTitle, [row(T.setupDoneText, T.setupDoneHint, "", "first"), row(T.setupTray, null, "")].join("")),
+    setupFoot: (T) => {
+      const last = step === SETUP_STEPS.length - 1;
+      const back = step > 0 ? chip("step:back", T.back, false) : "<span></span>";
+      const skip = step > 0 && !last ? chip("step:next", T.skip, false) : "";
+      const next = last ? chip("setup-finish", T.letsGo, true) : chip("step:next", T.next, true);
+      return `<div class="foot">${back}<span class="ctrl">${skip}${next}</span></div>`;
+    },
+
     app: (T) => {
       const u = update;
       const ctrl = u.state === "ready" ? chip("update-install", T.install, false)
@@ -460,15 +502,19 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   /** Draws sections again (all of them without any), keeping the focus and the cursor. */
   function render(...sections: Section[]): void {
     const T = t();
-    const list = sections.length ? sections : SECTIONS;
+    const list = sections.length ? sections : LIST;
     if (!sections.length) {
-      document.title = T.title;
-      void getCurrentWindow().setTitle(T.title).catch(() => {});
+      const title = setupMode ? T.setupTitle : T.title;
+      document.title = title;
+      void getCurrentWindow().setTitle(title).catch(() => {});
     }
     const focused = document.activeElement as HTMLInputElement | null;
     const caret = focused && "selectionStart" in focused ? [focused.selectionStart, focused.selectionEnd] : null;
     for (const s of list) {
-      const el = page.querySelector<HTMLElement>(`[data-section="${s}"]`)!;
+      // The setup window has only some of the sections.
+      const el = page.querySelector<HTMLElement>(`[data-section="${s}"]`);
+      if (!el) continue;
+      if (setupMode) el.hidden = !["setupHead", "setupFoot", ...SETUP_STEPS[step]].includes(s);
       el.innerHTML = build[s](T);
       el.querySelectorAll<HTMLButtonElement>(".bin").forEach((b) => b.prepend(binCanvas(b.classList.contains("armed") ? "#a3302a" : "#eee0c2")));
       if (s === "preview") canvas = el.querySelector("canvas");
@@ -599,6 +645,13 @@ export async function startSettings(root: HTMLElement): Promise<void> {
       }
       case "cal-save": return renameCalendar();
       case "cal-cancel": editing = null; render("calendars"); return;
+      case "open-setup": await invoke("open_setup"); return;
+      case "step":
+        step = Math.max(0, Math.min(SETUP_STEPS.length - 1, step + (arg === "back" ? -1 : 1)));
+        render();
+        window.scrollTo(0, 0);
+        return;
+      case "setup-finish": await getCurrentWindow().close(); return;
       case "update-check": return checkUpdate();
       case "update-install": return installUpdate();
     }
@@ -680,16 +733,14 @@ export async function startSettings(root: HTMLElement): Promise<void> {
 
   page.addEventListener("input", (e) => {
     const el = e.target as HTMLInputElement;
-    if (el.id === "volume") el.nextElementSibling!.textContent = el.value;
-    else if (el.id) drafts[el.id] = el.value;
+    if (el.id) drafts[el.id] = el.value;
   });
   page.addEventListener("change", (e) => {
     const el = e.target as HTMLInputElement;
     if (el.id === "nick") {
       delete drafts.nick;
       void saveDesk({ nickname: el.value }, "profile");
-    } else if (el.id === "volume") void saveDesk({ volume: Number(el.value) }, "desk");
-    else if (el.id === "service") { service = el.value; render("calendars"); }
+    } else if (el.id === "service") { service = el.value; render("calendars"); }
     else if (el.id === "wifisel") {
       otherNetwork = el.value === "\u0000other";
       if (!otherNetwork && el.value && el.value !== wifi?.ssid) {

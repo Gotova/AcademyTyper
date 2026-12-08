@@ -57,7 +57,6 @@ fn clean(mut s: DeskSettings, old: &DeskSettings) -> DeskSettings {
             *t = fallback.clone();
         }
     }
-    s.volume = s.volume.min(100);
     // Calendars: a link is needed, each link once, and every calendar gets a name.
     let mut calendars: Vec<CalendarLink> = Vec::new();
     for c in s.calendars {

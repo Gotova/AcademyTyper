@@ -248,9 +248,10 @@ fn update_settings(app: AppHandle, patch: SettingsPatch) -> Result<(), String> {
 /// - SCENE=character@location: shows that character and room without touching the save
 /// - SETTINGS=<section>: opens the settings scrolled to a section
 /// - DESK=<view>: opens the settings with the display preview on that view
+/// - SETUP=1: opens the display's setup window
 #[tauri::command]
 fn debug_env(name: String) -> Option<String> {
-    let known = ["PAGE", "TIME", "SCENE", "SETTINGS", "DESK"];
+    let known = ["PAGE", "TIME", "SCENE", "SETTINGS", "DESK", "SETUP"];
     let name = name.to_uppercase();
     if cfg!(debug_assertions) && known.contains(&name.as_str()) { std::env::var(format!("ACADEMYTYPER_DEBUG_{name}")).ok() } else { None }
 }
@@ -305,6 +306,7 @@ fn main() {
             set_character,
             set_location,
             settings::open_settings,
+            settings::open_setup,
             settings::reset_settings,
             settings::wifi_networks,
             settings::wifi_status,
@@ -334,6 +336,9 @@ fn main() {
             // Debug builds only: ACADEMYTYPER_DEBUG_SETTINGS or _DESK open the settings at start.
             if debug_env("SETTINGS".into()).is_some() || debug_env("DESK".into()).is_some() {
                 settings::open(&handle);
+            }
+            if debug_env("SETUP".into()).is_some() {
+                settings::open_setup_window(&handle);
             }
             let (mode, autostart_on) = {
                 let core = shared.lock().unwrap();

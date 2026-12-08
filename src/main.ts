@@ -7,7 +7,7 @@ import { startUpdate } from "./update";
 const root = document.getElementById("app")!;
 const label = getCurrentWindow().label;
 // No browser menu in the pixel windows; the settings keep it (pasting links).
-if (label !== "settings") document.addEventListener("contextmenu", (e) => e.preventDefault());
-const start = label === "mini" ? startMini : label === "settings" ? startSettings : label === "update" ? startUpdate : startFull;
+if (label !== "settings" && label !== "setup") document.addEventListener("contextmenu", (e) => e.preventDefault());
+const start = label === "mini" ? startMini : label === "settings" || label === "setup" ? startSettings : label === "update" ? startUpdate : startFull;
 
 start(root).catch((err) => console.error("failed to start", err));

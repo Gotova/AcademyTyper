@@ -35,6 +35,36 @@ pub fn open_settings(app: AppHandle) {
     open(&app);
 }
 
+pub const SETUP_LABEL: &str = "setup";
+
+/// Opens the setup window for a desk display (or brings it to the front): the settings' display
+/// parts one step at a time. Opened from the settings for now; once the board is linked (phase 4)
+/// also by itself when a new display is plugged in.
+pub fn open_setup_window(app: &AppHandle) {
+    crate::modes::on_window_thread(app, |app| {
+        if let Some(w) = app.get_webview_window(SETUP_LABEL) {
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+            return;
+        }
+        let built = crate::modes::window_builder(app, SETUP_LABEL)
+            .title("AcademyTyper – Setup")
+            .inner_size(700.0, 720.0)
+            .min_inner_size(560.0, 420.0)
+            .resizable(true)
+            .center()
+            .build();
+        if let Err(err) = built {
+            eprintln!("could not open the setup: {err}");
+        }
+    });
+}
+
+#[tauri::command]
+pub fn open_setup(app: AppHandle) {
+    open_setup_window(&app);
+}
+
 /// Puts one section of the settings window back to how a new install has it.
 #[tauri::command]
 pub fn reset_settings(app: AppHandle, section: String) -> Result<(), String> {
@@ -50,7 +80,6 @@ pub fn reset_settings(app: AppHandle, section: String) -> Result<(), String> {
                 d.night_from = fresh.night_from;
                 d.night_to = fresh.night_to;
                 d.show_goal_markers = fresh.show_goal_markers;
-                d.volume = fresh.volume;
             }
             "wifi" => core.data.wifi = None,
             "weather" => d.place = None,

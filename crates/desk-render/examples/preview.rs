@@ -70,7 +70,7 @@ fn main() {
     let sleeping = load_sprite(&sprites.join("aster_sleeping.png"));
 
     let today = Date::new(2026, 12, 6);
-    let common = |lang, hour, battery| Common { lang, now: DateTime { date: today, hour, minute: 47 }, battery };
+    let common = |lang, hour, battery| Common { lang, now: DateTime { date: today, hour, minute: 47 }, battery, offline: false };
 
     let clock_data = |lang, hour: u8, night: bool, battery, kind| ClockData {
         common: common(lang, hour, battery),
@@ -86,6 +86,10 @@ fn main() {
     save(&clock(&clock_data(Lang::De, 23, true, Some(70), Weather::PartlyCloudy)), &out.join("clock-de-night.png"));
     save(&clock(&clock_data(Lang::En, 9, false, Some(30), Weather::ThunderRain)), &out.join("clock-en-storm.png"));
     save(&clock(&clock_data(Lang::De, 20, false, None, Weather::Snow)), &out.join("clock-de-snow.png"));
+    // Without Wi-Fi: the crossed-out sign in the corner, next to the battery when there is one.
+    let mut offline = clock_data(Lang::De, 14, false, Some(80), Weather::Cloudy);
+    offline.common.offline = true;
+    save(&clock(&offline), &out.join("clock-de-offline.png"));
 
     let at = |days: i64, hour, minute, title: &str| Appointment { start: DateTime { date: add_days(today, days), hour, minute }, all_day: false, title: title.into() };
     let cal = |lang, titles: [&str; 8]| CalendarData {
@@ -149,7 +153,18 @@ fn main() {
         }), &out.join(name));
     }
 
-    for (s, name) in [(Status::PlugIn, "plug-in"), (Status::Connecting, "connecting"), (Status::NoWifi, "no-wifi")] {
-        save(&status(s, &common(Lang::De, 14, None)), &out.join(format!("status-{name}.png")));
+    let apprentice = load_sprite(&sprites.join("apprentice_idle.png"));
+    let screens = [
+        (Status::Hello, "hello"),
+        (Status::Install, "install"),
+        (Status::Setup, "setup"),
+        (Status::Connecting { network: "ZUHAUSE".into() }, "connecting"),
+        (Status::Update { progress: 0.45 }, "update"),
+    ];
+    for (lang, code) in [(Lang::De, "de"), (Lang::En, "en")] {
+        for (s, name) in &screens {
+            let d = StatusData { common: common(lang, 14, None), status: s.clone(), character: apprentice.clone() };
+            save(&status(&d), &out.join(format!("status-{name}-{code}.png")));
+        }
     }
 }

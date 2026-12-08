@@ -12,10 +12,11 @@ use alloc::vec::Vec;
 use crate::date::{Date, DateTime};
 use crate::font::Style;
 use crate::fonts::{JERSEY10, SMALL};
-use crate::frame::{Bitmap, Canvas, Frame, HEIGHT, WIDTH};
+use crate::frame::{Bitmap, Canvas, Frame, WIDTH};
 use crate::icons::{self, Weather};
 use crate::scene::{self, Pose, SCENE_H, SCENE_W, SceneArt};
 use crate::sprite::Sprite;
+use crate::status_icons;
 use crate::text::{Lang, hm};
 
 /// Body text: Jersey 10 at its native size.
@@ -27,6 +28,8 @@ const NUM: Style = JERSEY10.at(1).tabular();
 const CLOCK_DIGITS: Style = JERSEY10.at(4);
 /// Small labels (the app's 3x5 font).
 const LABEL: Style = SMALL.at(1);
+/// Status screen titles.
+const TITLE: Style = JERSEY10.at(2);
 
 /// Things every screen shows or needs.
 #[derive(Clone, Debug)]
@@ -35,6 +38,9 @@ pub struct Common {
     pub now: DateTime,
     /// Battery level in percent, when a battery is fitted.
     pub battery: Option<u8>,
+    /// No Wi-Fi: a small crossed-out Wi-Fi sign in the top right corner (the screens keep
+    /// running; there is no screen of its own for it).
+    pub offline: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -80,18 +86,35 @@ pub struct CalendarData {
     pub appointments: Vec<Appointment>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Status {
     /// Never set up: asks to be plugged into a PC.
-    PlugIn,
-    Connecting,
-    NoWifi,
+    Hello,
+    /// Plugged into a PC without the app: open the display's drive and run Setup.
+    Install,
+    /// The app found the display and its setup window is open.
+    Setup,
+    /// Joining a Wi-Fi network (its name, when known).
+    Connecting { network: String },
+    /// New firmware going on, 0..1.
+    Update { progress: f32 },
 }
 
-fn battery(f: &mut Frame, c: &Common, x: i32, y: i32) {
+/// The top right corner: the battery (when fitted) at the right edge `right`, the no-Wi-Fi sign
+/// left of it. Returns the x where the corner starts (`right` when it is empty).
+fn corner(f: &mut Frame, c: &Common, right: i32, y: i32) -> i32 {
+    let mut x = right;
     if let Some(p) = c.battery {
+        x -= 22;
         icons::battery(f, x, y, p);
+        x -= 6;
     }
+    if c.offline {
+        x -= 16;
+        icons::no_wifi(f, x, y);
+        x -= 6;
+    }
+    x
 }
 
 /// Clock draft B: greeting across the top, the character on the left, time and the day's
@@ -106,9 +129,9 @@ pub fn clock(d: &ClockData) -> Frame {
         sprite.draw(&mut f, 2, 96, 2);
     }
     // A long nickname is shortened rather than running into the battery or off the screen.
-    let greeting = BODY.fit(&lang.greeting(c.now.hour, &d.nickname), 340);
+    let room = corner(&mut f, c, 388, 14) - 12;
+    let greeting = BODY.fit(&lang.greeting(c.now.hour, &d.nickname), room);
     BODY.draw(&mut f, &greeting, 12, 12, true);
-    battery(&mut f, c, 366, 14);
 
     let x = 212;
     CLOCK_DIGITS.draw(&mut f, &hm(c.now.hour, c.now.minute), x, 48, true);
@@ -146,9 +169,8 @@ pub fn clock(d: &ClockData) -> Frame {
 /// Month and year with the time across the top of a screen.
 fn top_bar(f: &mut Frame, c: &Common, title: &str) {
     BODY.draw(f, title, 12, 10, true);
-    let right = if c.battery.is_some() { 360 } else { 388 };
+    let right = corner(f, c, 388, 12);
     BODY.draw_right(f, &hm(c.now.hour, c.now.minute), right, 10, true);
-    battery(f, c, 366, 12);
     f.hline(12, 30, 376, true);
 }
 
@@ -224,22 +246,62 @@ fn appointment_list(f: &mut Frame, d: &CalendarData, x: i32, mut y: i32, w: i32,
     }
 }
 
-/// The board's own screens: not set up yet, connecting, no Wi-Fi.
-pub fn status(s: Status, c: &Common) -> Frame {
+/// What a status screen shows.
+#[derive(Clone, Debug)]
+pub struct StatusData {
+    pub common: Common,
+    pub status: Status,
+    /// The user's character, for the setup screen (the laptop stands in without it).
+    pub character: Option<Sprite>,
+}
+
+/// The board's own screens (layout A, decided 2026-12-08): a picture at the top, the title and a
+/// short text centred below; the time top right once the board has been set up.
+pub fn status(d: &StatusData) -> Frame {
     let mut f = Frame::new();
+    let c = &d.common;
     let t = c.lang.texts();
-    let (title, hint) = match s {
-        Status::PlugIn => (t.plug_in, Some(t.plug_in_hint)),
-        Status::Connecting => (t.connecting, None),
-        Status::NoWifi => (t.no_wifi, Some(t.no_wifi_hint)),
+    let (title, text, set_up) = match &d.status {
+        Status::Hello => (t.hello.0, String::from(t.hello.1), false),
+        Status::Install => (t.install.0, String::from(t.install.1), false),
+        Status::Setup => (t.setup.0, String::from(t.setup.1), false),
+        Status::Connecting { network } if !network.is_empty() => (t.connecting, format!("{} {network}", t.connecting_to), true),
+        Status::Connecting { .. } => (t.connecting, String::new(), true),
+        Status::Update { .. } => (t.update.0, String::from(t.update.1), true),
     };
-    let big = JERSEY10.at(2);
-    let cy = HEIGHT / 2;
-    big.draw_centered(&mut f, title, WIDTH / 2, cy - big.cap() - 4, true);
-    if let Some(h) = hint {
-        BODY.draw_centered(&mut f, h, WIDTH / 2, cy + 10, true);
+    if set_up {
+        BODY.draw_right(&mut f, &hm(c.now.hour, c.now.minute), 390, 10, true);
+        corner(&mut f, c, 388, 30);
     }
-    battery(&mut f, c, 366, 14);
+    // The picture, at twice its size.
+    let mut y = 48;
+    let icon = match &d.status {
+        Status::Hello => Some(status_icons::LAPTOP),
+        Status::Install => Some(status_icons::USB_STICK),
+        Status::Connecting { .. } => Some(status_icons::OWL),
+        Status::Update { .. } => Some(status_icons::RUNE),
+        Status::Setup => if d.character.is_some() { None } else { Some(status_icons::LAPTOP) },
+    };
+    if let Some(icon) = icon {
+        let (w, h) = (icon[0].len() as i32, icon.len() as i32);
+        icons::draw(&mut f, icon, WIDTH / 2 - w, y, 2);
+        y += h * 2 + 18;
+    } else if let Some(sprite) = &d.character {
+        let w = sprite.width.min(scene::DESK_FRAME_W);
+        sprite.draw_frame(&mut f, 0, w, WIDTH / 2 - w, y, 2);
+        y += sprite.height * 2 + 18;
+    }
+    TITLE.draw_centered(&mut f, title, WIDTH / 2, y, true);
+    y += TITLE.cap() + 16;
+    // Lines of about equal length rather than one long line and a short one.
+    let lines = ((BODY.width(&text) + 339) / 340).max(1);
+    for line in wrap(BODY, &text, (BODY.width(&text) / lines + 24).min(340), 3) {
+        BODY.draw_centered(&mut f, &line, WIDTH / 2, y, true);
+        y += BODY.cap() + 9;
+    }
+    if let Status::Update { progress } = d.status {
+        icons::progress(&mut f, 100, y + 4, 200, 12, progress);
+    }
     f
 }
 
@@ -448,9 +510,7 @@ pub fn music(d: &MusicData) -> Frame {
         f.frame(99, 3, 202, 202);
     }
     BODY.draw_right(&mut f, &hm(d.common.now.hour, d.common.now.minute), 390, 10, true);
-    if let Some(p) = d.common.battery {
-        icons::battery(&mut f, 366, 26, p);
-    }
+    corner(&mut f, &d.common, 388, 26);
 
     let (bx, by, bw, bh) = (18, 162, 364, 128);
     f.rect(bx, by, bw, bh, true);
@@ -499,7 +559,7 @@ mod tests {
     use alloc::vec;
 
     fn common(lang: Lang) -> Common {
-        Common { lang, now: DateTime { date: Date::new(2026, 12, 6), hour: 14, minute: 47 }, battery: None }
+        Common { lang, now: DateTime { date: Date::new(2026, 12, 6), hour: 14, minute: 47 }, battery: None, offline: false }
     }
 
     fn clock_data() -> ClockData {
@@ -550,6 +610,31 @@ mod tests {
         let f = clock(&d);
         // Nothing of the greeting reaches the battery.
         assert!(f.ink_bounds(354, 8, 10, 18).is_none());
+        // Nor the no-Wi-Fi sign next to it.
+        d.common.offline = true;
+        let f = clock(&d);
+        assert!(f.ink_bounds(339, 8, 5, 18).is_none());
+        assert!(f.ink_bounds(344, 14, 16, 11).is_some(), "the sign is drawn");
+    }
+
+    #[test]
+    fn status_screens_keep_their_text_on_screen() {
+        let statuses = [
+            Status::Hello,
+            Status::Install,
+            Status::Setup,
+            Status::Connecting { network: "EIN SEHR LANGER NETZWERKNAME".into() },
+            Status::Connecting { network: String::new() },
+            Status::Update { progress: 0.5 },
+        ];
+        for lang in [Lang::De, Lang::En] {
+            for s in &statuses {
+                let f = status(&StatusData { common: common(lang), status: s.clone(), character: None });
+                // Below the time in the corner.
+                let (x0, _, x1, y1) = f.ink_bounds(0, 40, WIDTH, crate::frame::HEIGHT - 40).expect("drawn");
+                assert!(x0 >= 20 && x1 <= WIDTH - 20 && y1 < crate::frame::HEIGHT - 10, "{s:?} {lang:?}: {x0}..{x1}, bottom {y1}");
+            }
+        }
     }
 
     #[test]
@@ -578,7 +663,7 @@ mod view_tests {
     use super::*;
 
     fn common() -> Common {
-        Common { lang: Lang::De, now: DateTime { date: Date::new(2026, 12, 7), hour: 14, minute: 5 }, battery: None }
+        Common { lang: Lang::De, now: DateTime { date: Date::new(2026, 12, 7), hour: 14, minute: 5 }, battery: None, offline: false }
     }
 
     fn academy_data(pose: Pose, ritual: Option<u32>) -> AcademyData {

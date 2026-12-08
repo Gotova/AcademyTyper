@@ -81,6 +81,7 @@ signed with it. Apps installed before the update button existed need the new ins
 | `src/scene.ts` | The room scene: background, desk character, furniture, aura |
 | `src/principal.ts` | The principal NPC in her office (reads, paces, glares at typing) |
 | `src/full.ts`, `src/mini.ts` | Full mode and small mode |
+| `tools/status-icons.mjs` | Writes the status screens' pictures (`crates/desk-render/src/status_icons.rs`) from `art/status-icons` and the rune circle |
 | `tools/desk-fonts.mjs` | Writes the display fonts (`crates/desk-render/src/fonts.rs`) from `art/fonts/glyphs.json` and `src/font.ts` |
 
 ## Testing switches (debug builds only)
@@ -93,6 +94,7 @@ signed with it. Apps installed before the update button existed need the new ins
   - `SCENE=<character>@<location>` shows that character and room (e.g. `aster@office`) without unlocking anything.
   - `SETTINGS=<section>` opens the settings window scrolled to a section (e.g. `calendars`).
   - `DESK=<view>` opens the settings window with the display preview on that view (`clock`, `calendar`,
-    `academy`, `music`).
+    `academy`, `music`, or a status screen: `hello`, `install`, `setup`, `connecting`, `update`).
+  - `SETUP=1` opens the display's setup window.
 - `ACADEMYTYPER_COUNT_INJECTED=1` also counts software-generated keystrokes, so scripts can type.
 - `ACADEMYTYPER_WEBVIEW_ARGS="..."` adds extra WebView2 arguments for memory experiments.

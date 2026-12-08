@@ -23,13 +23,14 @@ pub mod rules;
 pub mod scene;
 pub mod screens;
 pub mod sprite;
+pub mod status_icons;
 pub mod text;
 pub mod zone;
 
 pub use date::{Date, DateTime, add_days, civil_from_days, local_from_unix};
 pub use frame::{Frame, HEIGHT, WIDTH};
 pub use ics::{Calendar, upcoming};
-pub use screens::{AcademyData, Appointment, Assignment, CalendarData, ClockData, Common, MusicData, Status, WeatherNow, academy, calendar, clock, music, status};
+pub use screens::{AcademyData, Appointment, Assignment, CalendarData, ClockData, Common, MusicData, Status, StatusData, WeatherNow, academy, calendar, clock, music, status};
 pub use rules::Screen;
 pub use text::Lang;
 pub use zone::{Transition, Zone};

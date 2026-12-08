@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions for the full and small mode windows, the settings window and the update window",
-  "windows": ["full", "mini", "settings", "update"],
+  "description": "Permissions for the full and small mode windows, the settings and setup windows and the update window",
+  "windows": ["full", "mini", "settings", "update", "setup"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

@@ -33,6 +33,33 @@ pub fn battery(f: &mut Frame, x: i32, y: i32, percent: u8) {
     }
 }
 
+/// The Wi-Fi sign, 15 x 11 pixels.
+const WIFI: Icon = &[
+    "....#######....",
+    "..##.......##..",
+    ".#...........#.",
+    "#....#####....#",
+    "...##.....##...",
+    "..#.........#..",
+    "......###......",
+    ".....#...#.....",
+    "...............",
+    "......###......",
+    "......###......",
+];
+
+/// "No Wi-Fi": the Wi-Fi sign with a stroke through it (top right to bottom left, with a paper
+/// edge so it stays readable), 16 x 11 pixels.
+pub fn no_wifi(f: &mut impl Canvas, x: i32, y: i32) {
+    draw(f, WIFI, x, y, 1);
+    for j in 0..11 {
+        let sx = x + 13 - j * 13 / 10;
+        f.rect(sx - 1, y + j, 1, 1, false);
+        f.rect(sx + 2, y + j, 1, 1, false);
+        f.rect(sx, y + j, 2, 1, true);
+    }
+}
+
 /// A framed bar, filled solid up to `fraction` and dotted for the rest.
 pub fn progress(f: &mut Frame, x: i32, y: i32, w: i32, h: i32, fraction: f32) {
     f.frame(x, y, w, h);

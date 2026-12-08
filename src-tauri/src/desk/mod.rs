@@ -21,7 +21,7 @@ use chrono::{Datelike, Local, Timelike};
 use desk_render::scene::Pose;
 use desk_render::sprite::Sprite;
 use desk_render::rules::{self, Screen};
-use desk_render::{AcademyData, Appointment, Assignment, CalendarData, ClockData, Common, Date, DateTime, Frame, Lang, MusicData, WeatherNow};
+use desk_render::{AcademyData, Appointment, Assignment, CalendarData, ClockData, Common, Date, DateTime, Frame, Lang, MusicData, Status, StatusData, WeatherNow};
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::{self, Sender};
 use tauri::{AppHandle, Emitter, Manager};
@@ -46,8 +46,6 @@ pub struct DeskSettings {
     /// "HH:MM" from when it is night on the display (sleeping character, moon), and until when.
     pub night_from: String,
     pub night_to: String,
-    /// Sound volume on the display, 0-100.
-    pub volume: u8,
     /// Every nickname known on the display (each keeps its own progress there); the nickname
     /// above is this PC's.
     pub profiles: Vec<String>,
@@ -73,7 +71,6 @@ impl Default for DeskSettings {
             show_goal_markers: true,
             night_from: rules::NIGHT_FROM.into(),
             night_to: rules::NIGHT_TO.into(),
-            volume: 60,
             profiles: Vec::new(),
             show_preview: false,
         }
@@ -96,12 +93,18 @@ pub enum View {
     Calendar,
     Academy,
     Music,
+    /// The board's own status screens, to look at in the preview.
+    Hello,
+    Install,
+    Setup,
+    Connecting,
+    Update,
 }
 
 impl View {
     fn fixed(self) -> Option<Screen> {
         match self {
-            View::Auto => None,
+            View::Auto | View::Hello | View::Install | View::Setup | View::Connecting | View::Update => None,
             View::Clock => Some(Screen::Clock),
             View::Calendar => Some(Screen::Calendar),
             View::Academy => Some(Screen::Academy),
@@ -224,6 +227,10 @@ fn refresh(app: &AppHandle) -> bool {
     weather_due || calendar_due
 }
 
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
 fn now_local() -> DateTime {
     let n = Local::now();
     DateTime { date: Date::new(n.year(), n.month() as u8, n.day() as u8), hour: n.hour() as u8, minute: n.minute() as u8 }
@@ -258,11 +265,25 @@ pub fn render(app: &AppHandle, view: View) -> Frame {
     let night = rules::is_night(now, &settings.night_from, &settings.night_to);
     let game = crate::game::view(&core.data.progress, &core.data.ritual);
     let since_word = core.last_word_at.map(|t| t.elapsed().as_secs());
+    let wifi_name = core.data.wifi.as_ref().map(|w| w.ssid.to_uppercase()).unwrap_or_default();
     let (today, goal, lifetime, upgrades) = (core.today() as u64, core.data.settings.daily_goal as u64, core.data.progress.lifetime(), game.upgrades.clone());
     drop(core);
-    let common = Common { lang, now, battery: None };
+    let common = Common { lang, now, battery: None, offline: false };
     let music_playing = cache.lock().unwrap().music.as_ref().is_some_and(|m| m.playing);
 
+    let status = match view {
+        View::Hello => Some(Status::Hello),
+        View::Install => Some(Status::Install),
+        View::Setup => Some(Status::Setup),
+        View::Connecting => Some(Status::Connecting { network: wifi_name }),
+        // The bar fills up every 6 seconds in the preview.
+        View::Update => Some(Status::Update { progress: (now_ms() % 6000) as f32 / 6000.0 }),
+        _ => None,
+    };
+    if let Some(status) = status {
+        let character = sprite_at(app, &cache, &format!("sprites/characters/{}_idle.png", game.character));
+        return desk_render::status(&StatusData { common, status, character });
+    }
     let screen = view.fixed().unwrap_or_else(|| rules::auto_screen(since_word, game.ritual.is_some(), music_playing));
     match screen {
         Screen::Calendar => {
@@ -273,7 +294,7 @@ pub fn render(app: &AppHandle, view: View) -> Frame {
             let art = academy::scene_art(&game.location, &game.character, &upgrades, |p| sprite_at(app, &cache, p));
             // Asleep: the display zooms in (also during a ritual).
             let asleep = rules::asleep(since_word);
-            let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+            let ms = now_ms();
             let ritual_left = game.ritual.as_ref().map(|r| (r.started + crate::game::RITUAL_SECS).saturating_sub(crate::game::unix_now()) as u32);
             desk_render::academy(&AcademyData {
                 common,
@@ -389,7 +410,7 @@ mod academy_view {
         for pose in [Pose::Writing, Pose::Asleep] {
             for frame in [0u32, 1, 7, 8, 13, 1_000_000, u32::MAX] {
                 let d = AcademyData {
-                    common: Common { lang: Lang::De, now: DateTime { date: Date::new(2026, 12, 7), hour: 14, minute: 5 }, battery: None },
+                    common: Common { lang: Lang::De, now: DateTime { date: Date::new(2026, 12, 7), hour: 14, minute: 5 }, battery: None, offline: false },
                     room_name: academy::room_name("dorm"),
                     art: art.clone(),
                     pose,

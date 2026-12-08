@@ -18,7 +18,7 @@ display library and the PC side) are built and checked on the PC (see 10).
 - Real-time clock chip; a rechargeable PH1.0 backup battery for it is optional.
 - 18650 battery holder, so a battery can be added later. Battery use is not a concern: it would stay charged.
 - Buttons: KEY (free to use), BOOT and PWR.
-- Temperature and humidity sensor and a speaker header.
+- Temperature and humidity sensor and a speaker header (unused: the display makes no sounds, 3.7).
 - Two microphones: **never used** (see the note at the top).
 
 ---
@@ -152,8 +152,9 @@ student asleep at night on the clock screen.
 
 ### 3.7 Sounds
 
-- Each event gets its own short sound: daily goal reached, ritual finished, rank-up, assignment finished.
-- A volume setting; no quiet hours.
+- **No sounds (decided 2026-12-08).** AcademyTyper helps with writing in a playful way, and a sound in the middle of a
+  sentence would break the concentration it is meant to support. Events show on the screen only. (Drafts that were
+  tried: synthesized chiptune, bell and magic sounds, and Kenney's "Music Jingles"; none fitted.)
 
 ---
 
@@ -238,9 +239,19 @@ Findings from the discussion, to check against once the boards arrive.
 
 ## 7. Still open
 
-- What the sounds should sound like (3.7).
-- The look of the status screens (plug in, connecting, no Wi-Fi); they exist as first drafts.
-- The setup screens in the app for a newly plugged-in board.
+
+
+**Decided 2026-12-08 (phase 6, drafts in art/review/phase6.html):**
+- **Status screens, layout A:** picture at the top (PixelLab icons at 2x), title in Jersey 10 at 2x, text centred
+  below, the time top right once known. Six states: "HALLO!" (never set up, laptop with cable), "FAST GESCHAFFT"
+  (plugged into a PC without the app: open the drive and run Setup, USB stick), "EINRICHTUNG" (setup running on the
+  PC, **the user's own apprentice**), "VERBINDE ..." (joining Wi-Fi, **the owl carrying a letter**), "UPDATE" (rune circle with a progress bar,
+  "do not unplug").
+- **No Wi-Fi is not a screen of its own:** the idle screens keep running and show a crossed-out Wi-Fi sign top right.
+- **Setup in the app, way 1:** a window of its own opens when a new board is plugged in, five steps, all but the
+  first can be skipped: 1 language and profile ("Bist du Alex? 12.345 Wörter" or a new nickname), 2 Wi-Fi (take over
+  this PC's network or pick one), 3 weather place, 4 calendars (the same list as in the settings: name, link, add,
+  edit, delete), 5 done ("the app now starts in tray mode while the display is plugged in").
 
 ---
 
@@ -258,11 +269,11 @@ not been tried on a board yet.
 - [ ] KEY button: short and long press
 - [ ] Real-time clock: read and set the time
 - [ ] Temperature and humidity sensor
-- [ ] Speaker: play short sounds
 - [ ] Store settings and Wi-Fi networks on the board
 - [ ] Two program slots, so a failed update falls back to the old program
-- [ ] Status screens: "Plug me into a PC to set up", "Connecting…", "No Wi-Fi" — *built on PC as first drafts,
-      look still open*
+- [ ] Status screens in layout A (see 7): hello, almost done (install from the drive), setup, connecting (owl),
+      update; no Wi-Fi as a sign on the idle screens — *built on PC (`status()`, `Common.offline`, shown in the
+      settings preview), waiting for the board*
 
 ### 8.2 Connection
 
@@ -323,9 +334,6 @@ Focus ritual
 Buttons
 - [ ] KEY short press: switch between clock and calendar (no menu on the board)
 
-Sounds
-- [ ] A different sound for each event: daily goal reached, ritual finished, rank-up, assignment finished
-- [ ] Volume setting (the slider in the settings is built on PC)
 
 Battery
 - [ ] Battery level in a corner, once a battery is fitted
@@ -338,7 +346,8 @@ Settings
 
 - [ ] The board shows up as a USB drive with the AcademyTyper installer on it
 - [ ] Test: no "Windows protected your PC" warning when installing from the board's drive
-- [ ] Setup in the app when a new board is plugged in for the first time (Wi-Fi, calendar, weather location)
+- [ ] Setup window in the app when a new board is plugged in (way 1, five steps, see 7) — *built on PC, opened from
+      the settings for now; opening by itself needs the link (phase 4)*
 - [ ] The app updates the board's program: over USB first, later over Wi-Fi. The firmware ships inside the app's
       update (GitHub releases, see README), so one "Install" button in the settings updates both
 
@@ -381,18 +390,19 @@ order or twice gives the same result, so offline PCs simply sync whenever they c
 - [ ] Pixel font(s) sized for the display — *built on PC (Jersey 10 and the small font), waiting for the board*
 - [ ] Icons: weather, temperature, humidity, feather, battery, play / pause (*built on PC, waiting for the board*);
       Wi-Fi still to draw
-- [ ] Pictures for the status screens
+- [ ] Pictures for the status screens (PixelLab drafts chosen: laptop with cable, USB stick, the user's apprentice, owl with
+      a letter, crossed-out Wi-Fi, rune circle)
 
 ---
 
 ## 9. Ideas
 
-Accepted (now in the checklist): different sounds per event with a volume setting (no quiet hours), battery level,
+Accepted (now in the checklist): battery level,
 reset from the settings (click twice), and **several PCs sharing one progress stored on the board** (8.6). "The
 higher state wins" for the whole state would lose words when two PCs typed since the last sync and undo purchases,
 so each device keeps its own counters and only those are compared (8.6).
 
-Dropped (2026-12-08): idle characters (asleep, with headphones) and the music picture with the character.
+Dropped (2026-12-08): sounds and the volume setting (3.7); idle characters (asleep, with headphones) and the music picture with the character.
 
 Rejected: starting a ritual by holding KEY (KEY is for navigation), appointment reminder banners (the calendar view
 is enough), night mode and morning summary, study group, backup on the display, fresh-air hint, quiet meter
@@ -426,8 +436,8 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
 | 2 | PC app: data for the screens (words, goal, goal days, nickname, language), weather (Open-Meteo), calendar links, music from Windows' media controls, switching rule, preview, settings | no |
 | 3 | Progress kept per device so PCs and the board can merge it, moving existing saves over | no |
 | 4 | Link to the board: USB message protocol, finding the board, Wi-Fi setup over USB, Wi-Fi link | partly |
-| 5 | Board firmware: display driver, drawing with the shared library, clock chip, sensor, sound, Wi-Fi, internet time, calendar / weather / Spotify, updates, USB drive with the installer | yes |
-| 6 | Designs still to draft with the user first: status screens, setup screens in the app | no |
+| 5 | Board firmware: display driver, drawing with the shared library, clock chip, sensor, Wi-Fi, internet time, calendar / weather / Spotify, updates, USB drive with the installer | yes |
+| 6 | Designs drafted with the user and built: status screens, setup window in the app (no sounds) | no |
 
 ### Progress
 
@@ -442,5 +452,8 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
   "Reset the display".
 - **Phase 3 done** (2026-12-08): progress is kept per device in `crates/progress` (8.6); the app's save is
   version 2, older saves convert on first start. Merging is built and tested; it is used once the board is linked.
-- **Next:** phase 6 (status and setup screens, sounds) with the user, and phase 4 (the USB link) when the boards
+- **Phase 6 done** (2026-12-08, see 7): status screens in layout A and the no-Wi-Fi sign built into
+  `crates/desk-render` (previews in the settings and `cargo run --example preview`), the setup window in five steps
+  built in the app, no sounds.
+- **Next:** phase 4 (the USB link) when the boards
   arrive (2026-12-10).

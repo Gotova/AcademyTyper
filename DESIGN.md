@@ -346,8 +346,9 @@ The settings have their own window (since 2026-12-07; too much for the small pix
 (draft P) and follows the desk display's language (German by default, English), unlike the rest of AcademyTyper.
 
 - **Desk display preview** at the top, behind a switch (off by default): exactly what the board would show, with
-  buttons for Automatic, Clock, Calendar, AcademyTyper and Music. Music on the PC is only followed while this window
-  is open with the preview on (only the preview uses it until the board exists).
+  buttons for Automatic, Clock, Calendar, AcademyTyper and Music, and a smaller row for the board's status screens
+  (new, no app, setup, connecting, update). Music on the PC is only followed while this window is open with the
+  preview on (only the preview uses it until the board exists).
 - Every section has a **red reset button with a bin icon** right of its heading; it resets that section. Resets and
   deletes share one "click twice" rule: the first click arms the button for 4 s and says so, a second click does it.
 - Each section redraws on its own, so nothing typed in another section is lost.
@@ -358,7 +359,7 @@ Sections:
 - **Profile:** the nickname the display greets with, and the profiles on the display (each keeps its own progress
   there, see DESK_DISPLAY.md 3.5): a click picks this PC's, "+ New profile" adds one.
 - **Desk display:** preview switch · language (Deutsch / English) · night times (default 21:00 to 07:00: sleeping
-  character, moon instead of sun) · goal markers in the calendar · sound volume.
+  character, moon instead of sun) · goal markers in the calendar.
 - **Wi-Fi:** a dropdown of nearby networks scanned by the PC (5 GHz-only networks are greyed out: the display can't
   use them), "Other network" to type a name, a password field, and a button that takes over this PC's network
   **only when pressed**, never automatically. "Send to display" stays disabled until the board is linked.
@@ -372,6 +373,10 @@ Sections:
 - **App** (no reset button): the installed version and **Check for updates**. When GitHub has a newer release it
   says "0.2.0 is out" with **Install**: the app downloads it, checks its signature, saves, and the installer closes
   the app, installs over it and starts it again. The app never looks by itself (decided 2026-12-08).
+- **Setup window** for a desk display ("setup" window, the same page as the settings): five steps, all but the first
+  can be skipped: language and profile, Wi-Fi, weather place, calendars (the settings' list), done. No reset buttons;
+  back / skip / next at the bottom, "Let's go" closes it. Opened by "Start setup" in the Desk display section; once
+  the board is linked (phase 4) it also opens by itself when a new display is plugged in.
 - **Update window** (src/update.ts, 128 × 88 pixels at 2x, always on top): while the update downloads it shows the
   rune circle (`public/sprites/ui/rune.png`, PixelLab) with a light sweeping round it (a 60° wedge drawn inverted,
   30° per step), "UPDATING", a progress bar and "DOWNLOADING 45%" / "INSTALLING". The installer itself runs silently

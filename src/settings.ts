@@ -11,7 +11,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type Settings, debugEnv, fmt, getSnapshot, onStats, updateSettings } from "./api";
 
-type View = "auto" | "clock" | "calendar" | "academy" | "music" | "hello" | "install" | "setup" | "connecting" | "update";
+type View = "auto" | "clock" | "calendar" | "academy" | "music" | "hello" | "install" | "setup" | "connecting" | "update" | "ritual" | "ritualEnd";
 type Lang = "de" | "en";
 
 interface Place {
@@ -74,6 +74,7 @@ const DE = {
   newProfile: "+ Neues Profil", add: "Hinzufügen", removeProfile: "Profil entfernen",
   desk: "Display", showPreview: "Vorschau anzeigen", showPreviewHint: "Oben in diesem Fenster.",
   viewAuto: "Automatisch", viewClock: "Uhr", viewCalendar: "Kalender", viewMusic: "Musik",
+  ritualScreens: "Ritual:", rtFocus: "Fokus", rtEnd: "Ende",
   statusScreens: "Status:", stHello: "Neu", stInstall: "Ohne App", stSetup: "Einrichtung", stConnecting: "Verbinde", stUpdate: "Update",
   language: "Sprache", languageHint: "Für das Display und diese Einstellungen.",
   night: "Nacht", nightHint: "Die Figur schläft, der Mond ersetzt die Sonne.", from: "von", to: "bis",
@@ -124,6 +125,7 @@ const EN: Texts = {
   newProfile: "+ New profile", add: "Add", removeProfile: "Remove profile",
   desk: "Desk display", showPreview: "Show the preview", showPreviewHint: "At the top of this window.",
   viewAuto: "Automatic", viewClock: "Clock", viewCalendar: "Calendar", viewMusic: "Music",
+  ritualScreens: "Ritual:", rtFocus: "Focus", rtEnd: "End",
   statusScreens: "Status:", stHello: "New", stInstall: "No app", stSetup: "Setup", stConnecting: "Connecting", stUpdate: "Update",
   language: "Language", languageHint: "For the display and these settings.",
   night: "Night", nightHint: "The character sleeps, the moon replaces the sun.", from: "from", to: "to",
@@ -315,7 +317,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   const debugView = await debugEnv("desk");
   if (debugView) {
     desk.showPreview = true;
-    if (["clock", "calendar", "academy", "music", "hello", "install", "setup", "connecting", "update"].includes(debugView)) view = debugView as View;
+    if (["clock", "calendar", "academy", "music", "hello", "install", "setup", "connecting", "update", "ritual", "ritualEnd"].includes(debugView)) view = debugView as View;
   }
 
   const t = () => (desk.language === "en" ? EN : DE);
@@ -386,8 +388,9 @@ export async function startSettings(root: HTMLElement): Promise<void> {
       if (!desk.showPreview) return "";
       const views: [View, string][] = [["auto", T.viewAuto], ["clock", T.viewClock], ["calendar", T.viewCalendar], ["academy", "AcademyTyper"], ["music", T.viewMusic]];
       const statuses: [View, string][] = [["hello", T.stHello], ["install", T.stInstall], ["setup", T.stSetup], ["connecting", T.stConnecting], ["update", T.stUpdate]];
+      const rituals: [View, string][] = [["ritual", T.rtFocus], ["ritualEnd", T.rtEnd]];
       const chips = (list: [View, string][]) => list.map(([v, name]) => chip(`view:${v}`, name, v === view)).join("");
-      return `<div class="preview"><canvas width="${W}" height="${H}"></canvas><div class="ctrl" style="justify-content:center">${chips(views)}</div><div class="ctrl small" style="justify-content:center">${T.statusScreens} ${chips(statuses)}</div></div>`;
+      return `<div class="preview"><canvas width="${W}" height="${H}"></canvas><div class="ctrl" style="justify-content:center">${chips(views)}</div><div class="ctrl small" style="justify-content:center">${T.ritualScreens} ${chips(rituals)} &nbsp; ${T.statusScreens} ${chips(statuses)}</div></div>`;
     },
 
     writing: (T) => section("writing", T.writing, [

@@ -97,6 +97,8 @@ signed with it. Apps installed before the update button existed need the new ins
 | `src/scene.ts` | The room scene: background, desk character, furniture, aura |
 | `src/principal.ts` | The principal NPC in her office (reads, paces, glares at typing) |
 | `src/full.ts`, `src/mini.ts` | Full mode and small mode |
+| `src/ritual.ts` | The focus ritual on screen: runes, focus view, shockwave, the ritual's numbers (full mode, small mode, spellbook) |
+| `crates/desk-render/src/ritual.rs` | The same on the desk display |
 | `tools/status-icons.mjs` | Writes the status screens' pictures (`crates/desk-render/src/status_icons.rs`) from `art/status-icons` and the rune circle |
 | `tools/desk-fonts.mjs` | Writes the display fonts (`crates/desk-render/src/fonts.rs`) from `art/fonts/glyphs.json` and `src/font.ts` |
 
@@ -110,7 +112,11 @@ signed with it. Apps installed before the update button existed need the new ins
   - `SCENE=<character>@<location>` shows that character and room (e.g. `aster@office`) without unlocking anything.
   - `SETTINGS=<section>` opens the settings window scrolled to a section (e.g. `calendars`).
   - `DESK=<view>` opens the settings window with the display preview on that view (`clock`, `calendar`,
-    `academy`, `music`, or a status screen: `hello`, `install`, `setup`, `connecting`, `update`).
+    `academy`, `music`, the ritual's `ritual` and `ritualEnd`, or a status screen: `hello`, `install`, `setup`,
+    `connecting`, `update`).
   - `SETUP=1` opens the display's setup window.
 - `ACADEMYTYPER_COUNT_INJECTED=1` also counts software-generated keystrokes, so scripts can type.
+- `ACADEMYTYPER_NO_KEYBOARD=1` leaves the keyboard alone: Windows hands background keys to one app only, so a
+  test copy would otherwise take them from the installed app.
+- `ACADEMYTYPER_DEBUG_RITUAL=<seconds>` makes a focus ritual that long (at least 10), to try its end quickly.
 - `ACADEMYTYPER_WEBVIEW_ARGS="..."` adds extra WebView2 arguments for memory experiments.

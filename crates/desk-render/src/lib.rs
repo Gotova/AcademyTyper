@@ -20,6 +20,7 @@ pub mod frame;
 pub mod ics;
 pub mod panel;
 pub mod icons;
+pub mod ritual;
 pub mod rules;
 pub mod scene;
 pub mod screens;

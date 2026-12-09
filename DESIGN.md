@@ -85,7 +85,8 @@ tray menu.
 - **After 2 min without typing** it fades out completely.
 - The next counted keystroke brings it straight back.
 - Ignores the mouse while faded out, so it never blocks clicks.
-- During a focus ritual, tiny runes float up on both sides of the numbers (hidden when the number is too wide to leave room).
+- During a focus ritual it shows the **time left** instead of the words (and doesn't fade out), with tiny runes
+  floating up on both sides. When the ritual is complete a small shockwave turns it back into the word counter.
 
 ### 3.3 Tray mode
 - No window at all. A tray icon with a progress ring and a tooltip showing today's count.
@@ -155,7 +156,7 @@ inside it (shown only when a section has more than one):
 | Section | Pages |
 |---|---|
 | Assignments | Pick · Shelf |
-| Focus ritual | Ritual · Places |
+| Focus ritual | Ritual · Ritual log · Places |
 | Stats | Overview · Calendar · Streaks · Keys |
 | Upgrades | (one page) |
 | Characters | (one page) |
@@ -259,15 +260,27 @@ Only these characters and the principal (§7.2) come from the D&D campaign. No o
 ## 7. Focus ritual
 
 - Started **manually** from the Ritual page in the spellbook. Lasts **exactly 60 minutes** and can't be paused.
-- During the ritual:
-  - Little runes rise from the open book (runes only, no circle; decided).
-  - The bottom strip gets a RITUAL view with the countdown.
-  - In small mode, tiny runes float up beside the numbers.
-- Idle rules:
-  - After 2 min without typing, the candles flicker as a warning.
-  - After 5 min without typing, the ritual breaks and the bonus is lost.
+- **During the ritual** (decided 2026-12-09, a moment to focus): full mode shows only the writing student, twice
+  as big and centred, and the time left. No room, no top bar, no footer; the spellbook can't be opened. The only
+  control is a small X that appears while the pointer is over the window: "ABANDON THE RITUAL", a second click
+  abandons it. Small mode shows the time left instead of the words. Tray mode shows nothing.
+- After 5 min without typing, the ritual breaks and the bonus is lost (no warning on screen; the Ritual page says
+  so).
+- **When it is complete:** in full mode a circle spreads from the middle and inverts everything it passes (1.8 s),
+  a short pause, then a second circle uncovers the ritual's numbers (the same on the desk display, see
+  DESK_DISPLAY.md 3.4). They stay 10 seconds; a click skips the shockwave, the next closes them. Small mode plays a
+  small shockwave back to the word counter; tray mode shows nothing.
+- **The numbers** (worked out in Rust, `game::RitualInfo`): words, words per minute, Crowns (its words' plus the
+  bonus), a record if it beat every earlier ritual (words, then best minute, then longest flow; not for the first
+  one), words in each minute as bars, keystrokes, corrections (backspace and delete, in percent of keystrokes),
+  best five minutes, longest flow (the longest stretch without a break of 30 s or more), pauses (breaks of 30 s or
+  more, and the longest), active writing time, words that went to an assignment, average word length, and the room.
+  Keys and letters only count in text fields, like words.
+- **Ritual log** (spellbook, Focus ritual section): every completed ritual, newest first, eleven per page; the
+  selected one's main numbers and minutes on the right, "ALL NUMBERS" shows the full screen. Completed rituals are
+  kept in the shared progress (`ritualLog` per device, so other PCs and the display have them too). Broken or
+  abandoned rituals are not kept anywhere (no negativity). Rituals from before 2026-12-09 only count.
 - A completed ritual gives bonus Crowns and counts toward location unlocks. It does **not** affect the streak.
-- Can be abandoned at any time, which counts as broken.
 
 ### 7.1 Locations (unlocked by completed rituals)
 | Location | Completed rituals |

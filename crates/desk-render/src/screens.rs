@@ -65,6 +65,8 @@ pub struct ClockData {
     pub daily_goal: u64,
     /// The character at the desk: awake by day, asleep at night.
     pub character: Option<Sprite>,
+    /// Snow drifting around the character (Lilian), with the time in milliseconds it falls by.
+    pub snow: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,6 +129,9 @@ pub fn clock(d: &ClockData) -> Frame {
 
     if let Some(sprite) = &d.character {
         sprite.draw(&mut f, 2, 96, 2);
+        if let Some(ms) = d.snow {
+            scene::snow(&mut f, 2, 96, 2, ms);
+        }
     }
     // A long nickname is shortened rather than running into the battery or off the screen.
     let room = corner(&mut f, c, 388, 14) - 12;
@@ -572,6 +577,7 @@ mod tests {
             words_today: 1234,
             daily_goal: 2000,
             character: None,
+            snow: None,
         }
     }
 

@@ -194,17 +194,18 @@ export const hasSnow = (character: string) => SNOWY.has(character);
  * animation frame, so the flakes fall steadily instead of jumping back when a loop restarts.
  * Inverted pixels, so they show on parchment and on dark areas alike.
  */
-function drawSnow(pc: PixelCanvas, x: number, y: number, ms: number): void {
-  const top = y - 4, height = 62, t = ms / 1000;
+export function drawSnow(pc: PixelCanvas, x: number, y: number, ms: number, scale = 1): void {
+  const height = 62, t = ms / 1000;
+  const flip = (px: number, py: number) => pc.invert(x + px * scale, y + py * scale, scale, scale);
   for (let i = 0; i < 7; i++) {
     const speed = 3 + (i % 3); // px per second
     const fall = (t * speed + i * 23) % height;
-    const fx = Math.round(x + 4 + ((i * 37) % 62) + Math.sin(t * 0.6 + i * 1.7) * 3);
-    const fy = Math.round(top + fall);
+    const fx = Math.round(4 + ((i * 37) % 62) + Math.sin(t * 0.6 + i * 1.7) * 3);
+    const fy = Math.round(-4 + fall);
     if (i % 2) {
-      pc.invert(fx, fy, 1, 1);
+      flip(fx, fy);
     } else {
-      pc.invert(fx, fy - 1, 1, 1); pc.invert(fx - 1, fy, 1, 1); pc.invert(fx + 1, fy, 1, 1); pc.invert(fx, fy + 1, 1, 1);
+      flip(fx, fy - 1); flip(fx - 1, fy); flip(fx + 1, fy); flip(fx, fy + 1);
     }
   }
 }

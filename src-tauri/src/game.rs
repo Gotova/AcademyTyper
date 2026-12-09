@@ -7,7 +7,7 @@
 
 use serde::Serialize;
 
-pub use progress::{Current, Finished, Grade, Progress, Subject, Tier, Upgrade, Upgrades};
+pub use progress::{Current, Finished, Grade, Progress, RitualRecord, Subject, Tier, Upgrade, Upgrades};
 
 // ---------------------------------------------------------------------------------------------
 // Ranks (long-term goals, by lifetime words)
@@ -65,6 +65,19 @@ pub const RITUAL_WARN_SECS: u64 = 2 * 60;
 pub const RITUAL_BREAK_SECS: u64 = 5 * 60;
 /// Bonus for completing a ritual.
 pub const RITUAL_CROWNS: u64 = 150;
+/// A break between words this long or longer counts as a pause in the ritual's numbers.
+pub const RITUAL_PAUSE_SECS: u64 = 30;
+
+/// How long a ritual runs. Debug builds only: ACADEMYTYPER_DEBUG_RITUAL=<seconds> shortens it,
+/// to try the end of a ritual without waiting an hour.
+pub fn ritual_secs() -> u64 {
+    if cfg!(debug_assertions)
+        && let Some(secs) = std::env::var("ACADEMYTYPER_DEBUG_RITUAL").ok().and_then(|s| s.parse::<u64>().ok())
+    {
+        return secs.max(10);
+    }
+    RITUAL_SECS
+}
 
 /// Locations as (id, name, completed rituals needed), in unlock order. The id names the
 /// background art (`public/sprites/locations/<id>.png`) and is what the save file stores.
@@ -78,19 +91,41 @@ pub const LOCATIONS: [(&str, &str, u32); 7] = [
     ("office", "Principal's office", 200),
 ];
 
-/// A running ritual (on this PC only). Times are Unix seconds so it survives restarts.
-#[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
+/// A running ritual (on this PC only). Times are Unix seconds so it survives restarts. Besides
+/// the words it collects what the screen after it shows (kept in the save, so a restart loses
+/// nothing).
+#[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Ritual {
     pub started: u64,
     pub last_word: u64,
     pub words: u32,
+    /// Words in each minute from the start.
+    pub per_minute: Vec<u16>,
+    /// Keys pressed in text fields, the corrections among them and the letters.
+    pub keys: u32,
+    pub corrections: u32,
+    pub letters: u32,
+    /// Milliseconds of actual writing (as the day counts it).
+    pub active_ms: u64,
+    /// Pauses (see RITUAL_PAUSE_SECS), the longest, where the current stretch without one
+    /// started, and the longest such stretch (seconds).
+    pub pauses: u32,
+    pub longest_pause: u32,
+    pub flow_from: u64,
+    pub longest_flow: u32,
+    /// Crowns its words earned (thousandths), words that went to an assignment, and
+    /// assignments finished meanwhile.
+    pub crowns_milli: i64,
+    pub assignment_words: u32,
+    pub finished: u32,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "outcome", rename_all = "camelCase")]
 pub enum RitualEnd {
-    Completed { crowns: u64, words: u32 },
+    /// `ritual` is what it collected (also kept in the progress).
+    Completed { crowns: u64, words: u32, ritual: Box<RitualInfo> },
     Broken { words: u32 },
 }
 
@@ -148,13 +183,26 @@ impl Game<'_> {
         if let Some(cur) = current {
             *d.assignment_words.entry(cur.id).or_default() += n;
         }
-        if let Some(r) = self.ritual.as_mut()
-            && now < r.started + RITUAL_SECS {
-                r.words += n;
-                r.last_word = now;
-            }
+        let in_ritual = self.ritual.as_ref().is_some_and(|r| now < r.started + ritual_secs());
+        if in_ritual && let Some(r) = self.ritual.as_mut() {
+            r.count_words(n, now, active_ms, n as i64 * rate, current.is_some());
+        }
         self.p.refresh_goal_days();
-        self.finish_due(day, now)
+        let done = self.finish_due(day, now);
+        if in_ritual && done.is_some() && let Some(r) = self.ritual.as_mut() {
+            r.finished += 1;
+        }
+        done
+    }
+
+    /// Keys pressed in text fields (and the corrections and letters among them), for the
+    /// running ritual's numbers.
+    pub fn ritual_keys(&mut self, keys: u32, corrections: u32, letters: u32, now: u64) {
+        if let Some(r) = self.ritual.as_mut().filter(|r| now < r.started + ritual_secs()) {
+            r.keys += keys;
+            r.corrections += corrections;
+            r.letters += letters;
+        }
     }
 
     /// Finishes the current assignment once all devices' words together reach its size (after
@@ -218,21 +266,26 @@ impl Game<'_> {
         if self.ritual.is_some() {
             return Err(GameError::RitualRunning);
         }
-        *self.ritual = Some(Ritual { started: now, last_word: now, words: 0 });
+        *self.ritual = Some(Ritual { started: now, last_word: now, flow_from: now, ..Ritual::default() });
         Ok(())
     }
 
     /// Ends the ritual when its hour is up (completed) or after a too-long silence (broken).
-    /// Safe to call at any interval: gaps are measured from the last word.
+    /// Safe to call at any interval: gaps are measured from the last word. A completed ritual
+    /// is kept in the progress with everything it collected.
     pub fn check_ritual(&mut self, now: u64) -> Option<RitualEnd> {
         let r = self.ritual.clone()?;
-        let end = r.started + RITUAL_SECS;
+        let secs = ritual_secs();
+        let end = r.started + secs;
         let silent_until = now.min(end);
         let result = if silent_until.saturating_sub(r.last_word) >= RITUAL_BREAK_SECS {
             Some(RitualEnd::Broken { words: r.words })
         } else if now >= end {
-            self.p.device(self.device).rituals += 1;
-            Some(RitualEnd::Completed { crowns: RITUAL_CROWNS, words: r.words })
+            let record = r.record(end, secs, &self.p.character.value, &self.p.location.value);
+            let d = self.p.device(self.device);
+            d.rituals += 1;
+            d.ritual_log.insert(record.started, record.clone());
+            Some(RitualEnd::Completed { crowns: RITUAL_CROWNS, words: r.words, ritual: Box::new(ritual_info(self.p, &record)) })
         } else {
             None
         };
@@ -246,6 +299,108 @@ impl Game<'_> {
         let r = self.ritual.take().ok_or(GameError::NoRitual)?;
         Ok(RitualEnd::Broken { words: r.words })
     }
+}
+
+impl Ritual {
+    /// `n` words at `now` (Unix seconds), with the writing time, Crowns and assignment words they
+    /// brought.
+    fn count_words(&mut self, n: u32, now: u64, active_ms: u64, crowns_milli: i64, to_assignment: bool) {
+        let gap = now.saturating_sub(self.last_word);
+        if self.words == 0 {
+            // Waiting before the first word is getting ready, not a pause.
+            self.flow_from = now;
+        } else if gap >= RITUAL_PAUSE_SECS {
+            self.pauses += 1;
+            self.longest_pause = self.longest_pause.max(gap as u32);
+            self.longest_flow = self.longest_flow.max(self.last_word.saturating_sub(self.flow_from) as u32);
+            self.flow_from = now;
+        }
+        let minute = (now.saturating_sub(self.started) / 60) as usize;
+        if self.per_minute.len() <= minute {
+            self.per_minute.resize(minute + 1, 0);
+        }
+        self.per_minute[minute] = self.per_minute[minute].saturating_add(n.min(u16::MAX as u32) as u16);
+        self.words += n;
+        self.active_ms += active_ms;
+        self.crowns_milli += crowns_milli;
+        if to_assignment {
+            self.assignment_words += n;
+        }
+        self.last_word = now;
+    }
+
+    /// What the completed ritual collected, ending at `end` after `secs`.
+    fn record(&self, end: u64, secs: u64, character: &str, location: &str) -> RitualRecord {
+        let mut pauses = self.pauses;
+        let mut longest_pause = self.longest_pause;
+        // A quiet end (short of breaking the ritual) is a pause too.
+        let tail = end.saturating_sub(self.last_word);
+        if self.words > 0 && tail >= RITUAL_PAUSE_SECS {
+            pauses += 1;
+            longest_pause = longest_pause.max(tail as u32);
+        }
+        let mut per_minute = self.per_minute.clone();
+        per_minute.resize(secs.div_ceil(60) as usize, 0);
+        RitualRecord {
+            started: self.started,
+            seconds: secs as u32,
+            words: self.words,
+            per_minute,
+            keys: self.keys,
+            corrections: self.corrections,
+            letters: self.letters,
+            active_secs: (self.active_ms / 1000) as u32,
+            pauses,
+            longest_pause,
+            longest_flow: self.longest_flow.max(self.last_word.saturating_sub(self.flow_from) as u32),
+            crowns: (self.crowns_milli.max(0) / 1000) as u64 + RITUAL_CROWNS,
+            assignment_words: self.assignment_words,
+            finished: self.finished,
+            character: character.into(),
+            location: location.into(),
+        }
+    }
+}
+
+/// A completed ritual as the windows show it: what it collected and the numbers worked out
+/// from that (worked out here, so every window shows the same).
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RitualInfo {
+    /// Which completed ritual it was.
+    pub number: u32,
+    #[serde(flatten)]
+    pub record: RitualRecord,
+    pub wpm: u32,
+    pub best_minute: u32,
+    pub best_five: u32,
+    pub correction_percent: u32,
+    pub word_length_tenths: u32,
+    /// The record it set: "words", "bestMinute" or "longestFlow".
+    pub best: Option<&'static str>,
+}
+
+pub fn ritual_info(p: &Progress, r: &RitualRecord) -> RitualInfo {
+    let earlier: Vec<&RitualRecord> = p.ritual_log().into_iter().filter(|o| o.started < r.started).collect();
+    RitualInfo {
+        number: p.ritual_number(r.started),
+        record: r.clone(),
+        wpm: r.wpm(),
+        best_minute: r.best_minute(),
+        best_five: r.best_five(),
+        correction_percent: r.correction_percent(),
+        word_length_tenths: r.word_length_tenths(),
+        best: r.best(&earlier).map(|b| match b {
+            progress::RitualBest::Words => "words",
+            progress::RitualBest::BestMinute => "bestMinute",
+            progress::RitualBest::LongestFlow => "longestFlow",
+        }),
+    }
+}
+
+/// Every recorded ritual, newest first.
+pub fn ritual_infos(p: &Progress) -> Vec<RitualInfo> {
+    p.ritual_log().into_iter().rev().map(|r| ritual_info(p, r)).collect()
 }
 
 /// A new assignment id: unique across devices (never 0, the first assignment's).
@@ -506,6 +661,35 @@ mod tests {
         assert!(matches!(end, Some(RitualEnd::Completed { crowns: RITUAL_CROWNS, .. })));
         assert_eq!(pc.p.rituals(), 1);
         assert!(pc.ritual.is_none());
+    }
+
+    #[test]
+    fn a_completed_ritual_keeps_its_numbers() {
+        let mut pc = Pc::new("a");
+        pc.game().start_ritual(1000).unwrap();
+        // 40 s of getting ready, then words; a 90 s pause after minute 10; quiet for the last 50 s.
+        let mut t = 1040;
+        while t < 1000 + RITUAL_SECS - 50 {
+            pc.game().add_words(2, "d", 1500, 500, t);
+            pc.game().ritual_keys(14, 1, 11, t);
+            t += if t == 1000 + 600 { 90 } else { 5 };
+        }
+        let Some(RitualEnd::Completed { ritual, .. }) = pc.game().check_ritual(1000 + RITUAL_SECS) else { panic!("completed") };
+        assert_eq!((ritual.number, ritual.best), (1, None));
+        let record = ritual.record;
+        assert_eq!(record.per_minute.len(), 60);
+        assert_eq!(record.per_minute.iter().map(|m| *m as u32).sum::<u32>(), record.words);
+        assert_eq!(record.per_minute[0], 2 * 4, "the first 40 s were quiet");
+        assert_eq!(record.pauses, 2, "the 90 s break and the quiet end, not the start");
+        assert_eq!(record.longest_pause, 90);
+        assert!(record.longest_flow > 40 * 60, "{}", record.longest_flow);
+        assert_eq!((record.keys, record.corrections), (record.words * 7, record.words / 2));
+        assert_eq!(record.crowns, record.words as u64 / 10 + RITUAL_CROWNS);
+        assert_eq!(record.location, "dorm");
+        assert_eq!(pc.p.ritual_log().len(), 1, "kept in the progress");
+        // Keys after the end don't count.
+        pc.game().ritual_keys(5, 0, 5, 1000 + RITUAL_SECS + 1);
+        assert_eq!(pc.p.ritual_log()[0].keys, record.keys);
     }
 
     #[test]

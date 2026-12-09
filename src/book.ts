@@ -3,8 +3,8 @@
 // than one). Everything is drawn on the pixel canvas; clickable and hoverable areas are
 // returned as regions, and every region's tip is shown in the bottom strip while hovered.
 
-import { type GameDetails, type Snapshot, type Stats, type Subject, type Tier, type Upgrade, fmt } from "./api";
-import { formatClock, secondsLeft } from "./ritual";
+import { type GameDetails, type RitualInfo, type Snapshot, type Stats, type Subject, type Tier, type Upgrade, fmt } from "./api";
+import { formatClock, ritualWhen, secondsLeft } from "./ritual";
 import { glyph, hasGlyph, LETTER_SPACING, textWidth, wrap } from "./font";
 import { CHARACTERS, GRADE_NAME, SUBJECTS, SUBJECT_NAME, TIER_NAME, UPGRADES, UPGRADE_INFO } from "./names";
 import type { PixelCanvas, Region } from "./pixel";
@@ -12,7 +12,7 @@ import { ROOMS } from "./scene";
 
 export type Page =
   | "assignments" | "shelf"
-  | "ritual" | "places"
+  | "ritual" | "rituals" | "places"
   | "stats" | "calendar" | "streaks" | "keys"
   | "upgrades"
   | "characters";
@@ -26,7 +26,7 @@ interface Section {
 
 const SECTIONS: Section[] = [
   { name: "ASSIGNMENTS", icon: "....#|...#.|..#..|.#...|#....", pages: ["assignments", "shelf"] },
-  { name: "FOCUS RITUAL", icon: "..#..|.#.#.|#####|.#.#.|..#..", pages: ["ritual", "places"] },
+  { name: "FOCUS RITUAL", icon: "..#..|.#.#.|#####|.#.#.|..#..", pages: ["ritual", "rituals", "places"] },
   { name: "STATS", icon: "....#|..#.#|..#.#|#.#.#|#####", pages: ["stats", "calendar", "streaks", "keys"] },
   { name: "UPGRADES", icon: "..#..|.###.|#.#.#|..#..|..#..", pages: ["upgrades"] },
   { name: "CHARACTERS", icon: ".###.|#.#.#|#####|#...#|.###.", pages: ["characters"] },
@@ -40,6 +40,7 @@ const PAGE_TABS: Partial<Record<Page, { name: string; icon: string }>> = {
   assignments: { name: "PICK AN ASSIGNMENT", icon: "#.###|.....|#.###|.....|#.###" },
   shelf: { name: "SHELF OF FINISHED WORK", icon: "##.##|##.##|##.##|##.##|#####" },
   ritual: { name: "FOCUS RITUAL", icon: "#####|.#.#.|..#..|.#.#.|#####" },
+  rituals: { name: "RITUAL LOG", icon: "#.###|.....|#.###|.....|#.###" },
   places: { name: "PLACES TO STUDY", icon: "..#..|.#.#.|#...#|#.#.#|#.#.#" },
   stats: { name: "OVERVIEW", icon: "....#|..#.#|..#.#|#.#.#|#####" },
   calendar: { name: "CALENDAR", icon: "#####|#.#.#|#####|#.#.#|#####" },
@@ -63,6 +64,9 @@ export interface BookState {
   place: number;
   /** Abandon needs a second click. */
   confirmAbandon: boolean;
+  /** Ritual log: the selected ritual (index, newest first) and the shown list page. */
+  ritual: number;
+  ritualListPage: number;
   /** Calendar: shown year and selected month (1-12); 0 = not chosen yet. */
   calYear: number;
   calMonth: number;
@@ -77,6 +81,8 @@ export const newBookState = (): BookState => ({
   character: 0,
   place: -1,
   confirmAbandon: false,
+  ritual: 0,
+  ritualListPage: 0,
   calYear: 0,
   calMonth: 0,
 });
@@ -88,6 +94,8 @@ export interface BookActions {
   abandonRitual(): void;
   setCharacter(id: string): void;
   setLocation(id: string): void;
+  /** Shows a ritual's numbers over the whole window. */
+  showRitual(r: RitualInfo): void;
   redraw(): void;
 }
 
@@ -111,6 +119,7 @@ export function drawBook(
   snap: Snapshot,
   game: GameDetails,
   stats: Stats | null,
+  rituals: RitualInfo[] | null,
   act: BookActions,
   hover: string | null,
   regions: Region[],
@@ -165,6 +174,7 @@ export function drawBook(
     case "assignments": return assignmentsPage(ui, st, snap, game, act);
     case "shelf": return shelfPage(ui, game);
     case "ritual": return ritualPage(ui, st, snap, game, act);
+    case "rituals": return ritualLogPage(ui, st, snap, game, rituals, act);
     case "places": return placesPage(ui, st, snap, game, act);
     case "stats": return overviewPage(ui, snap, stats);
     case "calendar": return calendarPage(ui, st, snap, stats, act);
@@ -378,11 +388,11 @@ function shelfPage(ui: Ui, game: GameDetails): void {
 
 function ritualPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails, act: BookActions): void {
   const rules = game.ritualRules;
-  const [secs, warn, brk, bonus] = rules;
+  const [secs, , brk, bonus] = rules;
   ui.title("FOCUS RITUAL", "ONE HOUR OF WRITING WITHOUT LONG BREAKS");
   let y = ui.para(
-    `WRITE FOR ${secs / 60} MINUTES WITHOUT STOPPING. AFTER ${warn / 60} MINUTES WITHOUT A WORD THE RUNES ` +
-      `FLICKER. AFTER ${brk / 60} MINUTES THE RITUAL BREAKS.`,
+    `WRITE FOR ${secs / 60} MINUTES WITHOUT STOPPING. AFTER ${brk / 60} MINUTES WITHOUT A WORD THE RITUAL ` +
+      "BREAKS. WHILE IT RUNS ONLY YOUR STUDENT AND THE TIME LEFT ARE SHOWN.",
     LX,
     BY + 18,
   );
@@ -414,6 +424,68 @@ function ritualPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails, ac
       act.redraw();
     }
   }, "END THE RITUAL WITHOUT A REWARD");
+}
+
+/** Rows of the ritual list on one page. */
+const RITUAL_ROWS = 11;
+
+/** Every completed ritual on the left; the selected one's main numbers and minutes on the right. */
+function ritualLogPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails, rituals: RitualInfo[] | null, act: BookActions): void {
+  const pc = ui.pc;
+  ui.title("RITUAL LOG", "EVERY COMPLETED FOCUS RITUAL WITH ITS NUMBERS");
+  const list = rituals ?? [];
+  const unrecorded = snap.game.ritualsCompleted - list.length;
+  if (!list.length) {
+    let y = ui.para("NO RITUAL IN THE LOG YET. COMPLETE ONE AND ITS NUMBERS LAND HERE.", LX, BY + 18);
+    if (unrecorded > 0) ui.para(`${plural(unrecorded, "EARLIER RITUAL")} FROM BEFORE THE LOG ONLY COUNT.`, LX, y + 4);
+    return;
+  }
+  st.ritual = Math.min(st.ritual, list.length - 1);
+  const pages = Math.ceil(list.length / RITUAL_ROWS);
+  st.ritualListPage = Math.min(st.ritualListPage, pages - 1);
+  const first = st.ritualListPage * RITUAL_ROWS;
+  list.slice(first, first + RITUAL_ROWS).forEach((r, k) => {
+    const i = first + k;
+    const d = new Date(r.started * 1000);
+    const label = `NO. ${r.number}  ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+    ui.row(`ritual-${i}`, LX, BY + 18 + k * 8, label, `${fmt(r.words)} WORDS`, i === st.ritual, false, () => { st.ritual = i; act.redraw(); }, `${ritualWhen(r)}: ${plural(r.words, "WORD")}`);
+  });
+  if (pages > 1) {
+    const y = BY + 18 + RITUAL_ROWS * 8 + 2;
+    if (st.ritualListPage > 0) ui.chip("ritual-newer", LX, y, "< NEWER", () => { st.ritualListPage--; act.redraw(); }, "NEWER RITUALS");
+    pc.small(`${st.ritualListPage + 1} / ${pages}`, LX + PW / 2, y, "center");
+    if (st.ritualListPage < pages - 1) ui.chip("ritual-older", LX + PW - 36, y, "OLDER >", () => { st.ritualListPage++; act.redraw(); }, "OLDER RITUALS");
+  }
+
+  // The selected ritual.
+  const r = list[st.ritual];
+  ui.heading(`RITUAL NO. ${r.number}`, RX, BY + 4, ritualWhen(r));
+  pc.small(ritualWhen(r), RX, BY + 14);
+  ui.line("rl-words", RX, BY + 23, "WORDS", fmt(r.words), "WORDS WRITTEN DURING THE RITUAL");
+  ui.line("rl-wpm", RX, BY + 31, "WORDS / MIN", String(r.wpm), "WORDS PER MINUTE OVER THE WHOLE RITUAL");
+  ui.line("rl-crowns", RX, BY + 39, "CROWNS", `+${fmt(r.crowns)}`, "CROWNS FROM ITS WORDS AND THE RITUAL BONUS");
+  ui.line("rl-best", RX, BY + 47, "BEST MINUTE", String(r.bestMinute), "THE MOST WORDS IN ONE MINUTE");
+  ui.line("rl-flow", RX, BY + 55, "LONGEST FLOW", `${Math.round(r.longestFlow / 60)} MIN`, "THE LONGEST STRETCH WITHOUT A BREAK OF HALF A MINUTE");
+  if (r.best) {
+    // The record it set, as a small inverted badge (as after the ritual).
+    const text = `RECORD: ${{ words: "WORDS", bestMinute: "BEST MINUTE", longestFlow: "LONGEST FLOW" }[r.best]}`;
+    const tw = textWidth(text, "small") + 6;
+    pc.rect(RX + Math.floor((PW - 2 - tw) / 2), BY + 63, tw, 7);
+    pc.small(text, RX + Math.floor((PW - 2) / 2), BY + 64, "center", 0);
+  }
+  // Minute by minute.
+  const n = Math.max(1, r.perMinute.length), gw = PW - 2, gh = 14, base = BY + 87;
+  const step = Math.max(1, Math.floor(gw / n));
+  const gx = RX + Math.floor((gw - n * step) / 2);
+  const max = Math.max(1, ...r.perMinute);
+  r.perMinute.forEach((m, i) => {
+    const h = Math.round((m * gh) / max);
+    pc.rect(gx + i * step, base - h, step > 2 ? step - 1 : step, h);
+  });
+  pc.rect(gx, base + 1, n * step, 1);
+  ui.tip("rl-graph", RX, base - gh, gw, gh + 2, "WORDS IN EACH MINUTE OF THE RITUAL");
+  const room = game.locations.find(([id]) => id === r.location)?.[1].toUpperCase() ?? r.location.toUpperCase();
+  ui.button("rl-show", RX - 1, BY + 96, PW + 1, "ALL NUMBERS", true, () => act.showRitual(r), `EVERYTHING THIS RITUAL COLLECTED, IN THE ${room}`);
 }
 
 function placesPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails, act: BookActions): void {

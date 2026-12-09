@@ -111,7 +111,7 @@ fn get_game(shared: State<Shared>) -> GameDetails {
         mastery: game::Subject::ALL.iter().map(|&s| (s, game::mastery(p, s))).collect(),
         mastery_for_character: game::MASTERY_FOR_CHARACTER,
         unlocked_characters: game::unlocked_characters(p),
-        ritual_rules: [game::RITUAL_SECS, game::RITUAL_WARN_SECS, game::RITUAL_BREAK_SECS, game::RITUAL_CROWNS],
+        ritual_rules: [game::ritual_secs(), game::RITUAL_WARN_SECS, game::RITUAL_BREAK_SECS, game::RITUAL_CROWNS],
         locations: game::LOCATIONS.to_vec(),
     }
 }
@@ -172,6 +172,12 @@ fn set_character(app: AppHandle, id: String) -> Result<(), String> {
 #[tauri::command]
 fn set_location(app: AppHandle, id: String) -> Result<(), String> {
     change(&app, |c| Ok(c.data.game().select_location(&id, game::unix_ms())?))
+}
+
+/// Every completed ritual with its numbers, newest first (the spellbook's ritual log).
+#[tauri::command]
+fn get_rituals(shared: State<Shared>) -> Vec<game::RitualInfo> {
+    game::ritual_infos(&shared.lock().unwrap().data.progress)
 }
 
 #[tauri::command]
@@ -303,6 +309,7 @@ fn main() {
             debug_env,
             start_ritual,
             get_stats,
+            get_rituals,
             abandon_ritual,
             set_character,
             set_location,

@@ -47,8 +47,39 @@ export interface Ritual {
 }
 
 export type RitualEnd =
-  | { outcome: "completed"; crowns: number; words: number }
+  | { outcome: "completed"; crowns: number; words: number; ritual: RitualInfo }
   | { outcome: "broken"; words: number };
+
+/** A completed ritual: what it collected and the numbers worked out from it (by the core). */
+export interface RitualInfo {
+  /** Which completed ritual it was. */
+  number: number;
+  /** Unix seconds it started, and how long it ran. */
+  started: number;
+  seconds: number;
+  words: number;
+  /** Words in each minute. */
+  perMinute: number[];
+  keys: number;
+  corrections: number;
+  letters: number;
+  activeSecs: number;
+  pauses: number;
+  longestPause: number;
+  longestFlow: number;
+  crowns: number;
+  assignmentWords: number;
+  finished: number;
+  character: string;
+  location: string;
+  wpm: number;
+  bestMinute: number;
+  bestFive: number;
+  correctionPercent: number;
+  wordLengthTenths: number;
+  /** The record it set, if any. */
+  best: "words" | "bestMinute" | "longestFlow" | null;
+}
 
 export interface Finished {
   tier: Tier;
@@ -122,6 +153,7 @@ export const buyUpgrade = (upgrade: Upgrade) => invoke<number>("buy_upgrade", { 
 export const getStats = () => invoke<Stats>("get_stats");
 export const startRitual = () => invoke<void>("start_ritual");
 export const abandonRitual = () => invoke<void>("abandon_ritual");
+export const getRituals = () => invoke<RitualInfo[]>("get_rituals");
 export const setCharacter = (id: string) => invoke<void>("set_character", { id });
 export const setLocation = (id: string) => invoke<void>("set_location", { id });
 export const onRitualEnded = (cb: (e: RitualEnd) => void) => listen<RitualEnd>("ritualEnded", (e) => cb(e.payload));

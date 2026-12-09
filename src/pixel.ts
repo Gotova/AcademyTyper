@@ -177,16 +177,26 @@ export class PixelCanvas {
     }
   }
 
-  /** Draws text with a bitmap font; returns its width. */
-  text(text: string, x: number, y: number, align: Align = "left", on = 1, size: FontSize = "big"): number {
-    const width = textWidth(text, size);
+  /** Draws text with a bitmap font (each pixel `scale` x `scale`); returns its width. */
+  text(text: string, x: number, y: number, align: Align = "left", on = 1, size: FontSize = "big", scale = 1): number {
+    const width = textWidth(text, size) * scale;
     let cx = align === "center" ? Math.round(x - width / 2) : align === "right" ? x - width : x;
     for (const ch of text) {
       const g = glyph(ch, size);
-      for (const [gx, gy] of g.pixels) this.px(cx + gx, y + gy, on);
-      cx += g.width + LETTER_SPACING;
+      for (const [gx, gy] of g.pixels) this.rect(cx + gx * scale, y + gy * scale, scale, scale, on);
+      cx += (g.width + LETTER_SPACING) * scale;
     }
     return width;
+  }
+
+  /** A copy of everything drawn so far (for the ritual's shockwave). */
+  getInk(): Uint8Array {
+    return this.ink.slice();
+  }
+
+  /** Puts back a whole picture taken with getInk(). */
+  setInk(ink: Uint8Array): void {
+    this.ink.set(ink);
   }
 
   /** Small-font shorthand. */

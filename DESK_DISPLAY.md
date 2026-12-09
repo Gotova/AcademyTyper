@@ -132,9 +132,17 @@ student asleep at night on the clock screen.
 - **When the student falls asleep** (a minute without typing, as in the app) the display switches to **draft A2**:
   zoomed in 2x with the rising z's, so a glance shows the writer has stopped. Two minutes without typing switch to
   the clock.
-- **During a focus ritual** a large countdown sits centred at the bottom, so the PC window can stay hidden.
-- Room, furniture (by upgrades), the character's writing animation and the z's are drawn by the display library.
-  Not drawn on the display yet: the sky behind the window, the rank aura, the principal in her office, Lilian's snow.
+- **During a focus ritual** (decided 2026-12-09, drafts in `art/review/ritual.html`): only the writing student,
+  three times as big and centred, and the time left below. No room, no word counts, KEY does nothing.
+- **When the ritual is complete:** a circle spreads from the middle and inverts everything it passes (1.8 s), half a
+  second later a second one uncovers the ritual's numbers: "RITUAL NR. 12 GESCHAFFT" with date and time, words,
+  words per minute and Crowns, a record badge if it set one, the words in each minute as bars (the best minute
+  marked), and nine details (keystrokes, corrections, best five minutes, longest flow, pauses, active writing,
+  assignment, word length, room). They stay 10 seconds or until KEY. The board plays the shockwave itself once its
+  firmware can; until then the PC sends it frame by frame (every 40 ms while it runs).
+- Room, furniture (by upgrades), the character's writing animation, the z's and Lilian's snow are drawn by the
+  display library (`crates/desk-render/src/scene.rs`, `ritual.rs`). Not drawn on the display yet: the sky behind
+  the window, the rank aura, the principal in her office.
 
 ### 3.5 Nickname and profiles
 
@@ -355,7 +363,10 @@ Music
 - [ ] Picture: album cover dithered to black and white (*built on PC, waiting for the board*)
 
 Focus ritual
-- [ ] Countdown on the display while a ritual runs — *built on PC, waiting for the board*
+- [ ] Focus screen while a ritual runs (only the student and the time left) — *built on PC, waiting for the board*
+- [ ] Shockwave and the ritual's numbers when it is complete, KEY closes them — *built on PC (the PC sends the
+      frames), the board playing it itself needs the firmware*
+- [ ] Lilian's snow on every screen that shows her — *built on PC, waiting for the board*
 
 Buttons
 - [ ] KEY short press: switch between clock and calendar (no menu on the board)

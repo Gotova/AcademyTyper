@@ -2,8 +2,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import {
-  type Finished, type GameDetails, type Snapshot, type Stats, buyUpgrade, debugEnv, fmt, getGame, getSnapshot,
-  getStats, abandonRitual, onAssignmentFinished, onRitualEnded, onStats, setCharacter, setLocation, setMode,
+  type Finished, type GameDetails, type RitualInfo, type Snapshot, type Stats, buyUpgrade, debugEnv, fmt, getGame, getSnapshot,
+  getRituals, getStats, abandonRitual, onAssignmentFinished, onRitualEnded, onStats, setCharacter, setLocation, setMode,
   startAssignment, startRitual,
 } from "./api";
 import { auraAnimated, auraNextFrameMs } from "./aura";
@@ -12,7 +12,7 @@ import { enableDrag } from "./drag";
 import { hasGlyph, textWidth } from "./font";
 import { CHARACTERS, GRADE_NAME, TIER_NAME } from "./names";
 import { PixelCanvas, type Region } from "./pixel";
-import { drawRunes, formatClock, isWarning, secondsLeft } from "./ritual";
+import { AFTER_MS, SHOCKWAVE_MS, drawFocus, drawRitualStats, drawRunes, formatClock, isWarning, secondsLeft, shockwave } from "./ritual";
 import { type Principal, newPrincipal, principalDelay, updatePrincipal } from "./principal";
 import {
   type Pose, type SceneArt, SNOW_STEP_MS, deskShift, drawScene, emptySceneArt, hasSnow, loadSceneArt, sceneTips,
@@ -62,6 +62,10 @@ export async function startFull(root: HTMLElement): Promise<void> {
   /** The game's details and rules (ritual length, prices); fetched again after changes. */
   let game: GameDetails = await getGame();
   let stats: Stats | null = null;
+  /** The ritual log (fetched while its page is open). */
+  let rituals: RitualInfo[] | null = null;
+  /** A ritual from the log shown over the whole window ("ALL NUMBERS"). */
+  let ritualView: RitualInfo | null = null;
   let art: SceneArt = emptySceneArt();
   /** The principal's state while her office is shown. */
   let principal: Principal | null = null;
@@ -76,11 +80,21 @@ export async function startFull(root: HTMLElement): Promise<void> {
   const book: BookState = newBookState();
   let regions: Region[] = [];
   let hover: string | null = null;
+  /** The pointer is over the window (the ritual's give-up button only shows then). */
+  let pointerIn = false;
+  /** The give-up button was clicked once and waits for a second click (until this time). */
+  let confirmAbandonUntil = 0;
+  /** A ritual just completed: when, the focus screen at its end and the screen with its numbers. */
+  let ritualEnd: { at: number; before: Uint8Array; after: Uint8Array } | null = null;
   if (snap.game.ritual) footer = "ritual";
 
   /** Fetches what the open book shows: the game's details, and the statistics on their pages. */
   const refreshGame = async () => {
-    [game, stats] = await Promise.all([getGame(), STATS_PAGES.includes(book.page) ? getStats() : stats]);
+    [game, stats, rituals] = await Promise.all([
+      getGame(),
+      STATS_PAGES.includes(book.page) ? getStats() : stats,
+      book.page === "rituals" ? getRituals() : rituals,
+    ]);
     render();
   };
   let lastGameFetch = 0;
@@ -116,8 +130,12 @@ export async function startFull(root: HTMLElement): Promise<void> {
     abandonRitual: () => void abandonRitual(),
     setCharacter: (id: string) => void setCharacter(id).then(refreshGame),
     setLocation: (id: string) => void setLocation(id).then(refreshGame),
-    // Turning to a stats page fetches the statistics (they are only kept fresh while one is open).
-    redraw: () => (STATS_PAGES.includes(book.page) ? void refreshGame() : render()),
+    showRitual: (r: RitualInfo) => {
+      ritualView = r;
+      render();
+    },
+    // Turning to a stats page or the ritual log fetches it (they are only kept fresh while open).
+    redraw: () => (STATS_PAGES.includes(book.page) || book.page === "rituals" ? void refreshGame() : render()),
   };
 
   const pose = (now: number): Pose => {
@@ -258,9 +276,83 @@ export async function startFull(root: HTMLElement): Promise<void> {
     });
   }
 
+  /** The writing animation of the character at the desk (the apprentice's while art loads). */
+  const typingArt = (character: string) => art.characters.get(character)?.typing ?? art.characters.get("apprentice")?.typing;
+
+  /** The end of a ritual: the shockwave, then its numbers. Returns false once it is over. */
+  function renderRitualEnd(now: number): boolean {
+    if (!ritualEnd) return false;
+    const ms = now - ritualEnd.at;
+    if (ms >= SHOCKWAVE_MS + AFTER_MS) {
+      ritualEnd = null;
+      return false;
+    }
+    pc.setInk(ms < SHOCKWAVE_MS ? shockwave(ritualEnd.before, ritualEnd.after, ms, W, H) : ritualEnd.after);
+    // A click skips the shockwave, a second one closes the numbers.
+    regions.push({
+      id: "ritual-end", x: 0, y: 0, w: W, h: H,
+      action: () => {
+        if (!ritualEnd) return;
+        if (performance.now() - ritualEnd.at < SHOCKWAVE_MS) ritualEnd.at = performance.now() - SHOCKWAVE_MS;
+        else ritualEnd = null;
+        tick();
+      },
+    });
+    return true;
+  }
+
+  /** During a ritual: only the writing student and the time left, and a give-up button on hover. */
+  function renderFocus(now: number): void {
+    const ritual = snap.game.ritual!;
+    const { character } = debugScene ?? snap.game;
+    drawFocus(pc, typingArt(character), frame, secondsLeft(ritual, game.ritualRules), hasSnow(character) ? now : null);
+    if (!pointerIn) return;
+    const bx = W - 4 - BTN_W, by = 3;
+    pc.rect(bx, by, BTN_W, BTN_H, 0);
+    pc.box(bx, by, BTN_W, BTN_H);
+    pc.line(bx + 3, by + 2, bx + 7, by + 6);
+    pc.line(bx + 7, by + 2, bx + 3, by + 6);
+    if (hover === "ritual-abandon") pc.invert(bx + 1, by + 1, BTN_W - 2, BTN_H - 2);
+    const confirming = now < confirmAbandonUntil;
+    if (confirming || hover === "ritual-abandon") {
+      const label = confirming ? "CLICK AGAIN TO ABANDON THE RITUAL" : "ABANDON THE RITUAL";
+      const lw = textWidth(label, "small");
+      pc.rect(bx - lw - 6, by + 1, lw + 4, 7, 0);
+      pc.small(label, bx - 4, by + 2, "right");
+    }
+    regions.push({
+      id: "ritual-abandon", x: bx, y: by, w: BTN_W, h: BTN_H,
+      action: () => {
+        if (performance.now() < confirmAbandonUntil) {
+          confirmAbandonUntil = 0;
+          void abandonRitual();
+        } else {
+          confirmAbandonUntil = performance.now() + 4000;
+          tick();
+        }
+      },
+    });
+  }
+
   function render(now = performance.now()): void {
     regions = [];
     pc.clear();
+    if (ritualView && !snap.game.ritual) {
+      // A ritual from the log: its numbers over the whole window, a click closes them.
+      const r = ritualView;
+      const room = game.locations.find(([id]) => id === r.location)?.[1].toUpperCase() ?? r.location.toUpperCase();
+      drawRitualStats(pc, r, room, 0, 0, W);
+      regions.push({ id: "ritual-view", x: 0, y: 0, w: W, h: H, action: () => { ritualView = null; render(); } });
+      pc.frame();
+      pc.present();
+      return;
+    }
+    if (renderRitualEnd(now) || snap.game.ritual) {
+      if (!ritualEnd) renderFocus(now);
+      pc.frame();
+      pc.present();
+      return;
+    }
     const p = pose(now);
     const aura = snap.game.rank;
     const { character, location } = debugScene ?? snap.game;
@@ -284,7 +376,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
     regions.push(...sceneTips(scene, art, { apprentice, sigil }));
     header();
     footerBar(now);
-    if (bookOpen) drawBook(pc, book, snap, game, stats, actions, hover, regions);
+    if (bookOpen) drawBook(pc, book, snap, game, stats, rituals, actions, hover, regions);
     if (!(notice && now < notice.until)) drawTip();
     pc.frame();
     pc.present();
@@ -309,6 +401,10 @@ export async function startFull(root: HTMLElement): Promise<void> {
     if (r?.action && r.id === at(down)?.id) r.action();
   });
   input.addEventListener("mousemove", (e) => {
+    if (!pointerIn) {
+      pointerIn = true;
+      if (snap.game.ritual) render();
+    }
     const r = at(e);
     if ((r?.id ?? null) !== hover) {
       hover = r?.id ?? null;
@@ -317,10 +413,9 @@ export async function startFull(root: HTMLElement): Promise<void> {
     }
   });
   input.addEventListener("mouseleave", () => {
-    if (hover) {
-      hover = null;
-      render();
-    }
+    pointerIn = false;
+    hover = null;
+    render();
   });
 
   // --------------------------------------------------------------------------------- timing
@@ -333,6 +428,17 @@ export async function startFull(root: HTMLElement): Promise<void> {
     render(now);
     const p = pose(now);
     let delay: number;
+    if (ritualEnd) {
+      // The shockwave at about 15 frames a second (as the display), then until the numbers close.
+      const ms = now - ritualEnd.at;
+      timer = window.setTimeout(tick, ms < SHOCKWAVE_MS ? 1000 / 15 : Math.max(16, SHOCKWAVE_MS + AFTER_MS - ms + 10));
+      return;
+    }
+    if (snap.game.ritual) {
+      // The writing student, the countdown, the give-up question running out.
+      timer = window.setTimeout(tick, 140);
+      return;
+    }
     if (bookOpen) delay = snap.game.ritual && book.page === "ritual" ? 1_000 : 60_000;
     else if (snap.game.ritual) delay = 125; // rising runes
     else if (p === "typing") delay = 125;
@@ -363,14 +469,25 @@ export async function startFull(root: HTMLElement): Promise<void> {
   });
 
   await onRitualEnded((e) => {
-    notice = {
-      text: e.outcome === "completed" ? `RITUAL COMPLETE! +${fmt(e.crowns)} CROWNS` : "THE RITUAL BROKE.",
-      until: performance.now() + NOTICE_MS,
-    };
     footer = "assignment";
+    confirmAbandonUntil = 0;
+    if (e.outcome === "completed") startRitualEnd(e.ritual);
+    else notice = { text: "THE RITUAL BROKE.", until: performance.now() + NOTICE_MS };
     void refreshGame();
     tick();
   });
+
+  /** Draws the focus screen at 00:00 and the ritual's numbers once, for the shockwave between them. */
+  function startRitualEnd(info: RitualInfo): void {
+    const room = game.locations.find(([id]) => id === info.location)?.[1].toUpperCase() ?? info.location.toUpperCase();
+    pc.clear();
+    drawFocus(pc, typingArt(info.character), 0, 0, hasSnow(info.character) ? performance.now() : null);
+    const before = pc.getInk();
+    pc.clear();
+    drawRitualStats(pc, info, room, 0, 0, W);
+    const after = pc.getInk();
+    ritualEnd = { at: performance.now(), before, after };
+  }
 
   tick();
   void debugEnv("page").then((p) => p && openBook(p as BookState["page"]));

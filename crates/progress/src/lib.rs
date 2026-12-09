@@ -63,6 +63,41 @@ pub struct Device {
     pub assignment_words: BTreeMap<u64, u32>,
     /// Completed focus rituals.
     pub rituals: u32,
+    /// What each completed ritual collected, by its start (Unix seconds). Kept since 2026-12-09;
+    /// rituals from before only count in `rituals`.
+    pub ritual_log: BTreeMap<u64, RitualRecord>,
+}
+
+/// One completed focus ritual, as shown after it and in the spellbook. Never changes once written.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RitualRecord {
+    /// Unix seconds it started and how long it ran.
+    pub started: u64,
+    pub seconds: u32,
+    pub words: u32,
+    /// Words in each minute, from the start.
+    pub per_minute: Vec<u16>,
+    /// Keys pressed in text fields, the corrections among them (backspace, delete) and the
+    /// letters (for the average word length).
+    pub keys: u32,
+    pub corrections: u32,
+    pub letters: u32,
+    /// Seconds of actual writing (gaps between words under half a minute).
+    pub active_secs: u32,
+    /// Breaks of half a minute or more, the longest one, and the longest stretch without one
+    /// (seconds).
+    pub pauses: u32,
+    pub longest_pause: u32,
+    pub longest_flow: u32,
+    /// Crowns it brought: its words' and the ritual bonus.
+    pub crowns: u64,
+    /// Words that went to an assignment, and assignments finished during it.
+    pub assignment_words: u32,
+    pub finished: u32,
+    /// Who wrote, and where.
+    pub character: String,
+    pub location: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -169,6 +204,9 @@ impl Device {
             *mine = (*mine).max(*n);
         }
         self.rituals = self.rituals.max(other.rituals);
+        for (at, r) in &other.ritual_log {
+            self.ritual_log.entry(*at).or_insert_with(|| r.clone());
+        }
     }
 }
 
@@ -213,6 +251,7 @@ impl Progress {
                 crowns_milli: mine.crowns_milli,
                 assignment_words: changed(&mine.assignment_words, &before.assignment_words),
                 rituals: mine.rituals,
+                ritual_log: changed(&mine.ritual_log, &before.ritual_log),
             };
             out.devices.insert(id.clone(), d);
         }
@@ -228,7 +267,8 @@ impl Progress {
     /// too big for one packet in pieces. Each piece merges on its own. `None` when nothing is left
     /// to split.
     pub fn split_off_half(&mut self) -> Option<Progress> {
-        let size = |d: &Device| d.days.len() + d.keys.len() + d.assignment_words.len();
+        // A ritual record weighs about as much as eight days.
+        let size = |d: &Device| d.days.len() + d.keys.len() + d.assignment_words.len() + d.ritual_log.len() * 8;
         let biggest = self.devices.values().map(size).max().unwrap_or(0);
         if self.shelf.len() > 1 && self.shelf.len() >= biggest {
             let at = *self.shelf.keys().nth(self.shelf.len() / 2)?;
@@ -245,6 +285,9 @@ impl Progress {
         } else if d.assignment_words.len() > 1 {
             let at = *d.assignment_words.keys().nth(d.assignment_words.len() / 2)?;
             part.assignment_words = d.assignment_words.split_off(&at);
+        } else if d.ritual_log.len() > 1 {
+            let at = *d.ritual_log.keys().nth(d.ritual_log.len() / 2)?;
+            part.ritual_log = d.ritual_log.split_off(&at);
         } else {
             return None;
         }
@@ -335,6 +378,21 @@ impl Progress {
         self.upgrades.iter().filter_map(|(u, level)| u.cost(level.checked_sub(1)?)).sum()
     }
 
+    /// Every recorded ritual of every device, oldest first.
+    pub fn ritual_log(&self) -> Vec<&RitualRecord> {
+        let mut list: Vec<&RitualRecord> = self.devices.values().flat_map(|d| d.ritual_log.values()).collect();
+        list.sort_by_key(|r| r.started);
+        list
+    }
+
+    /// The how-many-th completed ritual this one was (counting the ones from before records
+    /// were kept as the first ones).
+    pub fn ritual_number(&self, started: u64) -> u32 {
+        let log = self.ritual_log();
+        let unrecorded = self.rituals().saturating_sub(log.len() as u32);
+        unrecorded + log.iter().filter(|r| r.started <= started).count() as u32
+    }
+
     /// Finished assignments in the order they were finished.
     pub fn shelf_in_order(&self) -> Vec<&Finished> {
         let mut list: Vec<(&u64, &Finished)> = self.shelf.iter().collect();
@@ -345,3 +403,57 @@ impl Progress {
 
 #[cfg(test)]
 mod tests;
+
+/// What a ritual can set a record in, compared with all rituals before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RitualBest {
+    Words,
+    BestMinute,
+    LongestFlow,
+}
+
+impl RitualRecord {
+    /// Words per minute over the whole ritual.
+    pub fn wpm(&self) -> u32 {
+        self.words * 60 / self.seconds.max(1)
+    }
+
+    /// The most words in any one minute.
+    pub fn best_minute(&self) -> u32 {
+        self.per_minute.iter().copied().max().unwrap_or(0) as u32
+    }
+
+    /// Words per minute in the best five minutes in a row.
+    pub fn best_five(&self) -> u32 {
+        let n = self.per_minute.len().clamp(1, 5);
+        self.per_minute.windows(n).map(|w| w.iter().map(|m| *m as u32).sum::<u32>()).max().unwrap_or(0) / n as u32
+    }
+
+    /// Corrections in percent of the keys pressed.
+    pub fn correction_percent(&self) -> u32 {
+        (self.corrections as u64 * 100 / self.keys.max(1) as u64) as u32
+    }
+
+    /// Average letters per word, in tenths.
+    pub fn word_length_tenths(&self) -> u32 {
+        (self.letters as u64 * 10 / self.words.max(1) as u64) as u32
+    }
+
+    /// The record this ritual set, if any (the first of words, best minute, longest flow). The
+    /// very first ritual sets none: there is nothing to beat yet.
+    pub fn best(&self, earlier: &[&RitualRecord]) -> Option<RitualBest> {
+        if earlier.is_empty() {
+            return None;
+        }
+        let beats = |mine: u32, theirs: fn(&RitualRecord) -> u32| mine > 0 && earlier.iter().all(|r| mine > theirs(r));
+        if beats(self.words, |r| r.words) {
+            Some(RitualBest::Words)
+        } else if beats(self.best_minute(), |r| r.best_minute()) {
+            Some(RitualBest::BestMinute)
+        } else if beats(self.longest_flow, |r| r.longest_flow) {
+            Some(RitualBest::LongestFlow)
+        } else {
+            None
+        }
+    }
+}

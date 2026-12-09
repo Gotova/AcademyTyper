@@ -65,5 +65,5 @@ pub fn scene_art(room: &str, character: &str, upgrades: &Upgrades, mut load: imp
     // Characters without art yet fall back to the apprentice, as in the app.
     let mut sprite_or_apprentice = |pose: &str| load(&desk(pose)).or_else(|| load(&format!("sprites/characters/apprentice_{pose}.png")));
     let (typing, idle, sleeping) = (sprite_or_apprentice("typing"), sprite_or_apprentice("idle"), sprite_or_apprentice("sleeping"));
-    SceneArt { room: room_art, typing, idle, sleeping, furniture, desk_x: desk_x(room) }
+    SceneArt { room: room_art, typing, idle, sleeping, furniture, desk_x: desk_x(room), snow: desk_render::scene::snows(character) }
 }

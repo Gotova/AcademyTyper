@@ -173,3 +173,45 @@ fn big_copies_split_into_pieces_that_merge_back() {
     }
     assert_eq!(back, p);
 }
+
+fn ritual(started: u64, per_minute: &[u16], flow: u32) -> RitualRecord {
+    RitualRecord { started, seconds: per_minute.len() as u32 * 60, words: per_minute.iter().map(|m| *m as u32).sum(), per_minute: per_minute.to_vec(), longest_flow: flow, keys: 600, corrections: 42, letters: 510, ..Default::default() }
+}
+
+#[test]
+fn rituals_are_kept_once_and_numbered_in_order() {
+    let mut a = Progress::default();
+    let mut b = Progress::default();
+    // Two rituals from before records were kept.
+    a.device("pc").rituals = 3;
+    a.device("pc").ritual_log.insert(500, ritual(500, &[10, 20], 60));
+    b.device("laptop").rituals = 1;
+    b.device("laptop").ritual_log.insert(300, ritual(300, &[5], 30));
+    let m = merged(&a, &b);
+    assert_eq!(merged(&m, &a), m, "merging again changes nothing");
+    assert_eq!(m.ritual_log().iter().map(|r| r.started).collect::<Vec<_>>(), [300, 500]);
+    assert_eq!((m.ritual_number(300), m.ritual_number(500)), (3, 4));
+    // Only the new ritual travels.
+    let mut later = m.clone();
+    later.device("pc").rituals = 4;
+    later.device("pc").ritual_log.insert(900, ritual(900, &[1], 0));
+    assert_eq!(later.changed_since(&m).unwrap().devices["pc"].ritual_log.len(), 1);
+}
+
+#[test]
+fn ritual_numbers_and_records() {
+    let r = ritual(0, &[10, 20, 30, 40, 50, 60, 0], 600);
+    assert_eq!(r.words, 210);
+    assert_eq!(r.wpm(), 30);
+    assert_eq!(r.best_minute(), 60);
+    assert_eq!(r.best_five(), (20 + 30 + 40 + 50 + 60) / 5);
+    assert_eq!(r.correction_percent(), 7);
+    assert_eq!(r.word_length_tenths(), 24);
+    let older = ritual(0, &[50, 50, 50, 50], 900);
+    assert_eq!(r.best(&[]), None, "nothing to beat in the first ritual");
+    assert_eq!(r.best(&[&older]), Some(RitualBest::Words));
+    let strong = ritual(0, &[100, 100, 100], 100);
+    assert_eq!(r.best(&[&strong]), Some(RitualBest::LongestFlow));
+    assert_eq!(older.best(&[&r]), Some(RitualBest::LongestFlow));
+    assert_eq!(ritual(0, &[1], 1).best(&[&r]), None);
+}

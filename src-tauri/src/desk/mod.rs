@@ -22,6 +22,7 @@ use chrono::{Datelike, Local, Timelike};
 use desk_render::scene::Pose;
 use desk_render::sprite::Sprite;
 use desk_render::rules::{self, Screen};
+use desk_render::ritual;
 use desk_render::{AcademyData, Appointment, Assignment, CalendarData, ClockData, Common, Date, DateTime, Frame, Lang, MusicData, Status, StatusData, WeatherNow};
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::{self, Sender};
@@ -100,12 +101,16 @@ pub enum View {
     Setup,
     Connecting,
     Update,
+    /// The focus ritual's screens, to look at in the preview: the focus screen, and the end of a
+    /// ritual (shockwave and the numbers, the latest ritual's or example ones) over and over.
+    Ritual,
+    RitualEnd,
 }
 
 impl View {
     fn fixed(self) -> Option<Screen> {
         match self {
-            View::Auto | View::Hello | View::Install | View::Setup | View::Connecting | View::Update => None,
+            View::Auto | View::Hello | View::Install | View::Setup | View::Connecting | View::Update | View::Ritual | View::RitualEnd => None,
             View::Clock => Some(Screen::Clock),
             View::Calendar => Some(Screen::Calendar),
             View::Academy => Some(Screen::Academy),
@@ -139,6 +144,16 @@ pub struct Cache {
     pub pick: Option<rules::Pick>,
     /// The automatic view's last screen and what the rules picked then (for KEY).
     shown: Option<(Screen, Screen)>,
+    /// A ritual just completed: its shockwave and numbers show until they are done (or KEY).
+    ritual_done: Option<RitualDone>,
+}
+
+/// The end of a completed ritual on the display.
+struct RitualDone {
+    at: Instant,
+    /// The focus screen at its end and the screen with its numbers.
+    before: Frame,
+    after: Frame,
 }
 
 pub type SharedCache = Arc<Mutex<Cache>>;
@@ -299,11 +314,40 @@ pub fn render(app: &AppHandle, view: View) -> Frame {
         let character = sprite_at(app, &cache, &format!("sprites/characters/{}_idle.png", game.character));
         return desk_render::status(&StatusData { common, status, character });
     }
+    let typing = || sprite_at(app, &cache, &format!("sprites/characters/{}_typing.png", game.character));
+    let snow = desk_render::scene::snows(&game.character).then(now_ms);
+    let ritual_left = game.ritual.as_ref().map(|r| (r.started + crate::game::ritual_secs()).saturating_sub(crate::game::unix_now()) as u32);
+    let focus = |left: u32| ritual::focus(&ritual::FocusData { typing: typing(), frame: (now_ms() / 140 % 1_000_000) as u32, left, snow });
+    match view {
+        View::Auto => {
+            if let Some(frame) = ritual_end_frame(&cache) {
+                return frame;
+            }
+        }
+        View::Ritual => return focus(ritual_left.unwrap_or(42 * 60 + 13)),
+        View::RitualEnd => {
+            // Over and over: the shockwave, then the numbers for 3 seconds.
+            let after = {
+                let core = shared.lock().unwrap();
+                match core.data.progress.ritual_log().last() {
+                    Some(r) => summary(&core.data.progress, r),
+                    None => ritual::example(now),
+                }
+            };
+            let t = now_ms() % (ritual::SHOCKWAVE_MS + 3000);
+            return ritual::shockwave(&focus(0), &ritual::after(lang, &after), t);
+        }
+        _ => {}
+    }
+    // During a ritual: only the writing student and the time left.
+    if let (Some(left), View::Auto | View::Academy) = (ritual_left, view) {
+        return focus(left);
+    }
     let screen = view.fixed().unwrap_or_else(|| {
         // The rules pick, unless KEY picked clock or calendar and the rules haven't moved on.
         let auto = rules::auto_screen(since_word, game.ritual.is_some(), music_playing);
         let mut c = cache.lock().unwrap();
-        let screen = c.pick.and_then(|p| p.screen(auto)).unwrap_or(auto);
+        let screen = c.pick.filter(|_| game.ritual.is_none()).and_then(|p| p.screen(auto)).unwrap_or(auto);
         if screen == auto {
             c.pick = None;
         }
@@ -320,7 +364,6 @@ pub fn render(app: &AppHandle, view: View) -> Frame {
             // Asleep: the display zooms in (also during a ritual).
             let asleep = rules::asleep(since_word);
             let ms = now_ms();
-            let ritual_left = game.ritual.as_ref().map(|r| (r.started + crate::game::RITUAL_SECS).saturating_sub(crate::game::unix_now()) as u32);
             desk_render::academy(&AcademyData {
                 common,
                 room_name: academy::room_name(&game.location),
@@ -378,8 +421,78 @@ pub fn render(app: &AppHandle, view: View) -> Frame {
                 words_today: today,
                 daily_goal: goal,
                 character,
+                snow: desk_render::scene::snows(&game.character).then(now_ms),
             })
         }
+    }
+}
+
+/// A ritual was completed: the display plays the shockwave and shows its numbers.
+pub fn ritual_completed(app: &AppHandle, record: &crate::game::RitualRecord) {
+    let shared = app.state::<Shared>();
+    let (summary, lang, character) = {
+        let core = shared.lock().unwrap();
+        (summary(&core.data.progress, record), core.data.desk.lang(), record.character.clone())
+    };
+    let cache = app.state::<SharedCache>();
+    let typing = sprite_at(app, &cache, &format!("sprites/characters/{character}_typing.png"));
+    let snow = desk_render::scene::snows(&character).then(now_ms);
+    let before = ritual::focus(&ritual::FocusData { typing, frame: 0, left: 0, snow });
+    let after = ritual::after(lang, &summary);
+    cache.lock().unwrap().ritual_done = Some(RitualDone { at: Instant::now(), before, after });
+}
+
+/// The shockwave or the numbers while a completed ritual is showing (and forgets it after).
+fn ritual_end_frame(cache: &SharedCache) -> Option<Frame> {
+    let mut c = cache.lock().unwrap();
+    let done = c.ritual_done.as_ref()?;
+    let ms = done.at.elapsed().as_millis() as u64;
+    if ms >= ritual::SHOCKWAVE_MS + ritual::AFTER_MS {
+        c.ritual_done = None;
+        return None;
+    }
+    Some(ritual::shockwave(&done.before, &done.after, ms))
+}
+
+/// The shockwave is running (the board then gets frames more often).
+pub fn ritual_animating(cache: &SharedCache) -> bool {
+    cache.lock().unwrap().ritual_done.as_ref().is_some_and(|d| d.at.elapsed().as_millis() < ritual::SHOCKWAVE_MS as u128)
+}
+
+/// KEY on the display: closes a completed ritual's numbers. Returns whether they were showing.
+pub fn close_ritual_end(cache: &SharedCache) -> bool {
+    cache.lock().unwrap().ritual_done.take().is_some()
+}
+
+/// A recorded ritual as the display shows it.
+pub fn summary(p: &crate::game::Progress, r: &crate::game::RitualRecord) -> ritual::Summary {
+    let zone = zone::current();
+    let earlier: Vec<&crate::game::RitualRecord> = p.ritual_log().into_iter().filter(|o| o.started < r.started).collect();
+    ritual::Summary {
+        number: p.ritual_number(r.started),
+        start: zone.local(r.started as i64),
+        end: zone.local((r.started + r.seconds as u64) as i64),
+        words: r.words as u64,
+        wpm: r.wpm(),
+        crowns: r.crowns,
+        per_minute: r.per_minute.clone(),
+        best_minute: r.best_minute(),
+        best_five: r.best_five(),
+        keys: r.keys as u64,
+        correction_percent: r.correction_percent(),
+        longest_flow_secs: r.longest_flow,
+        pauses: r.pauses,
+        longest_pause_secs: r.longest_pause,
+        active_secs: r.active_secs,
+        seconds: r.seconds,
+        assignment_words: r.assignment_words as u64,
+        word_length_tenths: r.word_length_tenths(),
+        room: academy::room_name(&r.location),
+        best: r.best(&earlier).map(|b| match b {
+            progress::RitualBest::Words => ritual::Best::Words,
+            progress::RitualBest::BestMinute => ritual::Best::BestMinute,
+            progress::RitualBest::LongestFlow => ritual::Best::LongestFlow,
+        }),
     }
 }
 

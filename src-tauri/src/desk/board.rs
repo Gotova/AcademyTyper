@@ -19,6 +19,9 @@ use crate::state::{Core, Shared};
 /// How often the screen is drawn and what changed is sent (the writing student moves about
 /// seven times a second; the board animates nothing on its own while the PC draws).
 const FRAME_EVERY: Duration = Duration::from_millis(150);
+/// While the shockwave runs: as often as the board takes them (it answers each one first).
+/// Once the firmware plays the shockwave itself, the PC only says that the ritual is complete.
+const WAVE_FRAME_EVERY: Duration = Duration::from_millis(40);
 const SETTINGS_EVERY: Duration = Duration::from_secs(1);
 const PROGRESS_EVERY: Duration = Duration::from_secs(5);
 /// How often the ports are looked at while no display is connected.
@@ -132,7 +135,9 @@ fn run(app: &AppHandle, port: &str, mut link: Link<Port>, commands: &Receiver<Co
                     }
                 }
             }
-            if frame_at.elapsed() >= FRAME_EVERY {
+            // The shockwave at the end of a ritual needs frames more often.
+            let every = if super::ritual_animating(&cache) { WAVE_FRAME_EVERY } else { FRAME_EVERY };
+            if frame_at.elapsed() >= every {
                 frame_at = Instant::now();
                 link.show(super::window::frame_bits(app, View::Auto).as_slice())?;
             }
@@ -171,10 +176,12 @@ fn run(app: &AppHandle, port: &str, mut link: Link<Port>, commands: &Receiver<Co
 fn handle(app: &AppHandle, cache: &SharedCache, port: &str, event: Event) -> bool {
     match event {
         Event::Key(Press::Short) => {
-            // Switches clock and calendar.
-            let mut c = cache.lock().unwrap();
-            if let Some((shown, auto)) = c.shown {
-                c.pick = Some(Pick::after_key(shown, auto));
+            // Closes a completed ritual's numbers; otherwise switches clock and calendar.
+            if !super::close_ritual_end(cache) {
+                let mut c = cache.lock().unwrap();
+                if let Some((shown, auto)) = c.shown {
+                    c.pick = Some(Pick::after_key(shown, auto));
+                }
             }
             return true;
         }

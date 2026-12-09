@@ -1,11 +1,13 @@
 // Small mode: "1,234 / 2,000". After a minute without typing the digits slowly turn into an
 // animated "zZz"; after two minutes it dissolves away and lets clicks pass through. The next
-// word brings it straight back.
+// word brings it straight back. During a focus ritual it shows the time left instead (and stays),
+// and a small shockwave turns it back into the counter when the ritual is complete.
 
-import { fmt, getSnapshot, onStats, setFaded, setMode, type Snapshot } from "./api";
+import { fmt, getGame, getSnapshot, onRitualEnded, onStats, setFaded, setMode, type Snapshot } from "./api";
 import { enableDrag } from "./drag";
 import { glyph, LETTER_SPACING, textWidth } from "./font";
 import { PixelCanvas } from "./pixel";
+import { formatClock, shockwave } from "./ritual";
 
 const W = 84;
 const H = 20;
@@ -18,6 +20,9 @@ const FADE_AT = 120_000;
 const FADE_OUT_MS = 1_500;
 const FADE_IN_MS = 300;
 const RUNE_STEP_MS = 180; // ritual runes rise one pixel per step
+/** The small shockwave at the end of a ritual: two waves and a pause, in step with the full one. */
+const WAVE_MS = 900;
+const WAVE_PAUSE_MS = 250;
 
 export async function startMini(root: HTMLElement): Promise<void> {
   const canvas = document.createElement("canvas");
@@ -32,11 +37,15 @@ export async function startMini(root: HTMLElement): Promise<void> {
   hit.addEventListener("dblclick", () => void setMode("full"));
 
   let snap: Snapshot = await getSnapshot();
+  /** How long a ritual runs (seconds), from the core. */
+  const ritualSecs = (await getGame()).ritualRules[0];
   let lastTyped = performance.now();
   let appearedAt = -Infinity;
   let frame = 0;
   let timer: number | undefined;
   let gone = false;
+  /** A ritual just completed: the time left at 00:00 and the counter, for the shockwave between them. */
+  let wave: { at: number; before: Uint8Array; after: Uint8Array } | null = null;
 
   /** Fully dissolved: hide the window so it can't catch clicks. */
   const setGone = (on: boolean) => {
@@ -99,14 +108,31 @@ export async function startMini(root: HTMLElement): Promise<void> {
     const idle = now - lastTyped;
     frame++;
 
+    const ritual = snap.game.ritual;
     let visible = Math.min(1, (now - appearedAt) / FADE_IN_MS);
-    if (idle >= FADE_AT) visible = Math.max(0, 1 - (idle - FADE_AT) / FADE_OUT_MS);
+    // A running ritual keeps the time left on screen.
+    if (idle >= FADE_AT && !ritual) visible = Math.max(0, 1 - (idle - FADE_AT) / FADE_OUT_MS);
 
     pc.clear();
-    pc.frame();
     const counter = `${fmt(snap.today)} / ${fmt(snap.settings.dailyGoal)}`;
+    if (wave) {
+      const ms = now - wave.at;
+      if (ms < 2 * WAVE_MS + WAVE_PAUSE_MS) {
+        pc.setInk(shockwave(wave.before, wave.after, ms, W, H, WAVE_MS, WAVE_PAUSE_MS));
+        pc.frame();
+        pc.present(1);
+        timer = window.setTimeout(tick, 1000 / 15);
+        return;
+      }
+      wave = null;
+    }
+    pc.frame();
     let delay: number;
-    if (snap.paused) {
+    if (ritual && !snap.paused) {
+      const left = Math.max(0, ritual.started + ritualSecs - Date.now() / 1000);
+      pc.text(formatClock(left), W / 2, TEXT_Y, "center");
+      delay = 1000 - (Date.now() % 1000) + 5;
+    } else if (snap.paused) {
       pc.text("PAUSED", W / 2, TEXT_Y, "center");
       delay = idle < FADE_AT ? FADE_AT - idle : 60;
     } else if (idle < MORPH_AT) {
@@ -119,8 +145,8 @@ export async function startMini(root: HTMLElement): Promise<void> {
       drawSnoring();
       delay = idle < FADE_AT ? 300 : 60;
     }
-    if (snap.game.ritual && !snap.paused) {
-      drawRunes(textWidth(idle < MORPH_AT + MORPH_MS ? counter : "z Z z Z z"), Math.floor(now / RUNE_STEP_MS));
+    if (ritual && !snap.paused) {
+      drawRunes(textWidth(formatClock(0)), Math.floor(now / RUNE_STEP_MS));
       delay = Math.min(delay, RUNE_STEP_MS);
     }
     if (visible < 1 && idle < FADE_AT) delay = 30; // fading in
@@ -132,6 +158,20 @@ export async function startMini(root: HTMLElement): Promise<void> {
     }
     timer = window.setTimeout(tick, Math.max(16, delay));
   }
+
+  await onRitualEnded((e) => {
+    if (e.outcome !== "completed") return;
+    // The time at 00:00 and the counter, drawn once, for the shockwave between them.
+    pc.clear();
+    pc.text(formatClock(0), W / 2, TEXT_Y, "center");
+    const before = pc.getInk();
+    pc.clear();
+    drawCounter(`${fmt(snap.today)} / ${fmt(snap.settings.dailyGoal)}`, 0);
+    wave = { at: performance.now(), before, after: pc.getInk() };
+    lastTyped = performance.now();
+    setGone(false);
+    tick();
+  });
 
   await onStats((s) => {
     const wasGone = performance.now() - lastTyped >= FADE_AT;

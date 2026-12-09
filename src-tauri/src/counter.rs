@@ -60,10 +60,15 @@ pub fn start(app: AppHandle, shared: Shared) {
     }
     let (tx, rx) = mpsc::channel();
     let _ = SENDER.set(tx);
-    std::thread::Builder::new()
-        .name("keyboard-input".into())
-        .spawn(input_thread)
-        .expect("could not start keyboard input thread");
+    // Debug builds: ACADEMYTYPER_NO_KEYBOARD=1 leaves the keyboard alone, so a test copy doesn't
+    // take the keys away from the installed app (Windows gives background keys to one app only).
+    let keyboard = !(cfg!(debug_assertions) && std::env::var_os("ACADEMYTYPER_NO_KEYBOARD").is_some());
+    if keyboard {
+        std::thread::Builder::new()
+            .name("keyboard-input".into())
+            .spawn(input_thread)
+            .expect("could not start keyboard input thread");
+    }
     std::thread::Builder::new()
         .name("word-counter".into())
         .spawn(move || worker(app, shared, rx))
@@ -165,6 +170,8 @@ fn worker(app: AppHandle, shared: Shared, rx: Receiver<RawKey>) {
     let mut detector = WordDetector::default();
     let mut pending = 0u32;
     let mut presses: HashMap<u16, u32> = HashMap::new();
+    // Letters typed in text fields since the last flush (for the ritual's word length).
+    let mut letters = 0u32;
     let mut typed = false;
     let mut last_flush = Instant::now();
     let mut last_day = String::new();
@@ -184,6 +191,7 @@ fn worker(app: AppHandle, shared: Shared, rx: Receiver<RawKey>) {
                     if in_text {
                         if matches!(class, KeyClass::Letter(_)) {
                             typed = true;
+                            letters += 1;
                         }
                         if class != KeyClass::Ignore {
                             *presses.entry(key.scan).or_insert(0) += 1;
@@ -201,7 +209,7 @@ fn worker(app: AppHandle, shared: Shared, rx: Receiver<RawKey>) {
         let busy = pending > 0 || typed || !presses.is_empty();
         if timed_out || (busy && last_flush.elapsed() >= FLUSH_EVERY) {
             last_flush = Instant::now();
-            flush(&app, &shared, &mut pending, &mut presses, &mut typed, &mut last_day);
+            flush(&app, &shared, &mut pending, &mut presses, &mut letters, &mut typed, &mut last_day);
         }
     }
 }
@@ -211,6 +219,7 @@ fn flush(
     shared: &Shared,
     pending: &mut u32,
     presses: &mut HashMap<u16, u32>,
+    letters: &mut u32,
     typed: &mut bool,
     last_day: &mut String,
 ) {
@@ -232,9 +241,14 @@ fn flush(
             for (scan, n) in presses.iter() {
                 *keys.entry(*scan).or_insert(0) += *n as u64;
             }
+            // The running ritual counts them too, with backspace and delete as corrections.
+            let total = presses.values().sum();
+            let corrections = [BACKSPACE_SCAN, DELETE_SCAN].iter().filter_map(|k| presses.get(k)).sum();
+            core.data.game().ritual_keys(total, corrections, *letters, crate::game::unix_now());
             core.dirty = true;
         }
         presses.clear();
+        *letters = 0;
         // Checked on every flush, including the idle wake-ups every 20 s.
         ritual_end = core.data.game().check_ritual(crate::game::unix_now());
         if ritual_end.is_some() {
@@ -256,10 +270,17 @@ fn flush(
         let _ = app.emit("assignmentFinished", done);
     }
     if let Some(end) = ritual_end {
+        if let crate::game::RitualEnd::Completed { ritual, .. } = &end {
+            crate::desk::ritual_completed(app, &ritual.record);
+        }
         let _ = app.emit("ritualEnded", end);
     }
     crate::state::persist(shared, false);
 }
+
+/// Backspace and (the extended) Delete key, by physical key.
+const BACKSPACE_SCAN: u16 = 0x0E;
+const DELETE_SCAN: u16 = 0x153;
 
 /// Filters auto-repeat and shortcuts, then classifies the key.
 struct KeyTracker {

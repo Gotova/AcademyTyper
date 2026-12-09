@@ -81,6 +81,7 @@ fn main() {
         words_today: 1234,
         daily_goal: 2000,
         character: if night { sleeping.clone() } else { idle.clone() },
+        snow: None,
     };
     save(&clock(&clock_data(Lang::De, 14, false, None, Weather::Clear)), &out.join("clock-de-day.png"));
     save(&clock(&clock_data(Lang::De, 23, true, Some(70), Weather::PartlyCloudy)), &out.join("clock-de-night.png"));
@@ -114,6 +115,7 @@ fn main() {
         sleeping: sleeping.clone(),
         furniture: [furniture("rug", 92, 131, false), furniture("shelf_short", 146, 112, false), furniture("inkwell", 139, 104, true), furniture("globe", 56, 131, true)].into_iter().flatten().collect(),
         desk_x: 60,
+        snow: false,
     };
     let academy_data = |pose, ritual| AcademyData {
         common: common(Lang::De, 14, None),
@@ -134,6 +136,26 @@ fn main() {
     save(&academy(&academy_data(Pose::Writing, None)), &out.join("academy-writing.png"));
     save(&academy(&academy_data(Pose::Asleep, None)), &out.join("academy-asleep.png"));
     save(&academy(&academy_data(Pose::Writing, Some(42 * 60 + 13))), &out.join("academy-ritual.png"));
+    // The focus ritual: focus screen, the screen after it, and the shockwave half way.
+    {
+        use desk_render::ritual::{self, FocusData};
+        let typing = load_sprite(&sprites.join("apprentice_typing.png"));
+        let focus = ritual::focus(&FocusData { typing: typing.clone(), frame: 2, left: 42 * 60 + 13, snow: None });
+        save(&focus, &out.join("ritual-focus.png"));
+        let lilian = load_sprite(&sprites.join("lilian_typing.png"));
+        save(&ritual::focus(&FocusData { typing: lilian, frame: 2, left: 7, snow: Some(4_000) }), &out.join("ritual-focus-lilian.png"));
+        let summary = ritual::example(DateTime { date: Date::new(2026, 12, 9), hour: 21, minute: 4 });
+        let after_de = ritual::after(Lang::De, &summary);
+        save(&after_de, &out.join("ritual-after-de.png"));
+        save(&ritual::after(Lang::En, &summary), &out.join("ritual-after-en.png"));
+        save(&ritual::shockwave(&focus, &after_de, ritual::WAVE_MS / 2), &out.join("ritual-wave-1.png"));
+        save(&ritual::shockwave(&focus, &after_de, ritual::WAVE_MS + ritual::WAVE_PAUSE_MS + ritual::WAVE_MS / 2), &out.join("ritual-wave-2.png"));
+    }
+    // Lilian with her snow, writing and on the clock.
+    let lilian = SceneArt { typing: load_sprite(&sprites.join("lilian_typing.png")), idle: load_sprite(&sprites.join("lilian_idle.png")), sleeping: load_sprite(&sprites.join("lilian_sleeping.png")), snow: true, ..art.clone() };
+    save(&academy(&AcademyData { art: lilian.clone(), ..academy_data(Pose::Writing, None) }), &out.join("academy-lilian.png"));
+    save(&academy(&AcademyData { art: lilian.clone(), ..academy_data(Pose::Asleep, None) }), &out.join("academy-lilian-asleep.png"));
+    save(&clock(&ClockData { character: lilian.idle.clone(), snow: Some(2_500), ..clock_data(Lang::De, 14, false, None, Weather::Snow) }), &out.join("clock-de-lilian.png"));
 
     // The music view, with a cover: the file given as the second argument (kept private), else a
     // grey ramp.

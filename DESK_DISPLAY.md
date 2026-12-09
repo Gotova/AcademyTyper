@@ -185,7 +185,9 @@ Findings from the discussion, to check against once the boards arrive.
 - **Wi-Fi setup in detail.** The user picks a network from the list the PC sees, types a name, or presses the button
   that takes over the network the PC is on (only on that button press, never automatically). Windows only hands out
   a saved Wi-Fi password to programs running as administrator, so otherwise the user types the password once. The
-  password is stored encrypted on the PC, goes to the display over USB and is stored there. It never goes through the
+  PC never saves the password: one taken from the PC is read from Windows again when it goes to the display, a
+  typed one stays in memory until the app closes (so the setup window asks for it when a board is plugged in). It
+  goes to the display over USB and is stored there. It never goes through the
   internet. The display can remember several networks (home, a friend's place). Work or school networks that need a
   username / certificate (WPA2-Enterprise), or that block devices from talking to each other, may not work; the
   display then falls back to USB and its idle screens.

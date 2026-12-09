@@ -1,7 +1,9 @@
-//! Global keyboard hook and word detection.
+//! Keyboard input and word detection.
 //!
-//! The hook callback only forwards (virtual key, up/down) to a worker thread and returns
-//! immediately. Nothing typed is ever stored: the worker keeps a few counters for the word
+//! Keys arrive as Raw Input (the way games read the keyboard) at a hidden message-only window,
+//! even while another app has the focus. A global keyboard hook would do the same, but that is
+//! the classic keylogger tool and made Windows Defender flag the app. The window procedure only
+//! forwards (virtual key, physical key, up/down) to a worker thread. Nothing typed is ever stored: the worker keeps a few counters for the word
 //! currently being typed and throws the keys away. For the keyboard heatmap it also adds one to
 //! a per-key total (by physical key), which keeps no order and so can't rebuild any text.
 
@@ -12,17 +14,21 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
-use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyboardLayout, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX, MapVirtualKeyExW, VK_CONTROL, VK_LWIN,
-    VK_MENU, VK_RWIN,
+    GetAsyncKeyState, GetKeyState, GetKeyboardLayout, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX, MapVirtualKeyExW, VK_CONTROL,
+    VK_LWIN, VK_MENU, VK_NUMLOCK, VK_RWIN,
+};
+use windows::Win32::UI::Input::{
+    GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT, RIDEV_INPUTSINK, RIM_TYPEKEYBOARD,
+    RegisterRawInputDevices,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, HC_ACTION,
-    KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, MSG, SetWindowsHookExW, WH_KEYBOARD_LL, WM_KEYDOWN,
-    WM_SYSKEYDOWN,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
+    HWND_MESSAGE, MSG, RegisterClassW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_INPUT, WNDCLASSW,
 };
+use windows::core::w;
 
 /// How often counted words are pushed to the windows and the tray.
 const FLUSH_EVERY: Duration = Duration::from_millis(150);
@@ -50,44 +56,100 @@ pub fn start(app: AppHandle, shared: Shared) {
     let (tx, rx) = mpsc::channel();
     let _ = SENDER.set(tx);
     std::thread::Builder::new()
-        .name("keyboard-hook".into())
-        .spawn(hook_thread)
-        .expect("could not start keyboard hook thread");
+        .name("keyboard-input".into())
+        .spawn(input_thread)
+        .expect("could not start keyboard input thread");
     std::thread::Builder::new()
         .name("word-counter".into())
         .spawn(move || worker(app, shared, rx))
         .expect("could not start word counter thread");
 }
 
-fn hook_thread() {
+/// Raw Input flags (winuser.h): key released, and the E0 prefix of extended keys.
+const RI_KEY_BREAK: u16 = 1;
+const RI_KEY_E0: u16 = 2;
+
+/// Creates the hidden window, asks Windows for all keyboard input and runs its message loop.
+///
+/// Raw Input registration is per process, so this replaces the one Tauri's event loop makes at
+/// start (it only uses it for device events, which the app doesn't use). It must therefore run
+/// after the event loop exists, which it does: the counter starts in Tauri's setup.
+fn input_thread() {
     unsafe {
-        let module = GetModuleHandleW(None).ok().map(|m| HINSTANCE(m.0));
-        if let Err(err) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), module, 0) {
-            eprintln!("could not install keyboard hook: {err}");
+        let instance = GetModuleHandleW(None).map(|m| HINSTANCE(m.0)).unwrap_or_default();
+        let class = w!("AcademyTyperKeyboard");
+        let wc = WNDCLASSW { lpfnWndProc: Some(window_proc), hInstance: instance, lpszClassName: class, ..Default::default() };
+        if RegisterClassW(&wc) == 0 {
+            eprintln!("could not register the keyboard window class");
             return;
         }
-        // Low-level hooks are called through this thread's message loop.
+        let hwnd = match CreateWindowExW(
+            WINDOW_EX_STYLE(0), class, w!(""), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(instance), None,
+        ) {
+            Ok(h) => h,
+            Err(err) => {
+                eprintln!("could not create the keyboard window: {err}");
+                return;
+            }
+        };
+        // Generic desktop page (1), keyboard (6); INPUTSINK: also while other apps have the focus.
+        let device = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_INPUTSINK, hwndTarget: hwnd };
+        if let Err(err) = RegisterRawInputDevices(&[device], size_of::<RAWINPUTDEVICE>() as u32) {
+            eprintln!("could not register for keyboard input: {err}");
+            return;
+        }
         let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {}
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+            DispatchMessageW(&msg);
+        }
     }
 }
 
-unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code == HC_ACTION as i32 {
-        // SAFETY: for WH_KEYBOARD_LL with HC_ACTION, lparam points to a KBDLLHOOKSTRUCT.
-        let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
-        // Ignore keys sent by software (macros, auto-typers).
-        if info.flags.0 & LLKHF_INJECTED.0 == 0 || COUNT_INJECTED.load(Ordering::Relaxed) {
-            let msg = wparam.0 as u32;
-            let down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
-            if let Some(tx) = SENDER.get() {
-                let ext = if info.flags.0 & LLKHF_EXTENDED.0 != 0 { 0x100 } else { 0 };
-                let scan = (info.scanCode & 0xFF) as u16 | ext;
-                let _ = tx.send(RawKey { vk: info.vkCode, scan, down });
-            }
-        }
+unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if msg == WM_INPUT
+        && let Some(key) = unsafe { read_key(HRAWINPUT(lparam.0 as _)) }
+        && let Some(tx) = SENDER.get()
+    {
+        let _ = tx.send(key);
     }
-    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+/// One keyboard event from WM_INPUT; None for other devices and for keys sent by software.
+unsafe fn read_key(handle: HRAWINPUT) -> Option<RawKey> {
+    let mut raw = RAWINPUT::default();
+    let mut size = size_of::<RAWINPUT>() as u32;
+    let got = unsafe {
+        GetRawInputData(handle, RID_INPUT, Some(&mut raw as *mut RAWINPUT as _), &mut size, size_of::<RAWINPUTHEADER>() as u32)
+    };
+    if got == u32::MAX || raw.header.dwType != RIM_TYPEKEYBOARD.0 {
+        return None;
+    }
+    // Keys sent by software (macros, auto-typers) come without a device.
+    if raw.header.hDevice.is_invalid() && !COUNT_INJECTED.load(Ordering::Relaxed) {
+        return None;
+    }
+    // SAFETY: dwType says the union holds keyboard data.
+    let kb = unsafe { raw.data.keyboard };
+    let ext = kb.Flags & RI_KEY_E0 != 0;
+    let scan = (kb.MakeCode & 0xFF) | if ext { 0x100 } else { 0 };
+    let vk = numpad_digit(scan, kb.VKey).unwrap_or(kb.VKey);
+    // 0xFF: the extra key Windows adds around some extended keys (like the fake Shift of Pause).
+    if vk == 0xFF {
+        return None;
+    }
+    Some(RawKey { vk: vk as u32, scan, down: kb.Flags & RI_KEY_BREAK == 0 })
+}
+
+/// Raw Input reports number-pad keys as Home, Up and so on even with Num Lock on; this gives
+/// back the digit (as a keyboard hook would see it).
+fn numpad_digit(scan: u16, vk: u16) -> Option<u16> {
+    let digit = match scan {
+        0x52 => 0, 0x4F => 1, 0x50 => 2, 0x51 => 3, 0x4B => 4, 0x4C => 5, 0x4D => 6, 0x47 => 7, 0x48 => 8, 0x49 => 9,
+        _ => return None,
+    };
+    let num_lock = unsafe { GetKeyState(VK_NUMLOCK.0 as i32) } & 1 != 0;
+    (num_lock && !(0x60..=0x69).contains(&vk)).then_some(0x60 + digit)
 }
 
 fn worker(app: AppHandle, shared: Shared, rx: Receiver<RawKey>) {

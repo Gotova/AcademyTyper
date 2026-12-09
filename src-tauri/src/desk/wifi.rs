@@ -1,22 +1,42 @@
 //! Wi-Fi for the desk display: the networks this PC can see (to pick the display's network from a
-//! list), this PC's own network on request, and the stored password, encrypted for the current
-//! Windows user (DPAPI) so it never sits in the save file as plain text.
+//! list) and this PC's own network on request.
+//!
+//! The password is never written to disk. A typed one stays in memory until the app closes; one
+//! taken from this PC is read from Windows again when it is needed. (Storing it encrypted made the
+//! app look like a password stealer to Windows Defender.)
 //!
 //! Nothing here runs on its own: only when the settings window asks (DESK_DISPLAY.md: Wi-Fi is
 //! taken from the PC only on a button press).
 
 use serde::{Deserialize, Serialize};
-use windows::Win32::Foundation::{HANDLE, HLOCAL, LocalFree};
+use windows::Win32::Foundation::HANDLE;
 use windows::Win32::NetworkManagement::WiFi::*;
-use windows::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CryptProtectData, CryptUnprotectData};
 use windows::core::{GUID, PCWSTR, PWSTR};
 
-/// What the display should connect to. The password is DPAPI-encrypted, as hex.
+/// What the display should connect to. Only the name and where the password comes from are saved.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WifiSettings {
     pub ssid: String,
-    pub password: String,
+    /// The password is this PC's own for that network, read from Windows when it is sent.
+    pub from_pc: bool,
+    /// A typed password (or one just taken over): memory only, gone when the app closes.
+    #[serde(skip)]
+    pub password: Option<String>,
+}
+
+impl WifiSettings {
+    /// The password to send to the display, if there is one.
+    #[allow(dead_code)] // used once the display link exists (DESK_DISPLAY.md, phase 4)
+    pub fn password_now(&self) -> Option<String> {
+        if self.password.is_some() || !self.from_pc {
+            return self.password.clone();
+        }
+        match this_pc() {
+            Ok((ssid, password)) if ssid == self.ssid => password,
+            _ => None,
+        }
+    }
 }
 
 /// A network nearby, as the settings list shows it.
@@ -185,38 +205,18 @@ fn plain_key(xml: &str) -> Option<String> {
     tag("keyMaterial")
 }
 
-/// Encrypts for the current Windows user; hex, so it fits in the JSON save.
-pub fn protect(plain: &str) -> Result<String, String> {
-    let bytes = plain.as_bytes();
-    let input = CRYPT_INTEGER_BLOB { cbData: bytes.len() as u32, pbData: bytes.as_ptr() as *mut u8 };
-    let mut out = CRYPT_INTEGER_BLOB::default();
-    unsafe { CryptProtectData(&input, PCWSTR::null(), None, None, None, 0, &mut out) }.map_err(|e| e.to_string())?;
-    let hex = unsafe { std::slice::from_raw_parts(out.pbData, out.cbData as usize) }.iter().map(|b| format!("{b:02x}")).collect();
-    unsafe { LocalFree(Some(HLOCAL(out.pbData as _))) };
-    Ok(hex)
-}
-
-/// The password again, for sending it to the display.
-#[allow(dead_code)] // used once the display link exists (DESK_DISPLAY.md, phase 4)
-pub fn unprotect(hex: &str) -> Option<String> {
-    let bytes: Vec<u8> = (0..hex.len() / 2).map(|i| u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok()).collect::<Option<_>>()?;
-    let input = CRYPT_INTEGER_BLOB { cbData: bytes.len() as u32, pbData: bytes.as_ptr() as *mut u8 };
-    let mut out = CRYPT_INTEGER_BLOB::default();
-    unsafe { CryptUnprotectData(&input, None, None, None, None, 0, &mut out) }.ok()?;
-    let text = String::from_utf8(unsafe { std::slice::from_raw_parts(out.pbData, out.cbData as usize) }.to_vec()).ok();
-    unsafe { LocalFree(Some(HLOCAL(out.pbData as _))) };
-    text
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn password_survives_encryption() {
-        let hidden = protect("geheim 123 äöü").unwrap();
-        assert!(!hidden.contains("geheim"));
-        assert_eq!(unprotect(&hidden).as_deref(), Some("geheim 123 äöü"));
+    fn password_never_saved() {
+        let w = WifiSettings { ssid: "Home".into(), from_pc: false, password: Some("geheim".into()) };
+        let text = serde_json::to_string(&w).unwrap();
+        assert!(!text.contains("geheim"), "{text}");
+        // Old saves with an encrypted password load without it.
+        let old: WifiSettings = serde_json::from_str(r#"{"ssid":"Home","password":"00ff"}"#).unwrap();
+        assert_eq!(old, WifiSettings { ssid: "Home".into(), from_pc: false, password: None });
     }
 
     #[test]

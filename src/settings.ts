@@ -46,7 +46,7 @@ interface Network {
 
 interface WifiStatus {
   ssid: string;
-  hasPassword: boolean;
+  password: "none" | "typed" | "pc";
 }
 
 const DE = {
@@ -74,7 +74,7 @@ const DE = {
   wifi: "WLAN", network: "Netzwerk", networkHint: "Netzwerke in der Nähe. Das Display kann nur 2,4 GHz.",
   pick: "Netzwerk wählen …", only5: "nur 5 GHz, geht nicht", thisPc: "dieser PC", otherNet: "Anderes Netzwerk …",
   rescan: "Neu suchen", searching: "Suche …", networkName: "Netzwerkname", password: "Passwort",
-  passwordSaved: "gespeichert", save: "Speichern",
+  passwordTyped: "eingegeben, wird nicht gespeichert", passwordPc: "kommt von diesem PC", save: "Speichern",
   noWifi: "Dieser PC hat kein WLAN. Wähle „Anderes Netzwerk“ und tippe den Namen ein.",
   noPermission: "Windows zeigt Netzwerke in der Nähe nur, wenn Desktop-Apps den Standort verwenden dürfen.",
   openLocation: "Standort-Einstellungen öffnen",
@@ -121,7 +121,7 @@ const EN: Texts = {
   wifi: "Wi-Fi", network: "Network", networkHint: "Networks nearby. The display only works with 2.4 GHz.",
   pick: "Pick a network …", only5: "5 GHz only, won't work", thisPc: "this PC", otherNet: "Other network …",
   rescan: "Search again", searching: "Searching …", networkName: "Network name", password: "Password",
-  passwordSaved: "saved", save: "Save",
+  passwordTyped: "entered, not saved", passwordPc: "comes from this PC", save: "Save",
   noWifi: "This PC has no Wi-Fi. Pick \"Other network\" and type the name.",
   noPermission: "Windows only shows networks nearby when desktop apps may use the location.",
   openLocation: "Open location settings",
@@ -425,7 +425,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
         row(T.network, T.networkHint, `<select class="wifi" id="wifisel">${options}</select><button data-act="rescan" ${wifiNote ? "disabled" : ""}>${esc(wifiNote || T.rescan)}</button>`),
         trouble,
         otherNetwork ? row(T.networkName, null, `<input type="text" id="ssid" maxlength="32" value="${draft("ssid", stored)}">`) : "",
-        row(T.password, null, `<input type="password" id="wifipw" maxlength="63" value="${draft("wifipw")}" placeholder="${wifi?.hasPassword ? esc(T.passwordSaved) : ""}">${chip("wifi-save", T.save, false)}`),
+        row(T.password, null, `<input type="password" id="wifipw" maxlength="63" value="${draft("wifipw")}" placeholder="${wifi?.password === "pc" ? esc(T.passwordPc) : wifi?.password === "typed" ? esc(T.passwordTyped) : ""}">${chip("wifi-save", T.save, false)}`),
         row(T.takeOver, T.takeOverHint, chip("takeover", connected ? `„${connected.ssid}“ ${T.takeOverBtn.toLowerCase()}` : T.takeOverBtn, false)),
         takeNote ? `<div class="note">${esc(takeNote)}</div>` : "",
         row(T.onDisplay, T.onDisplayHint, `<button disabled>${esc(T.send)}</button>`),
@@ -620,7 +620,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
           const st = await invoke<WifiStatus | null>("wifi_take_over");
           wifi = st;
           otherNetwork = false;
-          takeNote = st?.hasPassword ? T.takenWith : T.takenWithout;
+          takeNote = st?.password === "pc" ? T.takenWith : T.takenWithout;
         } catch (e) {
           takeNote = String(e) === "not-connected" ? T.notConnected : String(e);
         }

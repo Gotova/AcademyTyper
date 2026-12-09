@@ -25,7 +25,7 @@ Personal tool, shared with friends. Not sold. Windows only for now.
 
 | Part | Lives in | Notes |
 |---|---|---|
-| Global keyboard hook (`WH_KEYBOARD_LL`) | Rust, own thread | Counts only. Callback must stay tiny (Windows drops slow hooks). |
+| Keyboard input (Raw Input, `RIDEV_INPUTSINK`, hidden message-only window) | Rust, own thread | Counts only. Keys sent by software (no device) are ignored. Chosen over a global keyboard hook (`WH_KEYBOARD_LL`) because Windows Defender flagged the hook version. Raw Input registration is per process, so it replaces Tauri's own (only used for device events). |
 | Word detection | Rust | See §4. Sends batched counts to the UI every ~150 ms. |
 | Game rules | Rust (`game.rs`) | Tier word counts, capacity, upgrade levels, Crowns per word, mastery, ritual rules and rooms. The spellbook gets them through `get_game`; the TypeScript keeps no copies. |
 | Save data | Rust | JSON in `%APPDATA%\AcademyTyper`, written every 30 s and on exit. |
@@ -54,9 +54,12 @@ windows. They activate the window (stealing focus while the user types) or rewri
 created visible and unfocused, and are then hidden and shown through `winutil`.
 
 **Known limitations**
-- Typing inside apps running as administrator isn't counted (Windows blocks the hook there).
+- Typing inside apps running as administrator isn't counted (Windows doesn't pass their keys to normal apps).
 - The build is unsigned, so friends will see a SmartScreen warning ("More info" → "Run anyway").
-- Some antivirus tools are suspicious of keyboard hooks.
+- Antivirus tools can mistake it for a keylogger. Windows Defender flagged 0.5.0 (`Trojan:Win32/Bearfoos.A!ml`, a
+  machine-learning guess). Since then the app reads the keyboard through Raw Input instead of a keyboard hook, no
+  longer encrypts and stores the Wi-Fi password, and the exe carries copyright and description. Signing would be
+  the lasting fix (SignPath for open source; Microsoft's service is not open to individuals in Germany).
 
 ---
 
@@ -387,7 +390,9 @@ Weather and calendars are fetched by one background thread: every 30 s it checks
 calendars every 15 min), and it fetches right away after a settings change.
 
 **In the save file** the app settings are in `settings`, the desk display's in `desk` (each calendar as
-`{name, url}`) and the Wi-Fi in `wifi`. The Wi-Fi password is encrypted for the Windows user (DPAPI) and never sent
+`{name, url}`) and the Wi-Fi in `wifi`. The Wi-Fi password is never saved: `wifi` holds the name and `fromPc`
+(the password is this PC's own, read from Windows again when it goes to the display); a typed password stays in
+memory until the app closes. It is never sent
 to any window. Older saves (with the display settings inside `settings`, calendars as plain links) are converted
 when loaded.
 

@@ -109,11 +109,15 @@ pub async fn wifi_networks(rescan: bool) -> Result<Vec<Network>, String> {
 #[serde(rename_all = "camelCase")]
 pub struct WifiStatus {
     ssid: String,
-    has_password: bool,
+    /// "none", "typed" (in memory until the app closes) or "pc" (read from Windows when sent).
+    password: &'static str,
 }
 
 fn status(w: &Option<WifiSettings>) -> Option<WifiStatus> {
-    w.as_ref().map(|w| WifiStatus { ssid: w.ssid.clone(), has_password: !w.password.is_empty() })
+    w.as_ref().map(|w| WifiStatus {
+        ssid: w.ssid.clone(),
+        password: if w.from_pc { "pc" } else if w.password.is_some() { "typed" } else { "none" },
+    })
 }
 
 #[tauri::command]
@@ -121,29 +125,35 @@ pub fn wifi_status(shared: State<'_, Shared>) -> Option<WifiStatus> {
     status(&shared.lock().unwrap().data.wifi)
 }
 
-/// Stores the display's network. Without a password the stored one stays (same network only).
+/// Sets the display's network. A typed password is kept in memory only; without one the
+/// current password stays (same network only).
 #[tauri::command]
 pub fn wifi_set(app: AppHandle, ssid: String, password: Option<String>) -> Result<Option<WifiStatus>, String> {
     let ssid = ssid.trim().to_string();
     if ssid.is_empty() || ssid.len() > 32 {
         return Err("invalid network name".into());
     }
-    let protected = match password.filter(|p| !p.is_empty()) {
-        Some(p) => Some(wifi::protect(&p)?),
-        None => None,
-    };
+    let password = password.filter(|p| !p.is_empty());
     crate::change(&app, |core| {
-        let kept = core.data.wifi.as_ref().filter(|w| w.ssid == ssid).map(|w| w.password.clone()).unwrap_or_default();
-        core.data.wifi = Some(WifiSettings { ssid, password: protected.unwrap_or(kept) });
+        let same = core.data.wifi.take().filter(|w| w.ssid == ssid);
+        core.data.wifi = Some(match (password, same) {
+            (Some(p), _) => WifiSettings { ssid, from_pc: false, password: Some(p) },
+            (None, Some(kept)) => kept,
+            (None, None) => WifiSettings { ssid, ..Default::default() },
+        });
         Ok(status(&core.data.wifi))
     })
 }
 
-/// Takes over the network this PC is on (only when the user presses the button).
+/// Takes over the network this PC is on (only when the user presses the button). Its password is
+/// not saved: it is read from Windows again when it goes to the display.
 #[tauri::command]
 pub async fn wifi_take_over(app: AppHandle) -> Result<Option<WifiStatus>, String> {
     let (ssid, password) = crate::blocking(wifi::this_pc).await??;
-    wifi_set(app, ssid, password)
+    crate::change(&app, |core| {
+        core.data.wifi = Some(WifiSettings { ssid, from_pc: password.is_some(), password });
+        Ok(status(&core.data.wifi))
+    })
 }
 
 /// Opens Windows' location settings (listing Wi-Fi networks needs location access).

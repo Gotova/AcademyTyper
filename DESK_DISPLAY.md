@@ -302,10 +302,11 @@ not been tried on a board yet.
 
 ### 8.2 Connection
 
-- [ ] USB: the app finds the board and sends it its data
-- [ ] Send only what changed
-- [ ] Wi-Fi setup over USB: pick or take over a network in the settings, password sent over the cable (the
-      settings part is built on PC)
+- [ ] USB: the app finds the board and sends it its data — *app side built and tested against a pretend board,
+      waiting for the board*
+- [ ] Send only what changed — *app side built: changed rows, settings when changed, progress since the last sync*
+- [ ] Wi-Fi setup over USB: pick or take over a network in the settings, password sent over the cable — *app side
+      built ("Send to display"), the firmware doesn't take it yet*
 - [ ] Remember several Wi-Fi networks
 - [ ] The app finds the board on the network
 - [ ] Switch between USB and Wi-Fi on its own; reconnect after Wi-Fi drops or the PC wakes from sleep
@@ -327,7 +328,7 @@ not been tried on a board yet.
       ritual) — *built on PC, waiting for the board*
 - [ ] Send the board what the idle screens need: today's words, goal, goal days, ritual state, settings
 - [ ] Starts in tray mode whenever a board is plugged in at start, whatever mode was used last (decided
-      2026-12-08, needs the link from phase 4); without a board it starts in the mode it was left in
+      2026-12-08); without a board it starts in the mode it was left in — *built, waiting for the board*
 
 ### 8.4 Idle screens
 
@@ -372,7 +373,7 @@ Settings
 - [ ] The board shows up as a USB drive with the AcademyTyper installer on it
 - [ ] Test: no "Windows protected your PC" warning when installing from the board's drive
 - [ ] Setup window in the app when a new board is plugged in (way 1, five steps, see 7) — *built on PC, opened from
-      the settings for now; opening by itself needs the link (phase 4)*
+      the settings, and by itself the first time a display this PC hasn't seen is plugged in; waiting for the board*
 - [ ] The app updates the board's program: over USB first, later over Wi-Fi. The firmware ships inside the app's
       update (GitHub releases, see README), so one "Install" button in the settings updates both
 
@@ -407,7 +408,8 @@ order or twice gives the same result, so offline PCs simply sync whenever they c
       as `save.v1-backup.json`)
 - [ ] The board keeps the merged progress of every profile
 - [ ] Every PC keeps a full copy, and can restore a new or reset board from it
-- [ ] PCs send only what is new since the last sync (phase 4: per device, the days changed since then)
+- [ ] PCs send only what is new since the last sync (per device, the days changed since then) — *app side built
+      (`Progress::changed_since`, big copies split into pieces), the firmware doesn't store progress yet*
 - [ ] Game rules stay in the PC app; the board only stores and merges
 
 ### 8.7 Art (placeholders first, final art by the user)
@@ -501,5 +503,17 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
   display's speed at 10 MHz; whether the board's USB drive (installer, 8.5) can live next to the serial port
   (both need the chip's one USB port: USB-Serial-JTAG and USB-OTG can't run at the same time, so the drive may
   need OTG with a serial function of our own).
-- **Next:** first contact with the boards (2026-12-10): put the firmware on, see the hello screen, then the app's
-  side of the link (phase 4).
+- **App side of the USB link** (2026-12-09, phase 4, not yet tried with a board): `src-tauri/src/desk/serial.rs`
+  finds COM ports with Espressif's USB id (VID 303A) through Windows' device list and opens them with RTS off (RTS
+  resets the chip through its USB port) and DTR on. `link.rs` holds one conversation (greeting, changed rows,
+  settings, hourly time, progress both ways, requests that wait for an answer, a restarted board gets everything
+  again) and is tested against a pretend board in `link/tests.rs`, including today's firmware that refuses what it
+  doesn't know yet (nothing is sent again and again). `board.rs` runs it in a background thread: the automatic view
+  every 150 ms, settings every second, progress every 5 s, the setup window for a new board, KEY and room climate,
+  "Send to display" and "Reset the display" in the settings. With a display plugged in at start the app starts in
+  the tray and keeps the saved mode.
+- **While the app holds the display's COM port, espflash can't use it** (and the other way round): quit
+  AcademyTyper before `cargo run --release` in `firmware/`.
+- **Next:** first contact with the boards (2026-12-10): put the firmware on, see the hello screen, then start the
+  app and check that it finds the board and the screen follows it. After that the firmware's side: keep settings,
+  time, Wi-Fi and progress (it refuses them for now).

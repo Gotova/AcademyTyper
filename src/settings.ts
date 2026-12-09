@@ -49,6 +49,13 @@ interface WifiStatus {
   password: "none" | "typed" | "pc";
 }
 
+/** The desk display plugged in now. */
+interface LinkStatus {
+  port: string;
+  firmware: string;
+  online: boolean;
+}
+
 const DE = {
   title: "AcademyTyper – Einstellungen",
   setupTitle: "AcademyTyper – Display einrichten", setupStep: "Display einrichten · Schritt", setupFound: "Display gefunden",
@@ -82,6 +89,9 @@ const DE = {
   takeOverBtn: "Übernehmen", takenWith: "Übernommen.", takenWithout: "Übernommen. Windows gibt das Passwort nicht heraus, bitte tippe es ein.",
   notConnected: "Dieser PC ist gerade mit keinem WLAN verbunden.",
   onDisplay: "Auf dem Display", onDisplayHint: "Nicht verbunden: Das Display ist nicht angeschlossen.", send: "An Display senden",
+  boardUsb: "Verbunden über USB.", boardOnline: "Verbunden über USB. Das Display ist im WLAN.", sent: "Gesendet.",
+  noNetwork: "Wähle zuerst ein Netzwerk.", noPassword: "Bitte tippe das Passwort ein. Es wird nicht gespeichert.",
+  noAnswer: "Das Display antwortet nicht.", refused: "Das kann das Display noch nicht", resetDone: "Das Display ist zurückgesetzt.",
   weather: "Wetter", place: "Ort", noPlace: "Kein Ort gewählt", searchPlace: "Ort suchen", search: "Suchen", nothingFound: "Nichts gefunden",
   calendars: "Kalender", findLink: "So findest du deinen privaten Link", other: "Andere",
   calName: "Name, z. B. Arbeit", calLink: "Privater Link (iCal / ICS)", noCalendars: "Noch kein Kalender hinzugefügt.",
@@ -129,6 +139,9 @@ const EN: Texts = {
   takeOverBtn: "Take over", takenWith: "Taken over.", takenWithout: "Taken over. Windows doesn't hand out the password, please type it.",
   notConnected: "This PC isn't connected to any Wi-Fi right now.",
   onDisplay: "On the display", onDisplayHint: "Not connected: the display isn't plugged in.", send: "Send to display",
+  boardUsb: "Connected over USB.", boardOnline: "Connected over USB. The display is on Wi-Fi.", sent: "Sent.",
+  noNetwork: "Pick a network first.", noPassword: "Please type the password. It isn't saved.",
+  noAnswer: "The display doesn't answer.", refused: "The display can't do that yet", resetDone: "The display is reset.",
   weather: "Weather", place: "Place", noPlace: "No place picked", searchPlace: "Search a place", search: "Search", nothingFound: "Nothing found",
   calendars: "Calendars", findLink: "How to find your private link", other: "Other",
   calName: "Name, e.g. Work", calLink: "Private link (iCal / ICS)", noCalendars: "No calendar added yet.",
@@ -273,6 +286,9 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   let app: Settings = (await getSnapshot()).settings;
   let desk = await invoke<DeskSettings>("desk_settings");
   let wifi = await invoke<WifiStatus | null>("wifi_status");
+  let link = await invoke<LinkStatus | null>("desk_link_status");
+  /** What came of the last "Send to display". */
+  let sendNote = "";
   let networks: Network[] = [];
   let wifiError: string | null = null;
   let wifiNote = "";
@@ -428,7 +444,8 @@ export async function startSettings(root: HTMLElement): Promise<void> {
         row(T.password, null, `<input type="password" id="wifipw" maxlength="63" value="${draft("wifipw")}" placeholder="${wifi?.password === "pc" ? esc(T.passwordPc) : wifi?.password === "typed" ? esc(T.passwordTyped) : ""}">${chip("wifi-save", T.save, false)}`),
         row(T.takeOver, T.takeOverHint, chip("takeover", connected ? `„${connected.ssid}“ ${T.takeOverBtn.toLowerCase()}` : T.takeOverBtn, false)),
         takeNote ? `<div class="note">${esc(takeNote)}</div>` : "",
-        row(T.onDisplay, T.onDisplayHint, `<button disabled>${esc(T.send)}</button>`),
+        row(T.onDisplay, link ? (link.online ? T.boardOnline : T.boardUsb) : T.onDisplayHint, `<button data-act="wifi-send" ${link ? "" : "disabled"}>${esc(T.send)}</button>`),
+        sendNote ? `<div class="note">${esc(sendNote)}</div>` : "",
       ].join(""));
     },
 
@@ -568,7 +585,12 @@ export async function startSettings(root: HTMLElement): Promise<void> {
 
   async function confirmed(key: string): Promise<void> {
     if (key === "display-reset") {
-      resetNote = t().displayMissing;
+      try {
+        await invoke("desk_reset_board");
+        resetNote = t().resetDone;
+      } catch (e) {
+        resetNote = boardError(e);
+      }
       render("reset");
     } else if (key.startsWith("cal:")) {
       const i = Number(key.slice(4));
@@ -615,6 +637,16 @@ export async function startSettings(root: HTMLElement): Promise<void> {
       case "rescan": return loadNetworks(true);
       case "location": await invoke("open_location_settings"); return;
       case "wifi-save": return saveWifi();
+      case "wifi-send": {
+        try {
+          await invoke("desk_send_wifi");
+          sendNote = T.sent;
+        } catch (e) {
+          sendNote = boardError(e);
+        }
+        render("wifi");
+        return;
+      }
       case "takeover": {
         try {
           const st = await invoke<WifiStatus | null>("wifi_take_over");
@@ -655,6 +687,13 @@ export async function startSettings(root: HTMLElement): Promise<void> {
       case "update-check": return checkUpdate();
       case "update-install": return installUpdate();
     }
+  }
+
+  /** What a refused or failed request to the display means, in words. */
+  function boardError(e: unknown): string {
+    const T = t();
+    const known: Record<string, string> = { "not-connected": T.displayMissing, "no-network": T.noNetwork, "no-password": T.noPassword, "no-answer": T.noAnswer };
+    return known[String(e)] ?? `${T.refused} (${String(e)}).`;
   }
 
   async function checkUpdate(): Promise<void> {
@@ -768,6 +807,12 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   });
   // The weather or a calendar was fetched in the background.
   await listen("desk", () => void loadProblems());
+  // A display was plugged in or out, or said something new about itself.
+  await listen("deskLink", async () => {
+    link = await invoke<LinkStatus | null>("desk_link_status");
+    if (!link) sendNote = "";
+    render("wifi");
+  });
 
   // ------------------------------------------------------------------------------- preview
 

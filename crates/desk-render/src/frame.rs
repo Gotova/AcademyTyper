@@ -110,9 +110,16 @@ pub const HEIGHT: i32 = 300;
 
 /// One screen: 400 x 300 pixels, kept packed the way the display takes them: one bit per pixel,
 /// rows top to bottom, leftmost pixel in the highest bit, 1 = ink. 50 bytes per row, 15,000 in all.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Frame {
     bits: Vec<u8>,
+}
+
+impl core::fmt::Debug for Frame {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let ink = self.bits.iter().map(|b| b.count_ones()).sum::<u32>();
+        write!(f, "Frame({ink} ink pixels)")
+    }
 }
 
 impl Default for Frame {

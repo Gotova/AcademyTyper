@@ -130,3 +130,46 @@ fn saves_round_trip_through_json() {
     let empty: Progress = serde_json::from_str("{}").unwrap();
     assert_eq!(empty, Progress::default());
 }
+
+#[test]
+fn only_changes_travel() {
+    let mut board = Progress::default();
+    write(&mut board, "pc-a", "2026-12-01", 600, 500);
+    write(&mut board, "laptop", "2026-12-01", 100, 500);
+    let mut pc = board.clone();
+    assert_eq!(pc.changed_since(&board), None, "nothing new");
+    write(&mut pc, "pc-a", "2026-12-02", 50, 500);
+    pc.upgrades.insert((Upgrade::Quill, 1));
+    let delta = pc.changed_since(&board).unwrap();
+    assert_eq!(delta.devices.len(), 1, "the laptop didn't change");
+    assert_eq!(delta.devices["pc-a"].days.len(), 1, "only the new day");
+    assert_eq!(delta.upgrades.len(), 1);
+    assert_eq!(merged(&board, &delta), pc);
+    // A new choice alone is a change too.
+    let mut moved = pc.clone();
+    moved.location.set("library".into(), 9, "pc-a");
+    assert_eq!(merged(&pc, &moved.changed_since(&pc).unwrap()), moved);
+}
+
+#[test]
+fn big_copies_split_into_pieces_that_merge_back() {
+    let mut p = Progress::default();
+    for day in 1..=28 {
+        write(&mut p, "pc-a", &alloc::format!("2026-02-{day:02}"), 100 * day, 500);
+    }
+    for id in 0..5 {
+        p.shelf.insert(id, Finished { tier: Tier::Essay, subject: Subject::Alchemy, grade: Grade::Good, crowns: id, day: "2026-02-01".into(), at: id });
+    }
+    let mut rest = p.clone();
+    let mut pieces = Vec::new();
+    while let Some(piece) = rest.split_off_half() {
+        pieces.push(piece);
+    }
+    assert!(pieces.len() > 4);
+    let mut back = Progress::default();
+    back.merge(&rest);
+    for piece in &pieces {
+        back.merge(piece);
+    }
+    assert_eq!(back, p);
+}

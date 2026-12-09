@@ -37,6 +37,8 @@ cargo build --release        # build only
 cargo run --release          # build, put it on the board over USB and show its log
 ```
 
+Quit AcademyTyper first: while the app talks to the display it holds its COM port, and espflash can't open it.
+
 Use `npm.cmd` rather than `npm` in Windows PowerShell: when script execution is disabled (the default policy),
 `npm` resolves to `npm.ps1` and is blocked before anything runs.
 
@@ -85,6 +87,7 @@ signed with it. Apps installed before the update button existed need the new ins
 | `src-tauri/src/state.rs` | Save file (`%APPDATA%\AcademyTyper\save.json`, version 2; version 1 saves convert on first start) |
 | `src-tauri/src/settings.rs`, `src/settings.ts` | The settings window |
 | `src-tauri/src/desk/` | Desk display data: weather, calendars, music, time zone, Wi-Fi, the preview |
+| `src-tauri/src/desk/board.rs`, `link.rs`, `serial.rs` | The display over USB: finding its COM port, the conversation with it (tested against a pretend board in `link/tests.rs`), keeping it up to date |
 | `crates/progress/` | The progress (`no_std`): per device counters, upgrades, shelf, goal days, and merging copies from several PCs and the board |
 | `crates/desk-render/` | Desk display library (`no_std`, no dependencies): screens, fonts, icons, dates, time zones, calendar links, the panel's pixel order; shared by the app and the board firmware |
 | `crates/desk-link/` | The messages between app and board and how they travel over USB (COBS packets with a checksum, postcard inside); `no_std`, shared |

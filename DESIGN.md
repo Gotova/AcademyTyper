@@ -376,21 +376,23 @@ Sections:
   character, moon instead of sun) · goal markers in the calendar.
 - **Wi-Fi:** a dropdown of nearby networks scanned by the PC (5 GHz-only networks are greyed out: the display can't
   use them), "Other network" to type a name, a password field, and a button that takes over this PC's network
-  **only when pressed**, never automatically. "Send to display" stays disabled until the board is linked.
+  **only when pressed**, never automatically. "Send to display" (enabled while a display is plugged in) sends the
+  network and its password over the USB cable, never over Wi-Fi; the row says whether the display is connected and
+  on Wi-Fi.
 - **Weather:** search for the place (Open-Meteo). Weather errors show under this section.
 - **Calendars:** pick the service (Google, Outlook, Apple, other) for a short text guide to finding its private
   link; below it a name field, a link field and **Add**. Added calendars are listed with their name (and the link's
   host as a hint), each with **Edit** (rename) and a red bin to delete it (click twice). A calendar without a name
   gets "Kalender N" / "Calendar N". A link's error shows under its calendar. No sign-in with Google or Microsoft.
-- **Reset the display:** forgets Wi-Fi, calendars and profiles on the display (click twice). Does nothing until the
-  board is linked.
+- **Reset the display:** forgets Wi-Fi, calendars and profiles on the display (click twice); says so when no display
+  is plugged in.
 - **App** (no reset button): the installed version and **Check for updates**. When GitHub has a newer release it
   says "0.2.0 is out" with **Install**: the app downloads it, checks its signature, saves, and the installer closes
   the app, installs over it and starts it again. The app never looks by itself (decided 2026-12-08).
 - **Setup window** for a desk display ("setup" window, the same page as the settings): five steps, all but the first
   can be skipped: language and profile, Wi-Fi, weather place, calendars (the settings' list), done. No reset buttons;
-  back / skip / next at the bottom, "Let's go" closes it. Opened by "Start setup" in the Desk display section; once
-  the board is linked (phase 4) it also opens by itself when a new display is plugged in.
+  back / skip / next at the bottom, "Let's go" closes it. Opened by "Start setup" in the Desk display section, and
+  by itself the first time a display this PC hasn't seen is plugged in (also after it was reset).
 - **Update window** (src/update.ts, 128 × 88 pixels at 2x, always on top): while the update downloads it shows the
   rune circle (`public/sprites/ui/rune.png`, PixelLab) with a light sweeping round it (a 60° wedge drawn inverted,
   30° per step), "UPDATING", a progress bar and "DOWNLOADING 45%" / "INSTALLING". The installer itself runs silently
@@ -400,11 +402,19 @@ Sections:
 Weather and calendars are fetched by one background thread: every 30 s it checks what is due (weather every 30 min,
 calendars every 15 min), and it fetches right away after a settings change.
 
+**The desk display over USB** (`src-tauri/src/desk/board.rs`, `link.rs`, `serial.rs`; protocol in
+`crates/desk-link`): a background thread looks every 2 s for a COM port with Espressif's USB id (no other serial
+device is ever opened), greets the board and then keeps it up to date: it draws the automatic view every 150 ms and
+sends only the rows that changed, the settings when they change, the time hourly, and the progress of this PC's
+nickname every 5 s (first the board's copy comes over and is merged, words from other PCs; then only what the board
+lacks goes back, in pieces when it is a lot). KEY on the board switches clock and calendar until the automatic view
+moves on; the board's room climate shows on the clock. With a display plugged in at start the app starts in the tray
+without changing the saved mode.
+
 **In the save file** the app settings are in `settings`, the desk display's in `desk` (each calendar as
-`{name, url}`) and the Wi-Fi in `wifi`. The Wi-Fi password is never saved: `wifi` holds the name and `fromPc`
-(the password is this PC's own, read from Windows again when it goes to the display); a typed password stays in
-memory until the app closes. It is never sent
-to any window. Older saves (with the display settings inside `settings`, calendars as plain links) are converted
+`{name, url}`), the Wi-Fi in `wifi` and the displays already set up in `knownBoards`. The Wi-Fi password is never
+saved: `wifi` holds the name and `fromPc` (the password is this PC's own, read from Windows again when it goes to
+the display); a typed password stays in memory until the app closes. It is never sent to any window. Older saves (with the display settings inside `settings`, calendars as plain links) are converted
 when loaded.
 
 There is no theme section: the app is always light (§8.1) and the rank aura is always on (§5.1). The app filter was

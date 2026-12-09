@@ -10,8 +10,13 @@ use crate::state::Shared;
 /// The current screen, packed one bit per pixel (400 x 300, rows top to bottom, 1 = ink).
 #[tauri::command]
 pub fn desk_frame(app: AppHandle, view: View) -> Vec<u8> {
+    frame_bits(&app, view)
+}
+
+/// A screen packed for the preview and the board.
+pub fn frame_bits(app: &AppHandle, view: View) -> Vec<u8> {
     // A drawing bug must never take the whole app down: show an empty screen and log it instead.
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::render(&app, view))) {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::render(app, view))) {
         Ok(frame) => frame.packed().to_vec(),
         Err(_) => {
             eprintln!("desk preview: drawing the {view:?} screen failed");

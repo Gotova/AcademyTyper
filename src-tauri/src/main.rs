@@ -319,6 +319,9 @@ fn main() {
             desk::window::desk_settings,
             desk::window::desk_update_settings,
             desk::window::desk_search_place,
+            desk::board::desk_link_status,
+            desk::board::desk_send_wifi,
+            desk::board::desk_reset_board,
             update::app_version,
             update::check_update,
             update::start_update,
@@ -334,6 +337,7 @@ fn main() {
             counter::start(handle.clone(), shared.clone());
             fullscreen::start(handle.clone(), shared.clone());
             desk::start(&handle);
+            desk::board::start(&handle);
             // Debug builds only: ACADEMYTYPER_DEBUG_SETTINGS or _DESK open the settings at start.
             if debug_env("SETTINGS".into()).is_some() || debug_env("DESK".into()).is_some() {
                 settings::open(&handle);
@@ -346,7 +350,12 @@ fn main() {
                 (core.data.settings.mode, core.data.settings.start_with_windows)
             };
             autostart::sync(autostart_on);
-            modes::request_mode(&handle, mode);
+            // With a desk display plugged in the app starts in the tray (DESK_DISPLAY.md 8.3).
+            if desk::board::plugged_in() {
+                modes::start_in_tray(&handle);
+            } else {
+                modes::request_mode(&handle, mode);
+            }
             update::after_start(&handle, had_save);
             Ok(())
         })

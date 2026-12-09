@@ -1,13 +1,14 @@
 //! The desk display (the Waveshare board, see DESK_DISPLAY.md): gathers what its screens show
-//! and draws them with the shared `desk-render` library, exactly as the board will.
-//!
-//! Until the boards arrive this feeds the preview window; later the same data goes to the
-//! board over USB or Wi-Fi.
+//! and draws them with the shared `desk-render` library. The same screens go to the preview in
+//! the settings and, while a display is plugged in, over USB to the board (board.rs).
 
 pub mod academy;
+pub mod board;
 pub mod calendar;
 pub mod http;
+pub mod link;
 pub mod music;
+pub mod serial;
 pub mod weather;
 pub mod wifi;
 pub mod window;
@@ -130,6 +131,14 @@ pub struct Cache {
     music_cover: Option<desk_render::frame::Bitmap>,
     music_since: Option<Instant>,
     sprites: HashMap<String, Option<Sprite>>,
+    /// The display plugged in now: its port and what it said about itself.
+    pub board: Option<(String, desk_link::BoardInfo)>,
+    /// Room temperature (tenths of a degree) and humidity (percent) from the display's sensor.
+    pub climate: Option<(i32, u8)>,
+    /// A screen picked with the display's KEY button.
+    pub pick: Option<rules::Pick>,
+    /// The automatic view's last screen and what the rules picked then (for KEY).
+    shown: Option<(Screen, Screen)>,
 }
 
 pub type SharedCache = Arc<Mutex<Cache>>;
@@ -169,8 +178,9 @@ pub fn start(app: &AppHandle) {
         let cache = handle.state::<SharedCache>().inner().clone();
         loop {
             std::thread::sleep(Duration::from_secs(2));
-            // Only the preview shows the music until the board exists.
-            let wanted = handle.state::<Shared>().lock().unwrap().data.desk.show_preview && handle.get_webview_window(crate::settings::LABEL).is_some();
+            // Followed only while something shows it: the preview or a plugged-in display.
+            let preview = handle.state::<Shared>().lock().unwrap().data.desk.show_preview && handle.get_webview_window(crate::settings::LABEL).is_some();
+            let wanted = preview || cache.lock().unwrap().board.is_some();
             let now = if wanted { music::now_playing() } else { None };
             let key = |m: &music::NowPlaying| (m.title.clone(), m.artist.clone());
             let new_song = {
@@ -267,9 +277,14 @@ pub fn render(app: &AppHandle, view: View) -> Frame {
     let since_word = core.last_word_at.map(|t| t.elapsed().as_secs());
     let wifi_name = core.data.wifi.as_ref().map(|w| w.ssid.to_uppercase()).unwrap_or_default();
     let (today, goal, lifetime, upgrades) = (core.today() as u64, core.data.settings.daily_goal as u64, core.data.progress.lifetime(), game.upgrades.clone());
+    let wifi_set = core.data.wifi.is_some();
     drop(core);
-    let common = Common { lang, now, battery: None, offline: false };
-    let music_playing = cache.lock().unwrap().music.as_ref().is_some_and(|m| m.playing);
+    let (music_playing, battery, offline) = {
+        let c = cache.lock().unwrap();
+        let (battery, offline) = board::corner(c.board.as_ref().map(|(_, info)| info), wifi_set);
+        (c.music.as_ref().is_some_and(|m| m.playing), battery, offline)
+    };
+    let common = Common { lang, now, battery, offline };
 
     let status = match view {
         View::Hello => Some(Status::Hello),
@@ -284,7 +299,17 @@ pub fn render(app: &AppHandle, view: View) -> Frame {
         let character = sprite_at(app, &cache, &format!("sprites/characters/{}_idle.png", game.character));
         return desk_render::status(&StatusData { common, status, character });
     }
-    let screen = view.fixed().unwrap_or_else(|| rules::auto_screen(since_word, game.ritual.is_some(), music_playing));
+    let screen = view.fixed().unwrap_or_else(|| {
+        // The rules pick, unless KEY picked clock or calendar and the rules haven't moved on.
+        let auto = rules::auto_screen(since_word, game.ritual.is_some(), music_playing);
+        let mut c = cache.lock().unwrap();
+        let screen = c.pick.and_then(|p| p.screen(auto)).unwrap_or(auto);
+        if screen == auto {
+            c.pick = None;
+        }
+        c.shown = Some((screen, auto));
+        screen
+    });
     match screen {
         Screen::Calendar => {
             let appointments = cache.lock().unwrap().appointments.clone();
@@ -340,13 +365,16 @@ pub fn render(app: &AppHandle, view: View) -> Frame {
         Screen::Clock => {
             let pose = if night { "sleeping" } else { "idle" };
             let character = sprite_at(app, &cache, &format!("sprites/characters/{}_{pose}.png", game.character));
-            let weather = cache.lock().unwrap().weather;
+            let (weather, room) = {
+                let c = cache.lock().unwrap();
+                (c.weather, c.climate)
+            };
             desk_render::clock(&ClockData {
                 common,
                 nickname: settings.nickname.clone(),
                 night,
                 weather,
-                room: None,
+                room,
                 words_today: today,
                 daily_goal: goal,
                 character,

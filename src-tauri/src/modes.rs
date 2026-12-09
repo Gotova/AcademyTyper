@@ -46,14 +46,20 @@ pub fn window_builder<'a>(app: &'a AppHandle, label: &str) -> WebviewWindowBuild
 }
 
 pub fn request_mode(app: &AppHandle, mode: Mode) {
-    on_window_thread(app, move |app| apply_mode(app, mode));
+    on_window_thread(app, move |app| apply_mode(app, mode, true));
+}
+
+/// Tray mode because a desk display is plugged in at start: the saved mode stays what the user
+/// left, so a start without the display opens that one again.
+pub fn start_in_tray(app: &AppHandle) {
+    on_window_thread(app, |app| apply_mode(app, Mode::Tray, false));
 }
 
 /// Switches to the next mode: full -> small -> tray -> full.
 pub fn cycle_mode(app: &AppHandle) {
     on_window_thread(app, |app| {
         let current = app.state::<Shared>().lock().unwrap().data.settings.mode;
-        apply_mode(app, current.next());
+        apply_mode(app, current.next(), true);
     });
 }
 
@@ -71,10 +77,19 @@ pub fn apply_visibility(app: &AppHandle) {
     }
 }
 
-fn apply_mode(app: &AppHandle, mode: Mode) {
+/// `chosen`: the user picked the mode (it is saved); otherwise the app shows it by itself and the
+/// saved mode stays.
+fn apply_mode(app: &AppHandle, mode: Mode, chosen: bool) {
     {
         let shared = app.state::<Shared>();
         let mut core = shared.lock().unwrap();
+        if chosen {
+            if core.keep_mode.take().is_some() {
+                core.dirty = true;
+            }
+        } else if core.keep_mode.is_none() && core.data.settings.mode != mode {
+            core.keep_mode = Some(core.data.settings.mode);
+        }
         if core.data.settings.mode != mode {
             core.data.settings.mode = mode;
             core.dirty = true;

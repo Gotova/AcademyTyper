@@ -9,6 +9,7 @@ tauri-build = { version = "2.7.6", features = [] }
 
 [dependencies]
 chrono = "0.4.45"
+desk-link = { path = "../crates/desk-link" }
 desk-render = { path = "../crates/desk-render" }
 progress = { path = "../crates/progress" }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -36,6 +37,8 @@ windows = { version = "0.62.2", features = [
   "Win32_System_Com",
   "Foundation",
   "Win32_NetworkManagement_WiFi",
+  "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_Devices_Communication",
 ] }
 
 [profile.release]

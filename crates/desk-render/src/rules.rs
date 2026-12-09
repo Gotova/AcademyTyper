@@ -29,6 +29,27 @@ pub fn auto_screen(seconds_since_word: Option<u64>, ritual: bool, music_playing:
     }
 }
 
+/// A screen picked with a short press on KEY: clock and calendar take turns, and the automatic
+/// choice takes over again at its next change (typing, music starting or stopping).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pick {
+    pub screen: Screen,
+    /// What the rules picked when KEY was pressed.
+    pub auto_then: Screen,
+}
+
+impl Pick {
+    /// KEY was pressed while `shown` was on the screen and the rules picked `auto`.
+    pub fn after_key(shown: Screen, auto: Screen) -> Pick {
+        Pick { screen: if shown == Screen::Calendar { Screen::Clock } else { Screen::Calendar }, auto_then: auto }
+    }
+
+    /// The picked screen while the rules still pick what they did then, `None` once they moved on.
+    pub fn screen(self, auto: Screen) -> Option<Screen> {
+        (auto == self.auto_then).then_some(self.screen)
+    }
+}
+
 /// A minute without a word: the student is asleep (also before the first word).
 pub fn asleep(seconds_since_word: Option<u64>) -> bool {
     seconds_since_word.is_none_or(|s| s >= SLEEP_SECS)
@@ -77,6 +98,19 @@ mod tests {
         assert_eq!(auto_screen(Some(130), false, false), Screen::Clock);
         assert_eq!(auto_screen(None, true, false), Screen::Academy, "a ritual keeps the view on");
         assert!(asleep(None) && asleep(Some(60)) && !asleep(Some(59)));
+    }
+
+    #[test]
+    fn key_switches_clock_and_calendar_until_the_rules_move_on() {
+        let pick = Pick::after_key(Screen::Clock, Screen::Clock);
+        assert_eq!(pick.screen(Screen::Clock), Some(Screen::Calendar));
+        let back = Pick::after_key(Screen::Calendar, Screen::Clock);
+        assert_eq!(back.screen(Screen::Clock), Some(Screen::Clock));
+        assert_eq!(pick.screen(Screen::Academy), None, "typing takes over");
+        // Pressed while typing: the calendar stays until the AcademyTyper view would end.
+        let typing = Pick::after_key(Screen::Academy, Screen::Academy);
+        assert_eq!(typing.screen(Screen::Academy), Some(Screen::Calendar));
+        assert_eq!(typing.screen(Screen::Clock), None);
     }
 
     #[test]

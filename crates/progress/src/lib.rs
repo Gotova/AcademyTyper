@@ -145,6 +145,11 @@ impl Default for Progress {
     }
 }
 
+/// The entries of `new` that `old` lacks or holds differently.
+fn changed<K: Ord + Clone, V: PartialEq + Clone>(new: &BTreeMap<K, V>, old: &BTreeMap<K, V>) -> BTreeMap<K, V> {
+    new.iter().filter(|(k, v)| old.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect()
+}
+
 impl Device {
     fn merge(&mut self, other: &Device) {
         for (day, theirs) in &other.days {
@@ -188,6 +193,64 @@ impl Progress {
         self.character.merge(&other.character);
         self.location.merge(&other.location);
         self.refresh_goal_days();
+    }
+
+    /// What this copy has that `old` doesn't, or `None` when nothing is new. Merging the result
+    /// into `old` gives the same as merging all of `self`, so only the changes need to travel
+    /// (to the board after the first sync).
+    pub fn changed_since(&self, old: &Progress) -> Option<Progress> {
+        let mut out = Progress { assignment: self.assignment.clone(), character: self.character.clone(), location: self.location.clone(), ..Progress::default() };
+        for (id, mine) in &self.devices {
+            let before = old.devices.get(id);
+            if before == Some(mine) {
+                continue;
+            }
+            let before = before.cloned().unwrap_or_default();
+            let d = Device {
+                days: changed(&mine.days, &before.days),
+                lifetime: mine.lifetime,
+                keys: changed(&mine.keys, &before.keys),
+                crowns_milli: mine.crowns_milli,
+                assignment_words: changed(&mine.assignment_words, &before.assignment_words),
+                rituals: mine.rituals,
+            };
+            out.devices.insert(id.clone(), d);
+        }
+        out.upgrades = self.upgrades.difference(&old.upgrades).copied().collect();
+        out.shelf = self.shelf.iter().filter(|(id, f)| old.shelf.get(*id) != Some(*f)).map(|(id, f)| (*id, f.clone())).collect();
+        out.goal_days = self.goal_days.difference(&old.goal_days).cloned().collect();
+        let same_choices = self.assignment == old.assignment && self.character == old.character && self.location == old.location;
+        let nothing = out.devices.is_empty() && out.upgrades.is_empty() && out.shelf.is_empty() && out.goal_days.is_empty();
+        if nothing && same_choices { None } else { Some(out) }
+    }
+
+    /// Splits off about half of the biggest device's days (and keys), for sending a copy that is
+    /// too big for one packet in pieces. Each piece merges on its own. `None` when nothing is left
+    /// to split.
+    pub fn split_off_half(&mut self) -> Option<Progress> {
+        let size = |d: &Device| d.days.len() + d.keys.len() + d.assignment_words.len();
+        let biggest = self.devices.values().map(size).max().unwrap_or(0);
+        if self.shelf.len() > 1 && self.shelf.len() >= biggest {
+            let at = *self.shelf.keys().nth(self.shelf.len() / 2)?;
+            return Some(Progress { shelf: self.shelf.split_off(&at), ..Progress::default() });
+        }
+        let (id, d) = self.devices.iter_mut().max_by_key(|(_, d)| size(d))?;
+        let mut part = Device::default();
+        if d.days.len() > 1 {
+            let at = d.days.keys().nth(d.days.len() / 2)?.clone();
+            part.days = d.days.split_off(&at);
+        } else if d.keys.len() > 1 {
+            let at = *d.keys.keys().nth(d.keys.len() / 2)?;
+            part.keys = d.keys.split_off(&at);
+        } else if d.assignment_words.len() > 1 {
+            let at = *d.assignment_words.keys().nth(d.assignment_words.len() / 2)?;
+            part.assignment_words = d.assignment_words.split_off(&at);
+        } else {
+            return None;
+        }
+        let mut out = Progress::default();
+        out.devices.insert(id.clone(), part);
+        Some(out)
     }
 
     /// This device's counters (created on first use).

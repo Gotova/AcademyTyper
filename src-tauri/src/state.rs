@@ -90,6 +90,8 @@ pub struct SaveData {
     pub desk: crate::desk::DeskSettings,
     /// The network the desk display joins. Its password never leaves the Rust side.
     pub wifi: Option<crate::desk::wifi::WifiSettings>,
+    /// Desk displays this PC has set up (by board id); a new one opens the setup window.
+    pub known_boards: Vec<u64>,
 }
 
 impl Default for SaveData {
@@ -104,6 +106,7 @@ impl Default for SaveData {
             windows: WindowPositions::default(),
             desk: crate::desk::DeskSettings::default(),
             wifi: None,
+            known_boards: Vec::new(),
         }
     }
 }
@@ -372,13 +375,16 @@ pub struct Core {
     pub last_word_at: Option<Instant>,
     /// Small mode has dissolved after a while without typing and is hidden until the next word.
     pub mini_faded: bool,
+    /// The mode to save while the app shows another one by itself (tray mode because a display
+    /// was plugged in at start): the next start without a display uses the mode the user left.
+    pub keep_mode: Option<Mode>,
 }
 
 pub type Shared = Arc<Mutex<Core>>;
 
 impl Core {
     pub fn new(data: SaveData) -> Self {
-        Self { data, dirty: false, last_save: Instant::now(), fullscreen: false, last_word_at: None, mini_faded: false }
+        Self { data, dirty: false, last_save: Instant::now(), fullscreen: false, last_word_at: None, mini_faded: false, keep_mode: None }
     }
 
     pub fn today(&self) -> u32 {
@@ -414,7 +420,6 @@ impl Core {
 
     /// Takes in another copy of this profile's progress (another PC's, or the display's) and
     /// finishes an assignment their words completed together.
-    #[allow(dead_code)] // used once the display is linked (phase 4)
     pub fn merge(&mut self, other: &Progress) -> Option<Finished> {
         self.data.progress.merge(other);
         self.dirty = true;
@@ -453,7 +458,11 @@ impl Core {
         }
         self.dirty = false;
         self.last_save = Instant::now();
-        Some(self.data.clone())
+        let mut copy = self.data.clone();
+        if let Some(mode) = self.keep_mode {
+            copy.settings.mode = mode;
+        }
+        Some(copy)
     }
 }
 
@@ -474,6 +483,16 @@ mod tests {
     fn reads_save_with_byte_order_mark() {
         let data = parse("\u{feff}{\"lifetimeWords\": 42}").unwrap().data;
         assert_eq!(data.progress.lifetime(), 42);
+    }
+
+    #[test]
+    fn tray_start_for_the_display_keeps_the_saved_mode() {
+        let mut core = Core::new(SaveData::default());
+        core.data.settings.mode = Mode::Tray;
+        core.keep_mode = Some(Mode::Full);
+        core.dirty = true;
+        assert_eq!(core.take_save(true).unwrap().settings.mode, Mode::Full);
+        assert_eq!(core.snapshot(false).settings.mode, Mode::Tray, "the tray menu shows what is on screen");
     }
 
     #[test]

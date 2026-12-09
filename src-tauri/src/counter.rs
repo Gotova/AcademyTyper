@@ -3,8 +3,13 @@
 //! Keys arrive as Raw Input (the way games read the keyboard) at a hidden message-only window,
 //! even while another app has the focus. A global keyboard hook would do the same, but that is
 //! the classic keylogger tool and made Windows Defender flag the app. The window procedure only
-//! forwards (virtual key, physical key, up/down) to a worker thread. Nothing typed is ever stored: the worker keeps a few counters for the word
-//! currently being typed and throws the keys away. For the keyboard heatmap it also adds one to
+//! forwards (virtual key, physical key, up/down) to a worker thread.
+//!
+//! Words only count when they are typed into a text field (see focus.rs): when a word starts,
+//! the worker asks once where the focus is, and keys outside text fields are dropped.
+//!
+//! Nothing typed is ever stored: the worker keeps a few counters for the word currently being
+//! typed and throws the keys away. For the keyboard heatmap it also adds one to
 //! a per-key total (by physical key), which keeps no order and so can't rebuild any text.
 
 use crate::state::{Shared, day_key};
@@ -153,6 +158,9 @@ fn numpad_digit(scan: u16, vk: u16) -> Option<u16> {
 }
 
 fn worker(app: AppHandle, shared: Shared, rx: Receiver<RawKey>) {
+    let focus = crate::focus::Focus::new();
+    // Where the current word is typed; checked when it starts.
+    let mut in_text = true;
     let mut keys = KeyTracker::default();
     let mut detector = WordDetector::default();
     let mut pending = 0u32;
@@ -169,13 +177,19 @@ fn worker(app: AppHandle, shared: Shared, rx: Receiver<RawKey>) {
         let timed_out = match rx.recv_timeout(wait) {
             Ok(key) => {
                 if let Some(class) = keys.process(key) {
-                    if matches!(class, KeyClass::Letter(_)) {
-                        typed = true;
+                    if matches!(class, KeyClass::Letter(_)) && detector.at_start() {
+                        // Unknown (no answer, no focus): count, as before this check existed.
+                        in_text = focus.as_ref().and_then(|f| f.in_text_field()).unwrap_or(true);
                     }
-                    if class != KeyClass::Ignore {
-                        *presses.entry(key.scan).or_insert(0) += 1;
+                    if in_text {
+                        if matches!(class, KeyClass::Letter(_)) {
+                            typed = true;
+                        }
+                        if class != KeyClass::Ignore {
+                            *presses.entry(key.scan).or_insert(0) += 1;
+                        }
                     }
-                    if detector.feed(class) {
+                    if detector.feed(class) && in_text {
                         pending += 1;
                     }
                 }
@@ -377,6 +391,11 @@ pub struct WordDetector {
 }
 
 impl WordDetector {
+    /// No letters typed yet: the next letter starts a word.
+    pub fn at_start(&self) -> bool {
+        self.letters == 0
+    }
+
     /// Returns true when a word was completed.
     pub fn feed(&mut self, class: KeyClass) -> bool {
         match class {

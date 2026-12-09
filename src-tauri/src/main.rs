@@ -2,6 +2,7 @@
 
 mod autostart;
 mod counter;
+mod focus;
 mod desk;
 mod fullscreen;
 mod game;

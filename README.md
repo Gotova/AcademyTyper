@@ -67,6 +67,7 @@ signed with it. Apps installed before the update button existed need the new ins
 | Path | What |
 |---|---|
 | `src-tauri/src/counter.rs` | Keyboard input (Raw Input) and word detection (nothing typed is stored) |
+| `src-tauri/src/focus.rs` | Is the focus in a text field? (caret or UI Automation; only words typed there count) |
 | `src-tauri/src/game.rs` | Game rules (tiers, upgrades, Crowns, ritual, rooms); the spellbook gets them through `get_game` |
 | `src-tauri/src/modes.rs` | Full, small and tray mode windows; snapping; WebView2 memory flags |
 | `src-tauri/src/tray.rs` | Tray icon (progress ring) and menu |

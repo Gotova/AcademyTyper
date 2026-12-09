@@ -55,6 +55,10 @@ created visible and unfocused, and are then hidden and shown through `winutil`.
 
 **Known limitations**
 - Typing inside apps running as administrator isn't counted (Windows doesn't pass their keys to normal apps).
+- Windows hands background keyboard Raw Input to only one app: while another program that also reads the keyboard
+  in the background is running (it was seen with a second AcademyTyper), AcademyTyper may get no keys. Asking UI
+  Automation where the focus is can also make browsers and Electron apps switch on their accessibility support,
+  which costs them a little memory.
 - The build is unsigned, so friends will see a SmartScreen warning ("More info" → "Run anyway").
 - Antivirus tools can mistake it for a keylogger. Windows Defender flagged 0.5.0 (`Trojan:Win32/Bearfoos.A!ml`, a
   machine-learning guess). Since then the app reads the keyboard through Raw Input instead of a keyboard hook, no
@@ -96,6 +100,13 @@ tray menu.
 ## 4. Word counting
 
 - A **word** = 2 or more letter keys, ended by Space, Enter, Tab or punctuation.
+- Only words typed **into a text field** count: edit boxes, documents, chat boxes, a web page's inputs. Keys in a
+  game, on the desktop, in Explorer or on a web page outside a field don't. When a word starts, `focus.rs` checks
+  once: the foreground app shows a Windows caret (classic edit boxes, Notepad++, consoles), or UI Automation says
+  the focused element takes text (Edit, a writable document, anything offering text editing; never a read-only
+  one, which is how browsers report a page outside a field). If it can't tell, the word counts. Checked by hand:
+  WinForms text box (yes) and button (no), Notepad++, Edge input / contenteditable (yes) and plain page (no),
+  Word (yes), Explorer (no). Apps that show neither sign (some Java or game-engine editors) won't count.
 - Keys held down to auto-repeat don't count.
 - Spam guard: words made of a single repeated letter (`aaaa`) don't count.
 - Backspace doesn't subtract (for now).
@@ -397,7 +408,7 @@ to any window. Older saves (with the display settings inside `settings`, calenda
 when loaded.
 
 There is no theme section: the app is always light (§8.1) and the rank aura is always on (§5.1). The app filter was
-dropped: words count everywhere. Window mode lives in the top bar and the tray.
+dropped: words count in any app, as long as they go into a text field (§4). Window mode lives in the top bar and the tray.
 
 ---
 

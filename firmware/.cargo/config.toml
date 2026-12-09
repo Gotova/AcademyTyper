@@ -1,0 +1,16 @@
+# Keep compilation settings in this file and user/runtime settings in `esp-config.toml`.
+include = ["esp-config.toml"]
+
+[target.xtensa-esp32s3-none-elf]
+# Two program slots (partitions.csv), so a failed update can fall back to the old program.
+runner = "espflash flash --monitor --chip esp32s3 --flash-size 16mb --partition-table partitions.csv"
+
+[build]
+rustflags = [
+  "-C", "link-arg=-nostartfiles",
+]
+
+target = "xtensa-esp32s3-none-elf"
+
+[unstable]
+build-std = ["alloc", "core"]

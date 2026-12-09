@@ -1,0 +1,12 @@
+[package]
+name = "desk-link"
+version = "0.1.0"
+description = "The messages between the AcademyTyper PC app and the desk display, and how they travel over USB (and later Wi-Fi). Shared by the PC app and the board."
+edition = "2024"
+publish = false
+
+# no_std (with alloc), so the board speaks exactly the same protocol.
+[dependencies]
+postcard = { version = "1.1", default-features = false, features = ["alloc"] }
+progress = { path = "../progress" }
+serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }

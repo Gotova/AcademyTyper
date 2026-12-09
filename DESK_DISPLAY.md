@@ -21,6 +21,26 @@ display library and the PC side) are built and checked on the PC (see 10).
 - Temperature and humidity sensor and a speaker header (unused: the display makes no sounds, 3.7).
 - Two microphones: **never used** (see the note at the top).
 
+### 1.1 Pins and chips (from Waveshare's demo and schematic, 2026-12-09; check on the board)
+
+Sources: demo repo github.com/waveshareteam/ESP32-S3-RLCD-4.2 (`examples/factory`), schematic
+files.waveshare.com/wiki/ESP32-S3-RLCD-4.2/ESP32-S3-RLCD-4.2-schematic.pdf, wiki docs.waveshare.com/ESP32-S3-RLCD-4.2.
+
+| Part | Pins / address | Notes |
+|---|---|---|
+| Display ST7305, SPI (write only) | SCK 11, MOSI 12, CS 40, DC 5, RST 41, TE 6 | Demo: SPI3, mode 0, 10 MHz. Reset high 50 ms, low 20 ms, high 50 ms. Init sequence in `firmware/src/display.rs`. Pixel order in `crates/desk-render/src/panel.rs` (portrait panel turned in software, 2 × 4 pixel blocks, 1 = white). |
+| KEY / BOOT buttons | GPIO 18 / GPIO 0 | Active low, 10 kΩ pull-ups on the board. PWR is handled in hardware (no GPIO). |
+| Clock chip PCF85063A | I2C 0x51, SDA 13, SCL 14, INT 15 | |
+| Sensor SHTC3 | I2C 0x70 (same bus) | |
+| Battery voltage | GPIO 4 (ADC1 ch 3), divider × 3 | Charger has no status pin. |
+| USB-C | ESP32-S3's own USB (GPIO 19/20) | No USB-UART chip: USB-Serial-JTAG or USB-OTG. |
+| Module | ESP32-S3-WROOM-1-N16R8 | 16 MB flash (QIO), 8 MB **octal** PSRAM, so GPIO 33-37 are taken. |
+| Audio codec ES8311 (0x18), mic ADC ES7210 (0x40) | I2S: MCLK 16, BCLK 9, LRCK 45, DOUT 8; **mic data GPIO 10** | Never set up the ES7210, I2S input or GPIO 10. |
+| Speaker amp NS4150B | enable GPIO 46 | Driven low at start so it stays silent. |
+| TF card | CLK 38, CMD 21, D0 39 | Unused. |
+
+Free: GPIO 7, 42, 47, 48 (and 1-3, 17 on the pin header).
+
 ---
 
 ## 2. Connection: USB and Wi-Fi
@@ -265,14 +285,17 @@ not been tried on a board yet.
 
 ### 8.1 Board basics
 
-- [ ] Development tools on the PC: put a program on the board and read its logs over USB
-- [ ] Display driver: show a 400 × 300 black-and-white picture
+- [ ] Development tools on the PC: put a program on the board and read its logs over USB — *tools installed,
+      firmware builds (2026-12-09), waiting for the board*
+- [ ] Display driver: show a 400 × 300 black-and-white picture — *written from Waveshare's demo, waiting for the
+      board*
 - [ ] Screenshot command: the board sends what it shows to the PC (for testing without looking)
-- [ ] KEY button: short and long press
+- [ ] KEY button: short and long press — *written, waiting for the board*
 - [ ] Real-time clock: read and set the time
 - [ ] Temperature and humidity sensor
 - [ ] Store settings and Wi-Fi networks on the board
-- [ ] Two program slots, so a failed update falls back to the old program
+- [ ] Two program slots, so a failed update falls back to the old program — *partition table written, switching
+      not yet*
 - [ ] Status screens in layout A (see 7): hello, almost done (install from the drive), setup, connecting (owl),
       update; no Wi-Fi as a sign on the idle screens — *built on PC (`status()`, `Common.offline`, shown in the
       settings preview), waiting for the board*
@@ -457,5 +480,26 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
 - **Phase 6 done** (2026-12-08, see 7): status screens in layout A and the no-Wi-Fi sign built into
   `crates/desk-render` (previews in the settings and `cargo run --example preview`), the setup window in five steps
   built in the app, no sounds.
-- **Next:** phase 4 (the USB link) when the boards
-  arrive (2026-12-10).
+- **Prepared before the boards arrived** (2026-12-09):
+  - Tools: espup (Xtensa Rust), espflash and esp-generate installed; `progress`, `desk-render` and `desk-link`
+    build without the standard library.
+  - Board facts from Waveshare's demo and schematic: 1.1.
+  - `crates/desk-link`: the USB protocol (below), tested with a pretend board.
+  - `crates/desk-render/src/panel.rs`: a Frame in the panel's pixel order, tested against Waveshare's formula.
+  - `firmware/`: generated with esp-generate (esp-hal 1.2, Embassy), builds (160 KB of a 6 MB program slot).
+    It turns the speaker amp off, starts the display with Waveshare's commands, shows the "hello" status screen,
+    answers Hello / Ping, shows Frame / Rows, sends Screenshots, and reports the KEY button. Two program slots
+    and a storage area are in `firmware/partitions.csv`. Nothing of it has run on a board yet.
+- **USB protocol** (`crates/desk-link`): the board's own USB serial port (USB-Serial-JTAG, shows up as a COM port).
+  Each message is one packet: `COBS(version, seq, postcard(message), CRC-32)` followed by a 0x00 byte, so a
+  reader that starts mid-stream finds the next packet. PC → board: Hello, Frame, Rows (only the rows that
+  changed), Time and time zone, Settings, Wifi, Pair (a secret for signing Wi-Fi packets later), Progress (merged
+  on the board, so a copy with only what changed works too), GetProgress, Screenshot, Reset, Ping. Board → PC:
+  Hello (board id from the chip's MAC address, firmware version, online, paired, battery), Ack, Refused, Key,
+  Screenshot, Climate, Progress, Log. New messages go at the end; unknown ones are skipped.
+- **Open for the first day with the boards:** does the USB serial port carry 15 KB frames quickly enough; the
+  display's speed at 10 MHz; whether the board's USB drive (installer, 8.5) can live next to the serial port
+  (both need the chip's one USB port: USB-Serial-JTAG and USB-OTG can't run at the same time, so the drive may
+  need OTG with a serial function of our own).
+- **Next:** first contact with the boards (2026-12-10): put the firmware on, see the hello screen, then the app's
+  side of the link (phase 4).

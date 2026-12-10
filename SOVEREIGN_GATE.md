@@ -295,15 +295,15 @@ not been tried on a board yet.
 
 ### 8.1 Board basics
 
-- [ ] Development tools on the PC: put a program on the board and read its logs over USB — *tools installed,
-      firmware builds (2026-12-09), waiting for the board*
-- [ ] Display driver: show a 400 × 300 black-and-white picture — *written from Waveshare's demo, waiting for the
-      board*
-- [ ] Screenshot command: the board sends what it shows to the PC (for testing without looking)
-- [ ] KEY button: short and long press — *written, waiting for the board*
-- [ ] Real-time clock: read and set the time
-- [ ] Temperature and humidity sensor
-- [ ] Store settings and Wi-Fi networks on the board
+- [x] Development tools on the PC: put a program on the board and read its logs over USB — 2026-12-10 (espflash;
+      logs are text until the USB link runs, then `Log` packets)
+- [x] Display driver: show a 400 × 300 black-and-white picture — 2026-12-10
+- [ ] Screenshot command: the board sends what it shows to the PC (for testing without looking) — *built, answers;
+      not yet compared with a real screen*
+- [ ] KEY button: short and long press — *written, not yet tried on the board*
+- [x] Real-time clock: read and set the time — 2026-12-10 (`firmware/src/clock.rs`, set from the app's Time, UTC)
+- [x] Temperature and humidity sensor — 2026-12-10 (SHTC3, sent to the app every 30 s)
+- [x] Store settings and Wi-Fi networks on the board — 2026-12-10 (`crates/desk-store`, `firmware/src/keep.rs`)
 - [ ] Two program slots, so a failed update falls back to the old program — *partition table written, switching
       not yet*
 - [ ] Status screens in layout A (see 7): hello, almost done (install from the drive), setup, connecting (owl),
@@ -312,12 +312,11 @@ not been tried on a board yet.
 
 ### 8.2 Connection
 
-- [ ] USB: the app finds the board and sends it its data — *app side built and tested against a pretend board,
-      waiting for the board*
+- [x] USB: the app finds the board and sends it its data — 2026-12-10
 - [ ] Send only what changed — *app side built: changed rows, settings when changed, progress since the last sync*
-- [ ] Wi-Fi setup over USB: pick or take over a network in the settings, password sent over the cable — *app side
-      built ("Send to the Sovereign Gate"), the firmware doesn't take it yet*
-- [ ] Remember several Wi-Fi networks
+- [x] Wi-Fi setup over USB: pick or take over a network in the settings, password sent over the cable — 2026-12-10
+      (the board stores it; joining the network is not built yet)
+- [x] Remember several Wi-Fi networks — up to 8, newest first
 - [ ] The app finds the board on the network
 - [ ] Switch between USB and Wi-Fi on its own; reconnect after Wi-Fi drops or the PC wakes from sleep
 
@@ -419,10 +418,12 @@ order or twice gives the same result, so offline PCs simply sync whenever they c
 - [x] The same upgrade bought offline on two PCs counts once, and the Crowns are refunded
 - [x] Move existing save files over without losing anything (version 1 saves convert on first start and are kept
       as `save.v1-backup.json`)
-- [ ] The board keeps the merged progress of every profile
+- [x] The board keeps the merged progress of every profile — 2026-12-10, up to 10 profiles, saved at most every
+      10 minutes (flash wear)
 - [ ] Every PC keeps a full copy, and can restore a new or reset board from it
 - [ ] PCs send only what is new since the last sync (per device, the days changed since then) — *app side built
-      (`Progress::changed_since`, big copies split into pieces), the firmware doesn't store progress yet*
+      (`Progress::changed_since`, big copies split into pieces with `Progress::into_pieces`); the board takes
+      and merges them, not yet measured with a large real profile*
 - [ ] Game rules stay in the PC app; the board only stores and merges
 
 ### 8.7 Art (placeholders first, final art by the user)
@@ -501,10 +502,10 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
   - Board facts from Waveshare's demo and schematic: 1.1.
   - `crates/desk-link`: the USB protocol (below), tested with a pretend board.
   - `crates/desk-render/src/panel.rs`: a Frame in the panel's pixel order, tested against Waveshare's formula.
-  - `firmware/`: generated with esp-generate (esp-hal 1.2, Embassy), builds (160 KB of a 6 MB program slot).
+  - `firmware/`: generated with esp-generate (esp-hal 1.2 then, 1.3 since first contact; Embassy), 165 KB of a 6 MB program slot.
     It turns the speaker amp off, starts the display with Waveshare's commands, shows the "hello" status screen,
     answers Hello / Ping, shows Frame / Rows, sends Screenshots, and reports the KEY button. Two program slots
-    and a storage area are in `firmware/partitions.csv`. Nothing of it has run on a board yet.
+    and a storage area are in `firmware/partitions.csv`. It runs on board 1 since 2026-12-10 (below).
 - **USB protocol** (`crates/desk-link`): the board's own USB serial port (USB-Serial-JTAG, shows up as a COM port).
   Each message is one packet: `COBS(version, seq, postcard(message), CRC-32)` followed by a 0x00 byte, so a
   reader that starts mid-stream finds the next packet. PC → board: Hello, Frame, Rows (only the rows that
@@ -527,6 +528,27 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
   the tray and keeps the saved mode.
 - **While the app holds the display's COM port, espflash can't use it** (and the other way round): quit
   AcademyTyper before `cargo run --release` in `firmware/`.
-- **Next:** first contact with the boards (2026-12-10): put the firmware on, see the hello screen, then start the
-  app and check that it finds the board and the screen follows it. After that the firmware's side: keep settings,
-  time, Wi-Fi and progress (it refuses them for now).
+- **First contact done** (2026-12-10, board 1): the firmware runs, the hello screen shows, the app finds the board
+  over USB, opens the setup window and the screen follows the app. Waveshare's display commands and the pixel order
+  in `panel.rs` are right on the real panel. Board 1's factory flash (all 16 MB) was saved before flashing, outside
+  the repository; `espflash write-bin 0 <file>` puts it back.
+  - **The firmware is on esp-hal 1.3** (esp-rtos 0.5, xtensa-lx-rt 0.24). With the esp toolchain's Rust 1.100,
+    xtensa-lx-rt 0.23 (esp-hal 1.2) split `Reset` over several `global_asm!` items that the compiler placed out of
+    order: the start code never reached `main`, and the bootloader's watchdog restarted the board every 9 s (Windows
+    plays its USB sound each time). Check the disassembly of `Reset` if a toolchain update ever brings that back.
+  - esp-println 0.18's `auto` mode reads the wrong register on the ESP32-S3 and prints to UART0 (GPIO 43, not
+    reachable); the firmware uses its `jtag-serial` feature, so logs come over USB.
+  - Opening the COM port resets the board (USB-Serial-JTAG), so a connecting app always starts with a fresh board;
+    it says Hello again. Logs: open the port, read text up to the first COBS packet.
+- **Kept on the board** (2026-12-10): `crates/desk-store` lays out the storage partition (config in two 16 KB
+  slots, then one home of two 192 KB slots per profile; each save goes to the older slot, payload before header,
+  so pulling the cable mid-save keeps the last good copy; tested against a pretend NOR flash).
+  `firmware/src/keep.rs` saves settings and time zone 5 s after the last change, Wi-Fi and pairing at once,
+  progress at most every 10 minutes. The board id is now random (kept until a reset) instead of the MAC address.
+  Clock chip and climate sensor in `firmware/src/clock.rs`. Tried with the app: setup, Wi-Fi sent, all kept over
+  a restart.
+  - Opening the port restarts the board, so the app's own Hello is lost while it starts; the board's unsolicited
+    Hello is what counts. Start-up text before it is cut off by a 0x00, and after start-up the log goes out as
+    `Log` packets only (`firmware/src/logger.rs`): text between packet bytes made the app drop the Hello.
+- **Next:** join the stored Wi-Fi networks (online flag, time over NTP); idle screens drawn on the board; the live
+  sky in the window of the room scene (`desk-render`, like `src/sky.ts`); measure 15 KB frames over USB.

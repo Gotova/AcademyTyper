@@ -23,7 +23,7 @@
 extern crate alloc;
 
 mod cobs;
-mod crc;
+pub mod crc;
 mod messages;
 #[cfg(test)]
 mod tests;

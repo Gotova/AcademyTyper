@@ -296,6 +296,24 @@ impl Progress {
         Some(out)
     }
 
+    /// Cuts the copy into pieces for which `fits` holds (each merges on its own), halving with
+    /// [`Self::split_off_half`]. A piece that cannot be cut further is kept as it is.
+    pub fn into_pieces(self, fits: impl Fn(&Progress) -> bool) -> Vec<Progress> {
+        let mut todo = alloc::vec![self];
+        let mut out = Vec::new();
+        while let Some(mut p) = todo.pop() {
+            if fits(&p) {
+                out.push(p);
+            } else if let Some(half) = p.split_off_half() {
+                todo.push(p);
+                todo.push(half);
+            } else {
+                out.push(p);
+            }
+        }
+        out
+    }
+
     /// This device's counters (created on first use).
     pub fn device(&mut self, id: &str) -> &mut Device {
         self.devices.entry(id.into()).or_default()

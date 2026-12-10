@@ -289,19 +289,7 @@ fn frame_message(old: Option<&[u8]>, new: &[u8]) -> Option<ToBoard> {
 /// Splits a progress copy into pieces that each fit a packet (each merges on its own).
 fn pieces(progress: Progress) -> Vec<Progress> {
     let size = |p: &Progress| desk_link::encode(0, &ToBoard::Progress { profile: String::new(), progress: Box::new(p.clone()) }).len();
-    let mut todo = vec![progress];
-    let mut out = Vec::new();
-    while let Some(mut p) = todo.pop() {
-        if size(&p) <= PROGRESS_PIECE {
-            out.push(p);
-        } else if let Some(half) = p.split_off_half() {
-            todo.push(p);
-            todo.push(half);
-        } else {
-            out.push(p);
-        }
-    }
-    out
+    progress.into_pieces(|p| size(p) <= PROGRESS_PIECE)
 }
 
 #[cfg(test)]

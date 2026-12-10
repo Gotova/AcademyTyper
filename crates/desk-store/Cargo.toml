@@ -1,0 +1,13 @@
+[package]
+name = "desk-store"
+version = "0.1.0"
+description = "What the Sovereign Gate keeps on its flash (settings, Wi-Fi, time zone, the profiles' progress) and how it is laid out there. Tested on the PC against a pretend flash."
+edition = "2024"
+publish = false
+
+# no_std (with alloc), like the other crates the board uses.
+[dependencies]
+desk-link = { path = "../desk-link" }
+postcard = { version = "1.1", default-features = false, features = ["alloc"] }
+progress = { path = "../progress" }
+serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }

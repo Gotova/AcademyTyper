@@ -61,6 +61,8 @@ pub struct Link<P> {
     /// Answers to requests: (packet, refusal if refused).
     answers: Vec<(u16, Result<(), String>)>,
     screenshot: Option<Vec<u8>>,
+    /// The Wi-Fi link's secret, once the board sent it (`fetch_secret`).
+    secret: Option<[u8; 32]>,
 }
 
 impl<P: Read + Write> Link<P> {
@@ -80,6 +82,7 @@ impl<P: Read + Write> Link<P> {
             asked: None,
             answers: Vec::new(),
             screenshot: None,
+            secret: None,
         };
         link.send(&ToBoard::Hello { app_version: app_version.into() })?;
         let until = Instant::now() + wait;
@@ -181,6 +184,24 @@ impl<P: Read + Write> Link<P> {
         Err(io::Error::new(io::ErrorKind::TimedOut, "the display didn't answer"))
     }
 
+    /// Asks the board for its Wi-Fi secret (over USB): None if it isn't paired.
+    pub fn fetch_secret(&mut self) -> io::Result<Option<[u8; 32]>> {
+        self.secret = None;
+        let seq = self.send(&ToBoard::GetSecret)?;
+        let until = Instant::now() + ANSWER_WAIT;
+        while Instant::now() < until {
+            self.read()?;
+            if let Some(secret) = self.secret.take() {
+                return Ok(Some(secret));
+            }
+            if let Some(i) = self.answers.iter().position(|(s, _)| *s == seq) {
+                let _refused = self.answers.swap_remove(i);
+                return Ok(None);
+            }
+        }
+        Err(io::Error::new(io::ErrorKind::TimedOut, "the display didn't answer"))
+    }
+
     /// Tells the board the app is still there (no answer is waited for).
     pub fn ping(&mut self) -> io::Result<()> {
         self.send(&ToBoard::Ping).map(|_| ())
@@ -263,6 +284,7 @@ impl<P: Read + Write> Link<P> {
             FromBoard::Key(press) => self.events.push_back(Event::Key(press)),
             FromBoard::Climate { centi_celsius, permille_humidity } => self.events.push_back(Event::Climate { centi_celsius, permille_humidity }),
             FromBoard::Screenshot(bits) => self.screenshot = Some(bits),
+            FromBoard::Secret(secret) => self.secret = Some(secret),
             FromBoard::Log(line) => self.events.push_back(Event::Log(line)),
         }
         // Answers nobody asked for (screens, settings) are not kept.

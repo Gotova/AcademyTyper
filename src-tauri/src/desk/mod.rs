@@ -11,6 +11,7 @@ pub mod music;
 pub mod serial;
 pub mod weather;
 pub mod wifi;
+pub mod wifi_link;
 pub mod window;
 pub mod zone;
 

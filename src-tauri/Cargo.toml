@@ -8,6 +8,8 @@ edition = "2024"
 tauri-build = { version = "2.7.6", features = [] }
 
 [dependencies]
+# Random secrets and nonces for the Sovereign Gate's Wi-Fi link.
+getrandom = "0.3"
 chrono = "0.4.45"
 desk-link = { path = "../crates/desk-link" }
 desk-render = { path = "../crates/desk-render" }

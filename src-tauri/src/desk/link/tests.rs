@@ -25,6 +25,8 @@ struct Board {
     /// Doesn't answer the greeting.
     silent: bool,
     app_version: String,
+    /// The Wi-Fi link's secret, once paired.
+    secret: Option<[u8; 32]>,
 }
 
 fn kind(m: &ToBoard) -> &'static str {
@@ -41,6 +43,7 @@ fn kind(m: &ToBoard) -> &'static str {
         ToBoard::Screenshot => "screenshot",
         ToBoard::Reset => "reset",
         ToBoard::Ping => "ping",
+        ToBoard::GetSecret => "get-secret",
     }
 }
 
@@ -108,7 +111,15 @@ impl Board {
                 self.profiles.clear();
                 FromBoard::Ack { seq }
             }
-            ToBoard::Pair { .. } | ToBoard::Ping => FromBoard::Ack { seq },
+            ToBoard::Pair { secret } => {
+                self.secret = Some(secret);
+                FromBoard::Ack { seq }
+            }
+            ToBoard::GetSecret => match self.secret {
+                Some(s) => FromBoard::Secret(s),
+                None => FromBoard::Refused { seq, reason: "not paired".into() },
+            },
+            ToBoard::Ping => FromBoard::Ack { seq },
         };
         self.say(&answer);
     }
@@ -364,4 +375,13 @@ fn changed_rows_or_the_whole_screen() {
     assert_eq!((top, bits.len()), (7, 3 * ROW_BYTES));
     assert!(matches!(frame_message(Some(&old), &screen_with(&[(0, 1), (299, 1)])), Some(ToBoard::Frame(_))));
     assert!(matches!(frame_message(None, &old), Some(ToBoard::Frame(_))));
+}
+
+#[test]
+fn the_secret_comes_only_from_a_paired_board() {
+    let mut b = Board::new();
+    let mut link = open(&mut b);
+    assert_eq!(link.fetch_secret().unwrap(), None, "not paired yet");
+    assert_eq!(link.request(&ToBoard::Pair { secret: [9; 32] }).unwrap(), Ok(()));
+    assert_eq!(link.fetch_secret().unwrap(), Some([9; 32]));
 }

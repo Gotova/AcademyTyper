@@ -47,6 +47,9 @@ pub enum ToBoard {
     Reset,
     /// Are you there? Answered with [`FromBoard::Ack`].
     Ping,
+    /// Ask for the Wi-Fi link's secret ([`FromBoard::Secret`]), so a PC can reach an already
+    /// paired board over Wi-Fi too. USB only: whoever has the board at hand may have it.
+    GetSecret,
 }
 
 /// From the board to the PC app.
@@ -68,6 +71,8 @@ pub enum FromBoard {
     Progress { profile: String, progress: Box<progress::Progress> },
     /// A line from the board's log, for the developer tools.
     Log(String),
+    /// The Wi-Fi link's secret (answer to [`ToBoard::GetSecret`], over USB only).
+    Secret([u8; 32]),
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

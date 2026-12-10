@@ -92,6 +92,8 @@ pub struct SaveData {
     pub wifi: Option<crate::desk::wifi::WifiSettings>,
     /// Sovereign Gates this PC has set up (by board id); a new one opens the setup window.
     pub known_boards: Vec<u64>,
+    /// The Wi-Fi link's secret per board (board id, secret), from pairing over USB.
+    pub board_secrets: Vec<(u64, [u8; 32])>,
 }
 
 impl Default for SaveData {
@@ -107,6 +109,7 @@ impl Default for SaveData {
             desk: crate::desk::DeskSettings::default(),
             wifi: None,
             known_boards: Vec::new(),
+            board_secrets: Vec::new(),
         }
     }
 }

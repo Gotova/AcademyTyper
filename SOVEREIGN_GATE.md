@@ -318,8 +318,10 @@ not been tried on a board yet.
 - [x] Wi-Fi setup over USB: pick or take over a network in the settings, password sent over the cable — 2026-12-10
       (the board stores it and joins it, see below)
 - [x] Remember several Wi-Fi networks — up to 8, newest first
-- [ ] The app finds the board on the network
-- [ ] Switch between USB and Wi-Fi on its own; reconnect after Wi-Fi drops or the PC wakes from sleep
+- [x] The app finds the board on the network — 2026-12-10 (UDP search, encrypted TCP link)
+- [ ] Switch between USB and Wi-Fi on its own; reconnect after Wi-Fi drops or the PC wakes from sleep — *built
+      (Wi-Fi while not on USB, USB takes over when plugged in, the app searches again every 2 s), not yet tried
+      with a board on its own power*
 
 ### 8.3 PC app
 
@@ -591,5 +593,24 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
   still gets the press). The links are private, so the log names only the calendar. Downloads run one at a time
   (two TLS handshakes at once made servers reset the connection); answers up to 3 MB. Tried on board 1 with a Google
   calendar (111 KB, about 3 s). iCloud links don't work yet (its chain's order isn't what embedded-tls checks).
-- **Next:** the app over Wi-Fi; the focus ritual and music on the board's own screens; iCloud's certificate chain;
-  measure 15 KB frames over USB.
+- **The app over Wi-Fi** (2026-12-10):
+  - Pairing over USB: an unpaired board gets a random 32-byte secret from the app (`Pair`); a board paired with
+    another PC gives its secret to any app over USB (`GetSecret` / `Secret`, new at the end of the enums), so
+    every PC that was plugged in once can reach it over Wi-Fi. The app keeps it in the save (`boardSecrets`).
+    Wi-Fi networks, pairing and the secret travel over USB only; the board refuses them over Wi-Fi.
+  - Finding: the app broadcasts `desk_link::discovery::ASK` to UDP 45170; a paired board answers with its id.
+    The app only links to boards it has a secret for.
+  - Link: TCP 45171, the same packets inside AES-128-GCM records (`desk_link::sealed`); keys per connection from
+    the secret and both sides' random numbers, record counters against replay. Encrypted, not only signed, because
+    the settings carry the private calendar links. A wrong secret ends the link at the first record.
+  - The app links over Wi-Fi only while no display is on USB, and gives way to USB within 2 s once it is plugged
+    in (not yet tried). With an app on USB, frames from a second app over Wi-Fi are acknowledged but not shown.
+  - Board: `firmware/src/link.rs` (search answers, one app link at a time); packets reach the same handling as USB.
+    App: `src-tauri/src/desk/wifi_link.rs` (search, handshake, `Sealed` stream under the same `Link`).
+  - Tried on board 1 with a debug copy of the app (ACADEMYTYPER_NO_USB_LINK=1 ignores the display on USB, debug
+    builds only): paired over USB, then linked over Wi-Fi and drove the screen; a wrong secret was refused.
+  - Found on the way: the network stack needs 8 sockets now; and PSRAM must be the first heap region, or TLS and
+    link buffers fill internal RAM and the Wi-Fi driver can't take packets any more (the board went deaf after a
+    download, then dropped off Wi-Fi).
+- **Next:** the focus ritual and music on the board's own screens; iCloud's certificate chain; measure 15 KB frames
+  over USB and Wi-Fi.

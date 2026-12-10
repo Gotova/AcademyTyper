@@ -500,9 +500,12 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 name = "desk-link"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
+ "hmac",
  "postcard",
  "progress",
  "serde",
+ "sha2 0.10.9",
 ]
 
 [[package]]

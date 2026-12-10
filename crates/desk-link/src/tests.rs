@@ -43,6 +43,7 @@ fn all_to_board() -> Vec<ToBoard> {
         ToBoard::Screenshot,
         ToBoard::Reset,
         ToBoard::Ping,
+        ToBoard::GetSecret,
     ]
 }
 
@@ -96,6 +97,7 @@ fn every_message_round_trips() {
         FromBoard::Screenshot(frame()),
         FromBoard::Climate { centi_celsius: 2150, permille_humidity: 455 },
         FromBoard::Log("started".into()),
+        FromBoard::Secret([5; 32]),
     ];
     for m in answers {
         let bytes = encode(9, &m);
@@ -280,4 +282,12 @@ fn talking_to_a_fake_board() {
     ask(&mut board, ToBoard::Wifi { ssid: "Netz".into(), password: "x".into() });
     let (_, hello) = ask(&mut board, ToBoard::Hello { app_version: "0.7.0".into() });
     assert!(matches!(hello, FromBoard::Hello(BoardInfo { online: true, .. })));
+}
+
+#[test]
+fn discovery_answers_carry_the_id() {
+    let a = discovery::answer(0x1CFD_3A78_FD0B_6410);
+    assert_eq!(discovery::read_answer(&a), Some(0x1CFD_3A78_FD0B_6410));
+    assert_eq!(discovery::read_answer(discovery::ASK), None);
+    assert_eq!(discovery::read_answer(&a[..20]), None);
 }

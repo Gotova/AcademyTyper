@@ -29,7 +29,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use embassy_executor::Spawner;
-use embassy_futures::select::{Either4, select4};
+use embassy_futures::select::{Either, Either4, select, select4};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_time::{Duration, Instant, Timer};
@@ -50,7 +50,7 @@ use log::{info, warn};
 use desk_link::{BoardInfo, FRAME_BYTES, FromBoard, Packet, Press, ROW_BYTES, Reader, Sender, ToBoard};
 use firmware::display::Display;
 use firmware::keep::Keep;
-use firmware::{calendar, clock, flash, idle, logger, net, weather, wifi};
+use firmware::{calendar, clock, flash, idle, link, logger, net, weather, wifi};
 use desk_render::{Appointment, Screen};
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -81,6 +81,8 @@ struct Board<'d> {
     climate: Option<(i16, u16)>,
     /// When the app last sent anything, and whether it pings (then it counts as gone sooner).
     app_seen: Option<Instant>,
+    /// When an app last sent anything over USB (USB has the screen over a Wi-Fi app).
+    usb_seen: Option<Instant>,
     app_pings: bool,
     /// The board's own screen: clock or calendar (KEY switches while no app is there).
     own: Screen,
@@ -98,10 +100,12 @@ async fn main(spawner: Spawner) -> ! {
     let _amp = Output::new(peripherals.GPIO46, Level::Low, OutputConfig::default());
     // GPIO 10 (microphone data) and the ES7210 are never set up: the microphones stay off.
 
-    esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: esp_bootloader_esp_idf::RECLAIMED_MEMORY_SIZE);
-    // Wi-Fi needs internal RAM of its own (big buffers go to PSRAM).
-    esp_alloc::heap_allocator!(size: 48 * 1024);
+    // PSRAM first: allocations go to the first region with room, and the Wi-Fi driver asks for
+    // internal RAM explicitly. With internal RAM first, TLS and link buffers filled it and the
+    // driver ran out of room for received packets (the board went deaf, then dropped off Wi-Fi).
     esp_alloc::psram_allocator!(peripherals.PSRAM, esp_hal::psram);
+    esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: esp_bootloader_esp_idf::RECLAIMED_MEMORY_SIZE);
+    esp_alloc::heap_allocator!(size: 48 * 1024);
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timg0.timer0);
@@ -146,7 +150,8 @@ async fn main(spawner: Spawner) -> ! {
     let controller = esp_radio::wifi::WifiController::new(peripherals.WIFI, Default::default()).expect("Wi-Fi");
     let mut dhcp = embassy_net::DhcpConfig::default();
     dhcp.hostname = "sovereign-gate".try_into().ok();
-    static NET: static_cell::StaticCell<embassy_net::StackResources<4>> = static_cell::StaticCell::new();
+    // Sockets at once: DHCP, DNS, the time request, the search answer, the app link and a download.
+    static NET: static_cell::StaticCell<embassy_net::StackResources<8>> = static_cell::StaticCell::new();
     let rng = esp_hal::rng::Rng::new();
     let seed = (rng.random() as u64) << 32 | rng.random() as u64;
     let (stack, runner) = embassy_net::new(
@@ -162,8 +167,10 @@ async fn main(spawner: Spawner) -> ! {
     spawner.spawn(weather::task(stack, place).expect("weather task"));
     let links = keep.config.settings.as_ref().map_or(Vec::new(), |s| s.calendars.clone());
     spawner.spawn(calendar::task(stack, links).expect("calendar task"));
+    spawner.spawn(link::discovery_task(stack).expect("search task"));
+    spawner.spawn(link::link_task(stack).expect("app link task"));
 
-    let mut board = Board { display, screen, i2c, keep, time, climate: None, app_seen: None, app_pings: false, own: Screen::Clock, appointments: None };
+    let mut board = Board { display, screen, i2c, keep, time, climate: None, app_seen: None, usb_seen: None, app_pings: false, own: Screen::Clock, appointments: None };
 
     let key = Input::new(peripherals.GPIO18, InputConfig::default().with_pull(Pull::Up));
     spawner.spawn(key_task(key).expect("key task"));
@@ -183,13 +190,14 @@ async fn main(spawner: Spawner) -> ! {
     // A 0x00 ends whatever text came before (the start-up log), so the first packet reads clean.
     let _ = tx.write_all(&[0]).await;
     // Say hello unasked, so an app that is already listening sees the board at once.
+    board.share_pairing();
     send(&mut tx, &mut sender, &FromBoard::Hello(board.info())).await;
     let mut climate_at: Option<Instant> = None;
     let mut online = false;
 
     loop {
         let tick = Timer::after(Duration::from_secs(1));
-        match select4(rx.read_async(&mut buf), KEYS.receive(), tick, logger::LINES.receive()).await {
+        match select4(rx.read_async(&mut buf), KEYS.receive(), tick, select(logger::LINES.receive(), link::IN.receive())).await {
             Either4::First(Ok(n)) => {
                 let mut packets = Vec::new();
                 reader.push::<ToBoard>(&buf[..n], |p| packets.push(p));
@@ -198,9 +206,10 @@ async fn main(spawner: Spawner) -> ! {
                     // A screenshot request only looks; it does not mean an app drives the screen.
                     if !matches!(message, ToBoard::Screenshot) {
                         board.app_seen = Some(Instant::now());
+                        board.usb_seen = board.app_seen;
                         board.app_pings |= matches!(message, ToBoard::Ping);
                     }
-                    for answer in board.handle(seq, message) {
+                    for answer in board.handle(seq, message, false) {
                         send(&mut tx, &mut sender, &answer).await;
                     }
                 }
@@ -212,9 +221,22 @@ async fn main(spawner: Spawner) -> ! {
                     board.own = if board.own == Screen::Clock { Screen::Calendar } else { Screen::Clock };
                     board.show_own_screen();
                 }
+                to_wifi(&FromBoard::Key(press));
                 send(&mut tx, &mut sender, &FromBoard::Key(press)).await
             }
-            Either4::Fourth(line) => send(&mut tx, &mut sender, &FromBoard::Log(line)).await,
+            Either4::Fourth(Either::First(line)) => {
+                to_wifi(&FromBoard::Log(line.clone()));
+                send(&mut tx, &mut sender, &FromBoard::Log(line)).await
+            }
+            Either4::Fourth(Either::Second(Packet { seq, message })) => {
+                if !matches!(message, ToBoard::Screenshot) {
+                    board.app_seen = Some(Instant::now());
+                    board.app_pings |= matches!(message, ToBoard::Ping);
+                }
+                for answer in board.handle(seq, message, true) {
+                    link::OUT.send(answer).await;
+                }
+            }
             Either4::Third(()) => {
                 board.keep.tick();
                 if let Some((unix, at)) = board.time {
@@ -229,6 +251,7 @@ async fn main(spawner: Spawner) -> ! {
                 // Joined or left a network: the app shows it (a Hello says so).
                 if wifi::ONLINE.load(Ordering::Relaxed) != online {
                     online = !online;
+                    to_wifi(&FromBoard::Hello(board.info()));
                     send(&mut tx, &mut sender, &FromBoard::Hello(board.info())).await;
                 }
                 if climate_at.is_none_or(|t| t.elapsed() >= CLIMATE_EVERY) {
@@ -236,6 +259,7 @@ async fn main(spawner: Spawner) -> ! {
                     match clock::climate(&mut board.i2c) {
                         Ok((centi_celsius, permille_humidity)) => {
                             board.climate = Some((centi_celsius, permille_humidity));
+                            to_wifi(&FromBoard::Climate { centi_celsius, permille_humidity });
                             send(&mut tx, &mut sender, &FromBoard::Climate { centi_celsius, permille_humidity }).await
                         }
                         Err(e) => warn!("climate sensor: {e:?}"),
@@ -249,10 +273,15 @@ async fn main(spawner: Spawner) -> ! {
 impl Board<'_> {
     /// What to answer a message with (often just Ack).
     #[allow(clippy::large_stack_frames, reason = "called from main, whose stack is the program stack (over 300 KB)")]
-    fn handle(&mut self, seq: u16, message: ToBoard) -> Vec<FromBoard> {
+    /// `wifi`: it came over the Wi-Fi link (secrets and passwords only travel over USB).
+    fn handle(&mut self, seq: u16, message: ToBoard, wifi: bool) -> Vec<FromBoard> {
         let ack = FromBoard::Ack { seq };
         let refuse = |reason: &str| FromBoard::Refused { seq, reason: String::from(reason) };
+        let usb_has_screen = self.usb_seen.is_some_and(|t| t.elapsed() < APP_GONE_SLOW);
         let answer = match message {
+            ToBoard::Wifi { .. } | ToBoard::Pair { .. } | ToBoard::GetSecret if wifi => refuse("USB only"),
+            // An app on USB has the screen; a second one over Wi-Fi is told yes but not shown.
+            ToBoard::Frame(_) | ToBoard::Rows { .. } if wifi && usb_has_screen => ack,
             ToBoard::Hello { .. } => FromBoard::Hello(self.info()),
             ToBoard::Ping => ack,
             ToBoard::Frame(bits) if bits.len() == FRAME_BYTES => {
@@ -291,8 +320,14 @@ impl Board<'_> {
                 if saved { ack } else { refuse("storage") }
             }
             ToBoard::Pair { secret } => {
-                if self.keep.change_now(|c| c.secret = Some(secret)) { ack } else { refuse("storage") }
+                let saved = self.keep.change_now(|c| c.secret = Some(secret));
+                self.share_pairing();
+                if saved { ack } else { refuse("storage") }
             }
+            ToBoard::GetSecret => match self.keep.config.secret {
+                Some(secret) => FromBoard::Secret(secret),
+                None => refuse("not paired"),
+            },
             ToBoard::Progress { profile, progress } => {
                 if self.keep.merge(&profile, &progress) { ack } else { refuse("no room for another profile") }
             }
@@ -300,11 +335,18 @@ impl Board<'_> {
             ToBoard::Reset => {
                 info!("reset: forgetting everything");
                 let done = self.keep.reset(new_board_id());
+                self.share_pairing();
                 wifi::NETWORKS.signal(Vec::new());
                 if done { ack } else { refuse("storage") }
             }
         };
         vec![answer]
+    }
+
+    /// Tells the Wi-Fi link the secret and board id (after a start, pairing or reset).
+    fn share_pairing(&self) {
+        let pairing = self.keep.config.secret.map(|s| (s, self.keep.config.board_id));
+        link::PAIRING.lock(|p| *p.borrow_mut() = pairing);
     }
 
     /// Sets the clock chip and the board's own time.
@@ -379,6 +421,13 @@ impl Board<'_> {
             paired: self.keep.config.secret.is_some(),
             battery_percent: None,
         }
+    }
+}
+
+/// Sends to the app over Wi-Fi too, if one is linked (dropped when its queue is full).
+fn to_wifi(message: &FromBoard) {
+    if link::LINKED.load(Ordering::Relaxed) {
+        let _ = link::OUT.try_send(message.clone());
     }
 }
 

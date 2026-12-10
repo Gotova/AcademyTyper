@@ -16,7 +16,7 @@
 //!
 //! USB (the board's own USB serial port) delivers bytes in order and doesn't lose any, but a cable
 //! pulled mid-packet or a board that restarts can cut one off; the CRC and the 0x00 cover that.
-//! The same packets will go over Wi-Fi (TCP) later.
+//! Over Wi-Fi (TCP) the same packets travel inside encrypted records ([`sealed`]).
 
 #![no_std]
 
@@ -25,6 +25,7 @@ extern crate alloc;
 mod cobs;
 pub mod crc;
 mod messages;
+pub mod sealed;
 #[cfg(test)]
 mod tests;
 
@@ -141,5 +142,29 @@ impl Sender {
         let seq = self.next;
         self.next = self.next.wrapping_add(1);
         (seq, encode(seq, message))
+    }
+}
+
+/// Finding the board on the network: the app sends [`discovery::ASK`] as a UDP broadcast to
+/// [`discovery::PORT`]; each board answers the sender with its id. The link itself is TCP on
+/// [`discovery::LINK_PORT`], with [`sealed`] records.
+pub mod discovery {
+    pub const PORT: u16 = 45_170;
+    pub const LINK_PORT: u16 = 45_171;
+    pub const ASK: &[u8] = b"sovereign-gate?";
+    const ANSWER: &[u8] = b"sovereign-gate!";
+
+    /// The board's answer: the prefix and its id.
+    pub fn answer(board_id: u64) -> [u8; 23] {
+        let mut out = [0u8; 23];
+        out[..15].copy_from_slice(ANSWER);
+        out[15..].copy_from_slice(&board_id.to_le_bytes());
+        out
+    }
+
+    /// The board id in an answer.
+    pub fn read_answer(bytes: &[u8]) -> Option<u64> {
+        let id = bytes.strip_prefix(ANSWER)?;
+        Some(u64::from_le_bytes(id.try_into().ok()?))
     }
 }

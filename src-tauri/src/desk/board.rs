@@ -2,6 +2,7 @@
 //! keeps it up to date (see link.rs for what goes over the cable), and the settings window's
 //! commands for it.
 
+use std::io::{Read, Write};
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
@@ -13,6 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::link::{Event, HELLO_WAIT, Link};
 use super::serial::{self, Port};
+use super::wifi_link;
 use super::{SharedCache, View};
 use crate::state::{Core, Shared};
 
@@ -29,6 +31,8 @@ const PROGRESS_EVERY: Duration = Duration::from_secs(5);
 const PING_EVERY: Duration = Duration::from_secs(10);
 /// How often the ports are looked at while no display is connected.
 const SCAN_EVERY: Duration = Duration::from_secs(2);
+/// What the status calls a display linked over Wi-Fi (instead of its COM port).
+const WIFI_PORT: &str = "Wi-Fi";
 
 /// Requests from the settings window, answered by the thread that holds the port.
 enum Command {
@@ -55,6 +59,8 @@ pub struct LinkStatus {
     pub firmware: String,
     /// The display is on its Wi-Fi network.
     pub online: bool,
+    /// The app reaches it over Wi-Fi (not USB).
+    pub wifi: bool,
 }
 
 /// Starts looking for the display.
@@ -66,11 +72,11 @@ pub fn start(app: &AppHandle) {
         let version = app.package_info().version.to_string();
         let mut last_error = std::collections::HashMap::new();
         loop {
-            for name in serial::board_ports() {
+            for name in usb_ports() {
                 match Port::open(&name).and_then(|port| Link::open(port, &version, HELLO_WAIT)) {
                     Ok(link) => {
                         last_error.remove(&name);
-                        run(&app, &name, link, &rx);
+                        run(&app, &name, link, &rx, true);
                     }
                     Err(err) => {
                         // Said once per port and problem, not every two seconds.
@@ -78,6 +84,31 @@ pub fn start(app: &AppHandle) {
                         if last_error.get(&name) != Some(&text) {
                             eprintln!("Sovereign Gate on {name}: {text}");
                             last_error.insert(name, text);
+                        }
+                    }
+                }
+            }
+            // No display on USB: one this PC has paired with may be on the network.
+            if !plugged_in() {
+                let known = app.state::<Shared>().lock().unwrap().data.board_secrets.clone();
+                let ids: Vec<u64> = known.iter().map(|(id, _)| *id).collect();
+                if !ids.is_empty() {
+                    for (id, address) in wifi_link::find(&ids) {
+                        let Some((_, secret)) = known.iter().find(|(k, _)| *k == id) else { continue };
+                        match wifi_link::connect(address, secret).and_then(|s| Link::open(s, &version, HELLO_WAIT)) {
+                            Ok(link) if link.info.board_id == id => {
+                                last_error.remove(WIFI_PORT);
+                                run(&app, WIFI_PORT, link, &rx, false);
+                                break;
+                            }
+                            Ok(_) => {}
+                            Err(err) => {
+                                let text = err.to_string();
+                                if last_error.get(WIFI_PORT) != Some(&text) {
+                                    eprintln!("Sovereign Gate on Wi-Fi ({address}): {text}");
+                                    last_error.insert(WIFI_PORT.to_string(), text);
+                                }
+                            }
                         }
                     }
                 }
@@ -97,19 +128,38 @@ pub fn start(app: &AppHandle) {
 
 /// Whether a display is plugged in now (at start: the app then starts in the tray).
 pub fn plugged_in() -> bool {
-    !serial::board_ports().is_empty()
+    !usb_ports().is_empty()
 }
 
-/// Keeps one connected display up to date until it is unplugged or stops answering.
-fn run(app: &AppHandle, port: &str, mut link: Link<Port>, commands: &Receiver<Command>) {
+/// The displays on USB. Debug builds: ACADEMYTYPER_NO_USB_LINK=1 ignores them, so the Wi-Fi link
+/// can be tried with a display that only gets its power from the PC.
+fn usb_ports() -> Vec<String> {
+    if cfg!(debug_assertions) && std::env::var_os("ACADEMYTYPER_NO_USB_LINK").is_some() {
+        return Vec::new();
+    }
+    serial::board_ports()
+}
+
+/// Keeps one connected display up to date until it is unplugged or stops answering. `usb`: over
+/// the cable (pairing happens then); over Wi-Fi it gives way as soon as the display is plugged in.
+fn run<P: Read + Write>(app: &AppHandle, port: &str, mut link: Link<P>, commands: &Receiver<Command>, usb: bool) {
     let cache = app.state::<SharedCache>().inner().clone();
     cache.lock().unwrap().board = Some((port.to_string(), link.info.clone()));
     let _ = app.emit("deskLink", ());
     greet_new_board(app, link.info.board_id);
     let result = (|| -> std::io::Result<()> {
+        if usb {
+            pair(app, &mut link)?;
+        }
         let long_ago = Instant::now() - Duration::from_secs(3600);
-        let (mut frame_at, mut settings_at, mut progress_at, mut ping_at) = (long_ago, long_ago, long_ago, long_ago);
+        let (mut frame_at, mut settings_at, mut progress_at, mut ping_at, mut usb_at) = (long_ago, long_ago, long_ago, long_ago, Instant::now());
         loop {
+            if !usb && usb_at.elapsed() >= SCAN_EVERY {
+                usb_at = Instant::now();
+                if plugged_in() {
+                    return Ok(());
+                }
+            }
             for event in link.poll()? {
                 if handle(app, &cache, port, event) {
                     frame_at = long_ago;
@@ -131,6 +181,7 @@ fn run(app: &AppHandle, port: &str, mut link: Link<Port>, commands: &Receiver<Co
                             let id = link.info.board_id;
                             let _ = crate::change(app, |core| {
                                 core.data.known_boards.retain(|b| *b != id);
+                                core.data.board_secrets.retain(|(b, _)| *b != id);
                                 Ok(())
                             });
                         }
@@ -261,6 +312,35 @@ fn zone(z: desk_render::zone::Zone) -> desk_link::Zone {
     desk_link::Zone { std: z.std, dst: z.dst.map(|d| desk_link::Dst { offset: d.offset, start: t(d.start), end: t(d.end) }) }
 }
 
+/// Over USB: makes sure this PC has the board's Wi-Fi secret. An unpaired board gets a new one; a
+/// board paired with another PC gives its own (whoever has it at hand may have it).
+fn pair<P: Read + Write>(app: &AppHandle, link: &mut Link<P>) -> std::io::Result<()> {
+    let id = link.info.board_id;
+    let known = app.state::<Shared>().lock().unwrap().data.board_secrets.iter().any(|(b, _)| *b == id);
+    let secret = if link.info.paired {
+        if known {
+            return Ok(());
+        }
+        // Older firmware doesn't know the question: then there is no Wi-Fi link yet.
+        match link.fetch_secret()? {
+            Some(secret) => secret,
+            None => return Ok(()),
+        }
+    } else {
+        let secret = wifi_link::new_secret()?;
+        if link.request(&ToBoard::Pair { secret })?.is_err() {
+            return Ok(());
+        }
+        secret
+    };
+    let _ = crate::change(app, |core| {
+        core.data.board_secrets.retain(|(b, _)| *b != id);
+        core.data.board_secrets.push((id, secret));
+        Ok(())
+    });
+    Ok(())
+}
+
 /// The battery and Wi-Fi state the screens show in their corner.
 pub fn corner(info: Option<&BoardInfo>, wifi_set: bool) -> (Option<u8>, bool) {
     match info {
@@ -273,7 +353,7 @@ pub fn corner(info: Option<&BoardInfo>, wifi_set: bool) -> (Option<u8>, bool) {
 
 #[tauri::command]
 pub fn desk_link_status(cache: State<'_, SharedCache>) -> Option<LinkStatus> {
-    cache.lock().unwrap().board.as_ref().map(|(port, info)| LinkStatus { port: port.clone(), firmware: info.firmware_version.clone(), online: info.online })
+    cache.lock().unwrap().board.as_ref().map(|(port, info)| LinkStatus { port: port.clone(), firmware: info.firmware_version.clone(), online: info.online, wifi: port == WIFI_PORT })
 }
 
 /// Asks the thread holding the port and waits for its answer.

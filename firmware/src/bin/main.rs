@@ -1,14 +1,15 @@
-//! AcademyTyper Sovereign Gate firmware: the skeleton prepared before the boards arrived.
+//! AcademyTyper Sovereign Gate firmware.
 //!
 //! What it does so far:
 //! - drives the speaker amp off (GPIO 46 low) and never touches the microphones (GPIO 10, ES7210);
 //! - starts the display and shows the "hello" status screen drawn by `desk_render`;
-//! - talks the `desk_link` protocol over the board's own USB serial port: answers Hello and Ping,
-//!   shows Frame / Rows, sends Screenshots;
-//! - reports the KEY button (short / long press).
+//! - talks the `desk_link` protocol over the board's own USB serial port: shows Frame / Rows, sends
+//!   Screenshots, keeps settings, time zone, Wi-Fi networks, pairing and every profile's progress
+//!   on its flash (`firmware::keep`), sets the clock chip, forgets everything on Reset;
+//! - reports the KEY button (short / long press) and the room climate every 30 s.
 //!
-//! Still to come (SOVEREIGN_GATE.md 8): clock chip, sensor, settings and Wi-Fi in flash, idle
-//! screens, Wi-Fi, updates into the second program slot.
+//! Still to come (SOVEREIGN_GATE.md 8): joining Wi-Fi, idle screens, updates into the second
+//! program slot.
 
 #![no_std]
 #![no_main]
@@ -21,51 +22,69 @@
 
 extern crate alloc;
 
+use alloc::boxed::Box;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 use embassy_executor::Spawner;
-use embassy_futures::select::{Either, select};
+use embassy_futures::select::{Either4, select4};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_time::{Duration, Instant, Timer};
-use embedded_io_async::{Read, Write};
+use embedded_io_async::Write;
 use esp_backtrace as _;
+use esp_hal::Blocking;
 use esp_hal::clock::CpuClock;
 use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig, Pull};
+use esp_hal::i2c::master::{Config as I2cConfig, I2c};
 use esp_hal::spi::Mode;
 use esp_hal::spi::master::{Config as SpiConfig, Spi};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
 use esp_hal::usb::usb_serial_jtag::UsbSerialJtag;
-use log::info;
+use log::{info, warn};
 
 use desk_link::{BoardInfo, FRAME_BYTES, FromBoard, Packet, Press, ROW_BYTES, Reader, Sender, ToBoard};
 use firmware::display::Display;
+use firmware::keep::Keep;
+use firmware::{clock, flash, logger};
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
 const FIRMWARE_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Held longer than this, KEY counts as a long press.
 const LONG_PRESS: Duration = Duration::from_millis(700);
+/// How often the room climate goes to the app.
+const CLIMATE_EVERY: Duration = Duration::from_secs(30);
+/// Progress answers are cut into pieces of at most this size (like the app's).
+const PROGRESS_PIECE: usize = 12 * 1024;
 
 /// KEY presses, from the button task to the USB task.
 static KEYS: Channel<CriticalSectionRawMutex, Press, 4> = Channel::new();
 
+/// Everything the messages from the app act on.
+struct Board<'d> {
+    display: Display<'d>,
+    screen: Vec<u8>,
+    i2c: I2c<'d, Blocking>,
+    keep: Keep<'d>,
+}
+
 #[allow(clippy::large_stack_frames, reason = "main sets everything up once")]
 #[esp_rtos::main]
 async fn main(spawner: Spawner) -> ! {
-    esp_println::logger::init_logger_from_env();
+    logger::init();
     let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
 
     // Speaker amp off: the display makes no sounds (SOVEREIGN_GATE.md 3.7).
     let _amp = Output::new(peripherals.GPIO46, Level::Low, OutputConfig::default());
     // GPIO 10 (microphone data) and the ES7210 are never set up: the microphones stay off.
 
-    esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 73744);
+    esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 64 * 1024);
     esp_alloc::psram_allocator!(peripherals.PSRAM, esp_hal::psram);
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
-    esp_rtos::start(timg0.timer0, peripherals.FROM_CPU_INTR0);
+    esp_rtos::start(timg0.timer0);
 
     // Display: SPI3 like the demo, mode 0, 10 MHz; SCK 11, MOSI 12, CS 40, DC 5, RST 41.
     let spi = Spi::new(peripherals.SPI3, SpiConfig::default().with_frequency(Rate::from_mhz(10)).with_mode(Mode::_0))
@@ -77,65 +96,153 @@ async fn main(spawner: Spawner) -> ! {
     let rst = Output::new(peripherals.GPIO41, Level::High, OutputConfig::default());
     let mut display = Display::new(spi, dc, rst);
     display.init();
-
-    let mut screen = hello_screen();
+    let screen = hello_screen();
     display.show(&screen);
     info!("display ready");
+
+    // Clock chip and climate sensor: I2C, SDA 13, SCL 14.
+    let mut i2c = I2c::new(peripherals.I2C0, I2cConfig::default())
+        .expect("I2C config")
+        .with_sda(peripherals.GPIO13)
+        .with_scl(peripherals.GPIO14);
+    match clock::read(&mut i2c) {
+        Ok(Some(unix)) => info!("clock chip: {unix} s (UTC)"),
+        Ok(None) => info!("clock chip: not set"),
+        Err(e) => warn!("clock chip: {e:?}"),
+    }
+
+    let keep = Keep::open(flash::Storage::open(peripherals.FLASH), new_board_id());
+    info!("board {:016x}, {} network(s)", keep.config.board_id, keep.config.networks.len());
+    let mut board = Board { display, screen, i2c, keep };
 
     let key = Input::new(peripherals.GPIO18, InputConfig::default().with_pull(Pull::Up));
     spawner.spawn(key_task(key).expect("key task"));
 
-    let usb = UsbSerialJtag::new(peripherals.USB_DEVICE).into_async();
+    // D+ is GPIO 20, D- is GPIO 19.
+    let usb = UsbSerialJtag::new(peripherals.USB_DEVICE, peripherals.GPIO20, peripherals.GPIO19, Default::default())
+        .expect("USB serial")
+        .into_async();
     let (mut rx, mut tx) = usb.split();
 
     let mut reader = Reader::new();
     let mut sender = Sender::default();
     let mut buf = [0u8; 512];
 
+    // From here on log lines go out as packets, never between a packet's bytes.
+    logger::switch_to_packets();
+    // A 0x00 ends whatever text came before (the start-up log), so the first packet reads clean.
+    let _ = tx.write_all(&[0]).await;
     // Say hello unasked, so an app that is already listening sees the board at once.
-    send(&mut tx, &mut sender, &FromBoard::Hello(info_now())).await;
+    send(&mut tx, &mut sender, &FromBoard::Hello(board.info())).await;
+    let mut climate_at: Option<Instant> = None;
 
     loop {
-        match select(rx.read(&mut buf), KEYS.receive()).await {
-            Either::First(Ok(n)) => {
+        let tick = Timer::after(Duration::from_secs(1));
+        match select4(rx.read_async(&mut buf), KEYS.receive(), tick, logger::LINES.receive()).await {
+            Either4::First(Ok(n)) => {
                 let mut packets = Vec::new();
                 reader.push::<ToBoard>(&buf[..n], |p| packets.push(p));
                 for p in packets {
                     let Ok(Packet { seq, message }) = p else { continue };
-                    if let Some(answer) = handle(seq, message, &mut screen, &mut display) {
+                    for answer in board.handle(seq, message) {
                         send(&mut tx, &mut sender, &answer).await;
                     }
                 }
             }
-            Either::First(Err(_)) => Timer::after(Duration::from_millis(10)).await,
-            Either::Second(press) => send(&mut tx, &mut sender, &FromBoard::Key(press)).await,
+            Either4::First(Err(_)) => Timer::after(Duration::from_millis(10)).await,
+            Either4::Second(press) => send(&mut tx, &mut sender, &FromBoard::Key(press)).await,
+            Either4::Fourth(line) => send(&mut tx, &mut sender, &FromBoard::Log(line)).await,
+            Either4::Third(()) => {
+                board.keep.tick();
+                if climate_at.is_none_or(|t| t.elapsed() >= CLIMATE_EVERY) {
+                    climate_at = Some(Instant::now());
+                    match clock::climate(&mut board.i2c) {
+                        Ok((centi_celsius, permille_humidity)) => {
+                            send(&mut tx, &mut sender, &FromBoard::Climate { centi_celsius, permille_humidity }).await
+                        }
+                        Err(e) => warn!("climate sensor: {e:?}"),
+                    }
+                }
+            }
         }
     }
 }
 
-/// What to answer a message with (None: no answer).
-fn handle(seq: u16, message: ToBoard, screen: &mut Vec<u8>, display: &mut Display<'_>) -> Option<FromBoard> {
-    let ack = FromBoard::Ack { seq };
-    let refuse = |reason: &str| FromBoard::Refused { seq, reason: String::from(reason) };
-    Some(match message {
-        ToBoard::Hello { .. } => FromBoard::Hello(info_now()),
-        ToBoard::Ping => ack,
-        ToBoard::Frame(bits) if bits.len() == FRAME_BYTES => {
-            *screen = bits;
-            display.show(screen);
-            ack
+impl Board<'_> {
+    /// What to answer a message with (often just Ack).
+    #[allow(clippy::large_stack_frames, reason = "called from main, whose stack is the program stack (over 300 KB)")]
+    fn handle(&mut self, seq: u16, message: ToBoard) -> Vec<FromBoard> {
+        let ack = FromBoard::Ack { seq };
+        let refuse = |reason: &str| FromBoard::Refused { seq, reason: String::from(reason) };
+        let answer = match message {
+            ToBoard::Hello { .. } => FromBoard::Hello(self.info()),
+            ToBoard::Ping => ack,
+            ToBoard::Frame(bits) if bits.len() == FRAME_BYTES => {
+                self.screen = bits;
+                self.display.show(&self.screen);
+                ack
+            }
+            ToBoard::Rows { top, bits } if bits.len() % ROW_BYTES == 0 && top as usize * ROW_BYTES + bits.len() <= FRAME_BYTES => {
+                let at = top as usize * ROW_BYTES;
+                self.screen[at..at + bits.len()].copy_from_slice(&bits);
+                self.display.show(&self.screen);
+                ack
+            }
+            ToBoard::Frame(_) | ToBoard::Rows { .. } => refuse("wrong size"),
+            ToBoard::Screenshot => FromBoard::Screenshot(self.screen.clone()),
+            ToBoard::Time { unix_ms, zone } => {
+                if let Err(e) = clock::set(&mut self.i2c, (unix_ms / 1000) as i64) {
+                    warn!("setting the clock chip: {e:?}");
+                }
+                self.keep.change(|c| c.zone = Some(zone));
+                ack
+            }
+            ToBoard::Settings(settings) => {
+                self.keep.change(|c| c.settings = Some(settings));
+                ack
+            }
+            ToBoard::Wifi { ssid, password } => {
+                info!("network {ssid} saved");
+                if self.keep.change_now(|c| c.add_network(ssid, password)) { ack } else { refuse("storage") }
+            }
+            ToBoard::Pair { secret } => {
+                if self.keep.change_now(|c| c.secret = Some(secret)) { ack } else { refuse("storage") }
+            }
+            ToBoard::Progress { profile, progress } => {
+                if self.keep.merge(&profile, &progress) { ack } else { refuse("no room for another profile") }
+            }
+            ToBoard::GetProgress { profile } => return self.progress_answer(profile),
+            ToBoard::Reset => {
+                info!("reset: forgetting everything");
+                if self.keep.reset(new_board_id()) { ack } else { refuse("storage") }
+            }
+        };
+        vec![answer]
+    }
+
+    /// The board's copy of a profile, in pieces that each fit a packet.
+    #[inline(never)]
+    fn progress_answer(&mut self, profile: String) -> Vec<FromBoard> {
+        let size = |p: &progress::Progress| {
+            desk_link::encode(0, &FromBoard::Progress { profile: profile.clone(), progress: Box::new(p.clone()) }).len()
+        };
+        let mine = self.keep.progress(&profile).clone();
+        mine.into_pieces(|p| size(p) <= PROGRESS_PIECE)
+            .into_iter()
+            .map(|p| FromBoard::Progress { profile: profile.clone(), progress: Box::new(p) })
+            .collect()
+    }
+
+    fn info(&self) -> BoardInfo {
+        BoardInfo {
+            board_id: self.keep.config.board_id,
+            firmware_version: String::from(FIRMWARE_VERSION),
+            protocol: desk_link::PROTOCOL,
+            online: false,
+            paired: self.keep.config.secret.is_some(),
+            battery_percent: None,
         }
-        ToBoard::Rows { top, bits } if bits.len() % ROW_BYTES == 0 && top as usize * ROW_BYTES + bits.len() <= FRAME_BYTES => {
-            let at = top as usize * ROW_BYTES;
-            screen[at..at + bits.len()].copy_from_slice(&bits);
-            display.show(screen);
-            ack
-        }
-        ToBoard::Frame(_) | ToBoard::Rows { .. } => refuse("wrong size"),
-        ToBoard::Screenshot => FromBoard::Screenshot(screen.clone()),
-        // Not built yet: time, settings, Wi-Fi, pairing, progress, reset.
-        _ => refuse("not supported yet"),
-    })
+    }
 }
 
 async fn send<W: Write>(tx: &mut W, sender: &mut Sender, message: &FromBoard) {
@@ -144,21 +251,13 @@ async fn send<W: Write>(tx: &mut W, sender: &mut Sender, message: &FromBoard) {
     let _ = tx.flush().await;
 }
 
-fn info_now() -> BoardInfo {
-    BoardInfo {
-        board_id: board_id(),
-        firmware_version: String::from(FIRMWARE_VERSION),
-        protocol: desk_link::PROTOCOL,
-        online: false,
-        paired: false,
-        battery_percent: None,
-    }
-}
-
-/// The chip's factory MAC address: unique per board and never changes.
-fn board_id() -> u64 {
-    let mac = esp_hal::efuse::base_mac_address();
-    mac.as_bytes().iter().fold(0u64, |id, b| id << 8 | *b as u64)
+/// A new board id: random, mixed with the chip's MAC address and the time since start, so two
+/// boards never share one (the chip's random numbers are weak while the radio is off).
+fn new_board_id() -> u64 {
+    let rng = esp_hal::rng::Rng::new();
+    let random = (rng.random() as u64) << 32 | rng.random() as u64;
+    let mac = esp_hal::efuse::base_mac_address().as_bytes().iter().fold(0u64, |id, b| id << 8 | *b as u64);
+    random ^ mac.rotate_left(17) ^ Instant::now().as_ticks()
 }
 
 fn hello_screen() -> Vec<u8> {

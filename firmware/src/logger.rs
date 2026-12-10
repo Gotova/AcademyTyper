@@ -16,7 +16,10 @@ struct Logger;
 
 impl log::Log for Logger {
     fn enabled(&self, metadata: &log::Metadata) -> bool {
-        metadata.level() <= log::Level::Info
+        // The TLS library warns about every unknown extension, which servers send on purpose
+        // (GREASE); only its errors are worth a line.
+        let max = if metadata.target().starts_with("embedded_tls") { log::Level::Error } else { log::Level::Info };
+        metadata.level() <= max
     }
 
     fn log(&self, record: &log::Record) {

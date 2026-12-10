@@ -2,14 +2,16 @@
 //! same `desk_render` functions the app uses, from what the board keeps: settings, time zone,
 //! progress, the room climate and the clock.
 //!
-//! So far: the clock screen, with the weather the board fetches itself (`firmware::weather`).
+//! The clock (with the weather the board fetches itself, `firmware::weather`) and the calendar (with
+//! the appointments from the calendar links, `firmware::calendar`); KEY switches between them.
 
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use desk_link::BoardSettings;
 use desk_render::rules;
-use desk_render::screens::{ClockData, Common, Status, StatusData};
+use desk_render::screens::{CalendarData, ClockData, Common, Status, StatusData};
+use desk_render::{Appointment, Screen};
 use desk_render::sprite::{Px, Sprite};
 use desk_render::text::Lang;
 use desk_render::zone::{Dst, Transition, Zone};
@@ -50,6 +52,9 @@ pub struct Inputs<'a> {
     /// Networks are stored but the board isn't on one.
     pub offline: bool,
     pub weather: Option<desk_render::WeatherNow>,
+    /// Clock or calendar.
+    pub screen: Screen,
+    pub appointments: Vec<Appointment>,
 }
 
 /// The screen to show now, packed like a Frame from the app.
@@ -67,6 +72,17 @@ pub fn screen(i: &Inputs) -> Vec<u8> {
         return desk_render::status(&data).packed().to_vec();
     };
     let local = i.zone.local(now);
+    if i.screen == Screen::Calendar {
+        let prefix = format!("{:04}-{:02}-", local.date.year, local.date.month);
+        let goal_days = i.progress.map_or(Vec::new(), |p| p.goal_days.iter().filter_map(|k| k.strip_prefix(&prefix)?.parse().ok()).collect());
+        let data = CalendarData {
+            common: Common { lang, now: local, battery: None, offline: i.offline },
+            goal_days,
+            show_goals: settings.show_goal_markers,
+            appointments: i.appointments.clone(),
+        };
+        return desk_render::calendar(&data).packed().to_vec();
+    }
     let night = rules::is_night(local, &settings.night_from, &settings.night_to);
     let character = character(character_name, if night { "sleeping" } else { "idle" });
     let words_today = i.progress.map_or(0, |p| p.day_words(&day_key(&i.zone, now, settings.day_rollover_hour))) as u64;

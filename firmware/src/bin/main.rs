@@ -50,7 +50,8 @@ use log::{info, warn};
 use desk_link::{BoardInfo, FRAME_BYTES, FromBoard, Packet, Press, ROW_BYTES, Reader, Sender, ToBoard};
 use firmware::display::Display;
 use firmware::keep::Keep;
-use firmware::{clock, flash, idle, logger, net, weather, wifi};
+use firmware::{calendar, clock, flash, idle, logger, net, weather, wifi};
+use desk_render::{Appointment, Screen};
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -81,6 +82,10 @@ struct Board<'d> {
     /// When the app last sent anything, and whether it pings (then it counts as gone sooner).
     app_seen: Option<Instant>,
     app_pings: bool,
+    /// The board's own screen: clock or calendar (KEY switches while no app is there).
+    own: Screen,
+    /// The appointments, worked out once a minute (the minute they are for).
+    appointments: Option<(i64, Vec<Appointment>)>,
 }
 
 #[allow(clippy::large_stack_frames, reason = "main sets everything up once")]
@@ -155,8 +160,10 @@ async fn main(spawner: Spawner) -> ! {
     spawner.spawn(wifi::time_task(stack).expect("time task"));
     let place = keep.config.settings.as_ref().and_then(|s| s.place.clone());
     spawner.spawn(weather::task(stack, place).expect("weather task"));
+    let links = keep.config.settings.as_ref().map_or(Vec::new(), |s| s.calendars.clone());
+    spawner.spawn(calendar::task(stack, links).expect("calendar task"));
 
-    let mut board = Board { display, screen, i2c, keep, time, climate: None, app_seen: None, app_pings: false };
+    let mut board = Board { display, screen, i2c, keep, time, climate: None, app_seen: None, app_pings: false, own: Screen::Clock, appointments: None };
 
     let key = Input::new(peripherals.GPIO18, InputConfig::default().with_pull(Pull::Up));
     spawner.spawn(key_task(key).expect("key task"));
@@ -199,7 +206,14 @@ async fn main(spawner: Spawner) -> ! {
                 }
             }
             Either4::First(Err(_)) => Timer::after(Duration::from_millis(10)).await,
-            Either4::Second(press) => send(&mut tx, &mut sender, &FromBoard::Key(press)).await,
+            Either4::Second(press) => {
+                // Without an app the board switches its own screens; the app gets the press anyway.
+                if press == Press::Short && !board.app_here() {
+                    board.own = if board.own == Screen::Clock { Screen::Calendar } else { Screen::Clock };
+                    board.show_own_screen();
+                }
+                send(&mut tx, &mut sender, &FromBoard::Key(press)).await
+            }
             Either4::Fourth(line) => send(&mut tx, &mut sender, &FromBoard::Log(line)).await,
             Either4::Third(()) => {
                 board.keep.tick();
@@ -263,6 +277,10 @@ impl Board<'_> {
                 if self.keep.config.settings.as_ref().map(|s| &s.place) != Some(&settings.place) {
                     weather::PLACE.signal(settings.place.clone());
                 }
+                if self.keep.config.settings.as_ref().map(|s| &s.calendars) != Some(&settings.calendars) {
+                    calendar::LINKS.signal(settings.calendars.clone());
+                    self.appointments = None;
+                }
                 self.keep.change(|c| c.settings = Some(settings));
                 ack
             }
@@ -319,7 +337,19 @@ impl Board<'_> {
             climate: self.climate,
             offline,
             weather: weather::current(),
+            screen: self.own,
+            appointments: Vec::new(),
         };
+        let mut inputs = inputs;
+        if self.own == Screen::Calendar
+            && let Some(now) = now
+        {
+            let minute = now / 60;
+            if self.appointments.as_ref().is_none_or(|(m, _)| *m != minute) {
+                self.appointments = Some((minute, calendar::appointments(&zone, now)));
+            }
+            inputs.appointments = self.appointments.as_ref().map_or(Vec::new(), |(_, a)| a.clone());
+        }
         let frame = idle::screen(&inputs);
         if frame != self.screen {
             self.screen = frame;

@@ -24,8 +24,8 @@ use embedded_tls::{Aes128GcmSha256, Certificate, CryptoProvider, CryptoRngCore, 
 /// atomics on this chip; u32 lasts until 2106.)
 pub static UNIX: AtomicU32 = AtomicU32::new(0);
 
-/// Answers bigger than this are refused (a year of a busy calendar is far less).
-const MAX_BODY: usize = 1024 * 1024;
+/// Answers bigger than this are refused (calendar links with years of history reach a few MB).
+const MAX_BODY: usize = 3 * 1024 * 1024;
 /// The biggest server certificate checked (RSA certificates with many names reach a few KB).
 const CERT_SIZE: usize = 8192;
 
@@ -37,8 +37,13 @@ const ROOTS: &[(&str, &[u8])] = &[
     ("digicert-global-root-g3", include_bytes!("../certs/digicert-global-root-g3.der")),
 ];
 
+/// One download at a time: two TLS handshakes at once take the chip long enough for servers to
+/// give up (seen as a reset connection), and each needs about 40 KB of buffers.
+static ONE_AT_A_TIME: embassy_sync::mutex::Mutex<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, ()> = embassy_sync::mutex::Mutex::new(());
+
 /// Downloads a link (following up to four redirects): the body of a 200 answer.
 pub async fn get(stack: Stack<'static>, url: &str) -> Result<Vec<u8>, String> {
+    let _turn = ONE_AT_A_TIME.lock().await;
     let mut link = Link::parse(url).ok_or("not a web link")?;
     for _ in 0..5 {
         let answer = fetch(stack, &link).await?;

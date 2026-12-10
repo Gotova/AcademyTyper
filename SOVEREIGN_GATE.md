@@ -352,10 +352,10 @@ Clock
 - [x] Character on the screen (for example asleep at night) — 2026-12-10, sprites built into the firmware
 
 Calendar
-- [ ] Month on the left, with goal markers (can be turned off) — *built on PC, waiting for the board*
-- [ ] Upcoming appointments on the right, by date — *built on PC, waiting for the board*
-- [ ] Private calendar link (ICS), fetched by the board itself — *reading the links built on PC (fetched by the PC),
-      waiting for the board*
+- [x] Month on the left, with goal markers (can be turned off) — 2026-12-10, also drawn by the board itself
+- [x] Upcoming appointments on the right, by date — 2026-12-10
+- [x] Private calendar link (ICS), fetched by the board itself — 2026-12-10 (HTTPS; Google and Outlook, not yet
+      iCloud)
 - [ ] Google, Outlook and Apple sign-in (after the ICS link works)
 
 Music
@@ -371,7 +371,8 @@ Focus ritual
 - [ ] Lilian's snow on every screen that shows her — *built on PC, waiting for the board*
 
 Buttons
-- [ ] KEY short press: switch between clock and calendar (no menu on the board)
+- [x] KEY short press: switch between clock and calendar (no menu on the board) — 2026-12-10, with and without the
+      app
 
 
 Battery
@@ -583,6 +584,12 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
   reads HTTP answers (length, chunked, redirects) and the Open-Meteo answer. `firmware/src/weather.rs` fetches the
   weather for the place in the settings every 30 minutes while online (retry after 5 minutes; older than 3 hours
   is not shown). Tried on board 1: about 3.5 s per fetch. A rejected certificate is not yet tried on the board.
-- **Next:** the calendar screen (ICS links over HTTPS: Google, Outlook; iCloud sends a chain whose order the
-  certificate check doesn't follow yet); KEY switching clock / calendar without a PC; the app over Wi-Fi; measure
-  15 KB frames over USB.
+- **Calendar on the board** (2026-12-10, `firmware/src/calendar.rs`): the board fetches the calendar links from the
+  settings every 15 minutes while online (retry after 5 minutes; a link that fails keeps its last good copy) and
+  draws desk-render's `calendar()` with the shared ICS reader (21 days, 16 appointments, as the app) and the goal
+  markers from its stored progress. KEY's short press switches clock and calendar while no app is there (the app
+  still gets the press). The links are private, so the log names only the calendar. Downloads run one at a time
+  (two TLS handshakes at once made servers reset the connection); answers up to 3 MB. Tried on board 1 with a Google
+  calendar (111 KB, about 3 s). iCloud links don't work yet (its chain's order isn't what embedded-tls checks).
+- **Next:** the app over Wi-Fi; the focus ritual and music on the board's own screens; iCloud's certificate chain;
+  measure 15 KB frames over USB.

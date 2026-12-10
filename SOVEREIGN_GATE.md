@@ -316,7 +316,7 @@ not been tried on a board yet.
 - [x] USB: the app finds the board and sends it its data — 2026-12-10
 - [ ] Send only what changed — *app side built: changed rows, settings when changed, progress since the last sync*
 - [x] Wi-Fi setup over USB: pick or take over a network in the settings, password sent over the cable — 2026-12-10
-      (the board stores it; joining the network is not built yet)
+      (the board stores it and joins it, see below)
 - [x] Remember several Wi-Fi networks — up to 8, newest first
 - [ ] The app finds the board on the network
 - [ ] Switch between USB and Wi-Fi on its own; reconnect after Wi-Fi drops or the PC wakes from sleep
@@ -557,5 +557,13 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
   it, as for the windows. `jsmath.rs` is V8's Math.sin and Math.cos (fdlibm), because some times land on a half
   pixel (08:00, 16:00) or a threshold (06:00); checked against the app's code for every quarter minute of a day
   in three room windows, all identical.
-- **Next:** join the stored Wi-Fi networks (online flag, time over NTP); idle screens drawn on the board; measure
-  15 KB frames over USB.
+- **Joins Wi-Fi** (2026-12-10, `firmware/src/wifi.rs`): scans, tries the stored networks in range newest first
+  (the strongest access point of a name), joins again when the network drops, switches at once when the app sends
+  a new one, leaves after a reset. DHCP host name "sovereign-gate". Once online it sends a new Hello with
+  `online: true` (and again when it drops) and asks pool.ntp.org for the time every 6 hours; the clock chip is set
+  from it. Tried on board 1: online about 10 s after start. 2.4 GHz only; WPA3-only networks not yet.
+  - esp-radio for esp-hal 1.3 is not on crates.io yet, so `firmware/Cargo.toml` takes the whole esp-hal family
+    from the commit that released esp-hal 1.3 (tag esp-rtos-v0.5.0) with `[patch.crates-io]`. Remove that once
+    esp-radio is published for esp-hal 1.3.
+- **Next:** the app finds the board on the network and talks to it over Wi-Fi (signed with the pairing secret);
+  idle screens drawn on the board; measure 15 KB frames over USB.

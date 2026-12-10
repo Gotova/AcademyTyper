@@ -9,3 +9,4 @@ pub mod display;
 pub mod flash;
 pub mod keep;
 pub mod logger;
+pub mod wifi;

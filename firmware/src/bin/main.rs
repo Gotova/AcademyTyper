@@ -8,7 +8,9 @@
 //!   on its flash (`firmware::keep`), sets the clock chip, forgets everything on Reset;
 //! - reports the KEY button (short / long press) and the room climate every 30 s.
 //!
-//! Still to come (SOVEREIGN_GATE.md 8): joining Wi-Fi, idle screens, updates into the second
+//! - joins the stored Wi-Fi networks (`firmware::wifi`) and sets the clock chip from a time server.
+//!
+//! Still to come (SOVEREIGN_GATE.md 8): the app over Wi-Fi, idle screens, updates into the second
 //! program slot.
 
 #![no_std]
@@ -42,12 +44,13 @@ use esp_hal::spi::master::{Config as SpiConfig, Spi};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
 use esp_hal::usb::usb_serial_jtag::UsbSerialJtag;
+use core::sync::atomic::Ordering;
 use log::{info, warn};
 
 use desk_link::{BoardInfo, FRAME_BYTES, FromBoard, Packet, Press, ROW_BYTES, Reader, Sender, ToBoard};
 use firmware::display::Display;
 use firmware::keep::Keep;
-use firmware::{clock, flash, logger};
+use firmware::{clock, flash, logger, wifi};
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -80,7 +83,9 @@ async fn main(spawner: Spawner) -> ! {
     let _amp = Output::new(peripherals.GPIO46, Level::Low, OutputConfig::default());
     // GPIO 10 (microphone data) and the ES7210 are never set up: the microphones stay off.
 
-    esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 64 * 1024);
+    esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: esp_bootloader_esp_idf::RECLAIMED_MEMORY_SIZE);
+    // Wi-Fi needs internal RAM of its own (big buffers go to PSRAM).
+    esp_alloc::heap_allocator!(size: 48 * 1024);
     esp_alloc::psram_allocator!(peripherals.PSRAM, esp_hal::psram);
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
@@ -113,6 +118,23 @@ async fn main(spawner: Spawner) -> ! {
 
     let keep = Keep::open(flash::Storage::open(peripherals.FLASH), new_board_id());
     info!("board {:016x}, {} network(s)", keep.config.board_id, keep.config.networks.len());
+    // Wi-Fi: joins the stored networks on its own; the time server sets the clock chip.
+    let controller = esp_radio::wifi::WifiController::new(peripherals.WIFI, Default::default()).expect("Wi-Fi");
+    let mut dhcp = embassy_net::DhcpConfig::default();
+    dhcp.hostname = "sovereign-gate".try_into().ok();
+    static NET: static_cell::StaticCell<embassy_net::StackResources<4>> = static_cell::StaticCell::new();
+    let rng = esp_hal::rng::Rng::new();
+    let seed = (rng.random() as u64) << 32 | rng.random() as u64;
+    let (stack, runner) = embassy_net::new(
+        esp_radio::wifi::Interface::station(),
+        embassy_net::Config::dhcpv4(dhcp),
+        NET.init(embassy_net::StackResources::new()),
+        seed,
+    );
+    spawner.spawn(wifi::net_task(runner).expect("net task"));
+    spawner.spawn(wifi::join_task(controller, stack, keep.config.networks.clone()).expect("Wi-Fi task"));
+    spawner.spawn(wifi::time_task(stack).expect("time task"));
+
     let mut board = Board { display, screen, i2c, keep };
 
     let key = Input::new(peripherals.GPIO18, InputConfig::default().with_pull(Pull::Up));
@@ -135,6 +157,7 @@ async fn main(spawner: Spawner) -> ! {
     // Say hello unasked, so an app that is already listening sees the board at once.
     send(&mut tx, &mut sender, &FromBoard::Hello(board.info())).await;
     let mut climate_at: Option<Instant> = None;
+    let mut online = false;
 
     loop {
         let tick = Timer::after(Duration::from_secs(1));
@@ -154,6 +177,16 @@ async fn main(spawner: Spawner) -> ! {
             Either4::Fourth(line) => send(&mut tx, &mut sender, &FromBoard::Log(line)).await,
             Either4::Third(()) => {
                 board.keep.tick();
+                if let Ok(unix) = wifi::TIMES.try_receive()
+                    && let Err(e) = clock::set(&mut board.i2c, unix)
+                {
+                    warn!("setting the clock chip: {e:?}");
+                }
+                // Joined or left a network: the app shows it (a Hello says so).
+                if wifi::ONLINE.load(Ordering::Relaxed) != online {
+                    online = !online;
+                    send(&mut tx, &mut sender, &FromBoard::Hello(board.info())).await;
+                }
                 if climate_at.is_none_or(|t| t.elapsed() >= CLIMATE_EVERY) {
                     climate_at = Some(Instant::now());
                     match clock::climate(&mut board.i2c) {
@@ -203,7 +236,9 @@ impl Board<'_> {
             }
             ToBoard::Wifi { ssid, password } => {
                 info!("network {ssid} saved");
-                if self.keep.change_now(|c| c.add_network(ssid, password)) { ack } else { refuse("storage") }
+                let saved = self.keep.change_now(|c| c.add_network(ssid, password));
+                wifi::NETWORKS.signal(self.keep.config.networks.clone());
+                if saved { ack } else { refuse("storage") }
             }
             ToBoard::Pair { secret } => {
                 if self.keep.change_now(|c| c.secret = Some(secret)) { ack } else { refuse("storage") }
@@ -214,7 +249,9 @@ impl Board<'_> {
             ToBoard::GetProgress { profile } => return self.progress_answer(profile),
             ToBoard::Reset => {
                 info!("reset: forgetting everything");
-                if self.keep.reset(new_board_id()) { ack } else { refuse("storage") }
+                let done = self.keep.reset(new_board_id());
+                wifi::NETWORKS.signal(Vec::new());
+                if done { ack } else { refuse("storage") }
             }
         };
         vec![answer]
@@ -238,7 +275,7 @@ impl Board<'_> {
             board_id: self.keep.config.board_id,
             firmware_version: String::from(FIRMWARE_VERSION),
             protocol: desk_link::PROTOCOL,
-            online: false,
+            online: wifi::ONLINE.load(Ordering::Relaxed),
             paired: self.keep.config.secret.is_some(),
             battery_percent: None,
         }

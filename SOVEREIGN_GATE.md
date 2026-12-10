@@ -142,9 +142,10 @@ student asleep at night on the clock screen.
   marked), and nine details (keystrokes, corrections, best five minutes, longest flow, pauses, active writing,
   assignment, word length, room). They stay 10 seconds or until KEY. The board plays the shockwave itself once its
   firmware can; until then the PC sends it frame by frame (every 40 ms while it runs).
-- Room, furniture (by upgrades), the character's writing animation, the z's and Lilian's snow are drawn by the
-  display library (`crates/desk-render/src/scene.rs`, `ritual.rs`). Not drawn on the display yet: the sky behind
-  the window, the rank aura, the principal in her office.
+- Room, furniture (by upgrades), the live sky behind the window glass (sun and moon, clouds by day, stars by night,
+  dithered dawn and dusk, the same pixels as the app's window at the same time), the character's writing
+  animation, the z's and Lilian's snow are drawn by the display library (`crates/desk-render/src/scene.rs`,
+  `sky.rs`, `ritual.rs`). Not drawn on the display yet: the rank aura, the principal in her office.
 
 ### 3.5 Nickname and profiles
 
@@ -550,5 +551,11 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
   - Opening the port restarts the board, so the app's own Hello is lost while it starts; the board's unsolicited
     Hello is what counts. Start-up text before it is cut off by a 0x00, and after start-up the log goes out as
     `Log` packets only (`firmware/src/logger.rs`): text between packet bytes made the app drop the Hello.
-- **Next:** join the stored Wi-Fi networks (online flag, time over NTP); idle screens drawn on the board; the live
-  sky in the window of the room scene (`desk-render`, like `src/sky.ts`); measure 15 KB frames over USB.
+- **Sky in the room's window** (2026-12-10): `crates/desk-render/src/sky.rs` is `src/sky.ts` in Rust; the window
+  is the room picture's see-through part, as in the app. The app passes the local time with seconds (clouds drift
+  a pixel every 4 s, so the board gets a few changed rows then); in debug builds ACADEMYTYPER_DEBUG_TIME=HH:MM pins
+  it, as for the windows. `jsmath.rs` is V8's Math.sin and Math.cos (fdlibm), because some times land on a half
+  pixel (08:00, 16:00) or a threshold (06:00); checked against the app's code for every quarter minute of a day
+  in three room windows, all identical.
+- **Next:** join the stored Wi-Fi networks (online flag, time over NTP); idle screens drawn on the board; measure
+  15 KB frames over USB.

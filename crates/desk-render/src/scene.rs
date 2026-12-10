@@ -1,13 +1,14 @@
-//! The room scene (256 x 144) as the app draws it: the room, the furniture bought with upgrades,
-//! and the student at the desk, writing (animated) or asleep with z's rising.
+//! The room scene (256 x 144) as the app draws it: the live sky behind the window glass, the room,
+//! the furniture bought with upgrades, and the student at the desk, writing (animated) or asleep
+//! with z's rising.
 //!
-//! Not drawn here yet (see SOVEREIGN_GATE.md): the live sky behind the window glass, the rank aura,
-//! the principal in her office.
+//! Not drawn here yet (see SOVEREIGN_GATE.md): the rank aura, the principal in her office.
 
 use alloc::vec::Vec;
 
 use crate::fonts::APP;
 use crate::frame::{Bitmap, Canvas};
+use crate::sky::{self, SkyTime};
 use crate::sprite::Sprite;
 
 pub const SCENE_W: i32 = 256;
@@ -48,10 +49,15 @@ pub enum Pose {
     Asleep,
 }
 
-/// Draws the scene. `frame` counts animation steps (about 7 a second).
-pub fn draw(art: &SceneArt, pose: Pose, frame: u32) -> Bitmap {
+/// Draws the scene. `frame` counts animation steps (about 7 a second); the window shows the sky
+/// at `time`.
+pub fn draw(art: &SceneArt, pose: Pose, frame: u32, time: SkyTime) -> Bitmap {
     let mut b = Bitmap::new(SCENE_W, SCENE_H);
     if let Some(room) = &art.room {
+        // The room's see-through part is its window glass: the sky shows there.
+        if let Some(window) = sky::window(room) {
+            sky::draw(&mut b, window, time);
+        }
         room.draw(&mut b, 0, 0, 1);
     } else {
         // No room art: a floor line, so the student doesn't float.

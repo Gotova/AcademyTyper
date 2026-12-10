@@ -23,7 +23,7 @@ use desk_render::scene::Pose;
 use desk_render::sprite::Sprite;
 use desk_render::rules::{self, Screen};
 use desk_render::ritual;
-use desk_render::{AcademyData, Appointment, Assignment, CalendarData, ClockData, Common, Date, DateTime, Frame, Lang, MusicData, Status, StatusData, WeatherNow};
+use desk_render::{AcademyData, Appointment, Assignment, CalendarData, ClockData, Common, Date, DateTime, Frame, Lang, MusicData, SkyTime, Status, StatusData, WeatherNow};
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::{self, Sender};
 use tauri::{AppHandle, Emitter, Manager};
@@ -261,6 +261,21 @@ fn now_local() -> DateTime {
     DateTime { date: Date::new(n.year(), n.month() as u8, n.day() as u8), hour: n.hour() as u8, minute: n.minute() as u8 }
 }
 
+/// The time the room's window shows, as in the app's windows (src/sky.ts): now, or in debug builds
+/// the time of day ACADEMYTYPER_DEBUG_TIME=HH:MM pins (the clouds and stars still follow the clock).
+fn sky_now() -> SkyTime {
+    let n = Local::now();
+    let secs = n.timestamp().max(0) as u64;
+    if cfg!(debug_assertions)
+        && let Ok(t) = std::env::var("ACADEMYTYPER_DEBUG_TIME")
+    {
+        let mut parts = t.split(':').map(|p| p.trim().parse::<f64>().unwrap_or(0.0));
+        let (h, m) = (parts.next().unwrap_or(0.0), parts.next().unwrap_or(0.0));
+        return SkyTime { minutes: h * 60.0 + m, secs };
+    }
+    SkyTime::at(n.hour() as u8, n.minute() as u8, n.second() as u8, secs)
+}
+
 /// Art from the app's sprite files (the same files the windows use), by path under public/.
 fn sprite_at(app: &AppHandle, cache: &SharedCache, path: &str) -> Option<Sprite> {
     if let Some(s) = cache.lock().unwrap().sprites.get(path) {
@@ -371,6 +386,7 @@ pub fn render(app: &AppHandle, view: View) -> Frame {
                 pose: if asleep { Pose::Asleep } else { Pose::Writing },
                 // About 7 animation steps a second, like the app's writing loop.
                 frame: (ms / 140 % 1_000_000) as u32,
+                sky: sky_now(),
                 words_today: today,
                 daily_goal: goal,
                 assignment: game.assignment.as_ref().map(|a| Assignment {
@@ -556,6 +572,7 @@ mod academy_view {
                     art: art.clone(),
                     pose,
                     frame,
+                    sky: SkyTime::at(14, 5, 0, 0),
                     words_today: 1234,
                     daily_goal: 500,
                     assignment: Some(Assignment { name: "ESSAY - SORCERY".into(), words: 1475, target: 3000 }),

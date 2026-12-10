@@ -123,6 +123,7 @@ fn main() {
         art: art.clone(),
         pose,
         frame: 3,
+        sky: SkyTime::at(14, 47, 0, 0),
         words_today: 1234,
         daily_goal: 2000,
         assignment: Some(Assignment { name: "ESSAY - CONJURATION".into(), words: 812, target: 1500 }),
@@ -136,6 +137,11 @@ fn main() {
     save(&academy(&academy_data(Pose::Writing, None)), &out.join("academy-writing.png"));
     save(&academy(&academy_data(Pose::Asleep, None)), &out.join("academy-asleep.png"));
     save(&academy(&academy_data(Pose::Writing, Some(42 * 60 + 13))), &out.join("academy-ritual.png"));
+    // The window through the day: dawn, noon, dusk and midnight.
+    for (hour, minute) in [(6, 0), (12, 0), (18, 0), (0, 0)] {
+        let d = AcademyData { sky: SkyTime::at(hour, minute, 0, 0), ..academy_data(Pose::Writing, None) };
+        save(&academy(&d), &out.join(format!("academy-sky-{hour:02}{minute:02}.png")));
+    }
     // The focus ritual: focus screen, the screen after it, and the shockwave half way.
     {
         use desk_render::ritual::{self, FocusData};

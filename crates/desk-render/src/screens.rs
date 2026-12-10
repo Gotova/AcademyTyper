@@ -15,6 +15,7 @@ use crate::fonts::{JERSEY10, SMALL};
 use crate::frame::{Bitmap, Canvas, Frame, WIDTH};
 use crate::icons::{self, Weather};
 use crate::scene::{self, Pose, SCENE_H, SCENE_W, SceneArt};
+use crate::sky::SkyTime;
 use crate::sprite::Sprite;
 use crate::status_icons;
 use crate::text::{Lang, hm};
@@ -328,6 +329,8 @@ pub struct AcademyData {
     pub pose: Pose,
     /// Animation step (about 7 a second).
     pub frame: u32,
+    /// The time the room's window shows (sun, moon, clouds, stars).
+    pub sky: SkyTime,
     pub words_today: u64,
     pub daily_goal: u64,
     pub assignment: Option<Assignment>,
@@ -388,7 +391,7 @@ pub fn academy(d: &AcademyData) -> Frame {
     let mut f = Frame::new();
     let t = d.common.lang.texts();
     let lang = d.common.lang;
-    let scene = scene::draw(&d.art, d.pose, d.frame);
+    let scene = scene::draw(&d.art, d.pose, d.frame, d.sky);
     let words_today = format!("{} / {}", lang.number(d.words_today), lang.number(d.daily_goal));
 
     if d.pose == Pose::Asleep {
@@ -679,6 +682,7 @@ mod view_tests {
             art: SceneArt { desk_x: 60, ..Default::default() },
             pose,
             frame: 0,
+            sky: SkyTime::at(14, 5, 0, 0),
             words_today: 1234,
             daily_goal: 2000,
             assignment: Some(Assignment { name: "AUFSATZ - BESCHWÖRUNG".into(), words: 812, target: 1500 }),

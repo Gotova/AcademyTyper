@@ -1,0 +1,90 @@
+# Builds and publishes a release when a version tag (v1.2.3) is pushed; tools/release.mjs pushes one.
+#
+# Everything a friend installs comes from here, built on GitHub's machine from the tagged source:
+# the NSIS installer, signed with the Tauri updater key so installed apps accept it as an update,
+# latest.json for the app's "Check for updates" button, and a build provenance attestation, which
+# GitHub signs and anyone can check: gh attestation verify <installer> --repo Gotova/AcademyTyper
+#
+# Secrets (Settings → Environments → release, or repository secrets):
+#   TAURI_SIGNING_PRIVATE_KEY           the contents of the updater key file, not its path
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password (leave unset for a key without one)
+#
+# The actions are pinned to commits, so a moved tag in someone else's repository can't change the build.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    environment: release
+    permissions:
+      contents: write      # create the release
+      id-token: write      # sign the provenance attestation (Sigstore)
+      attestations: write  # store it with the repository
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # checkout leaves an annotated tag without its message; the message is the release notes.
+      - name: Fetch the tag with its message
+        run: git fetch --force --depth=1 origin "+refs/tags/${env:GITHUB_REF_NAME}:refs/tags/${env:GITHUB_REF_NAME}"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Check the tag against the version in the code
+        run: node tools/release-ci.mjs check
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustc --version
+
+      - name: Install npm packages
+        run: npm ci
+
+      # --locked: build exactly the dependencies in the committed Cargo.lock.
+      - name: Build the signed installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node node_modules/@tauri-apps/cli/tauri.js build -- --locked
+
+      - name: Write latest.json
+        id: manifest
+        run: node tools/release-ci.mjs manifest
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.manifest.outputs.installer }}
+          # The Sovereign Gate firmware goes here too once this workflow builds it (one path per line;
+          # its toolchain comes from espup, see firmware/rust-toolchain.toml).
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INSTALLER: ${{ steps.manifest.outputs.installer }}
+          MANIFEST: ${{ steps.manifest.outputs.manifest }}
+          NOTES_FILE: ${{ steps.manifest.outputs.notes_file }}
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          gh release create $env:GITHUB_REF_NAME $env:INSTALLER $env:MANIFEST `
+            --repo $env:GITHUB_REPOSITORY --verify-tag `
+            --title "AcademyTyper $version" --notes-file $env:NOTES_FILE

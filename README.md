@@ -16,7 +16,7 @@ the Sovereign Gate (a separate board, in progress) and [ART_CHECKLIST.md](ART_CH
 npm.cmd install
 npm.cmd run tauri dev        # run with hot reload
 npm.cmd run tauri build      # installer in src-tauri/target/release/bundle/nsis
-npm.cmd run release -- 0.2.0 "What's new"   # publish an update (see "Updates")
+npm.cmd run release -- 0.2.0 "What's new"   # start a release; GitHub builds it (see "Updates")
 cd src-tauri; cargo test     # the app's tests (word counting, game rules, save file, stats, Sovereign Gate data)
 ```
 
@@ -44,8 +44,10 @@ Use `npm.cmd` rather than `npm` in Windows PowerShell: when script execution is 
 
 ## Installing (for friends)
 
-`npm.cmd run tauri build` produces `src-tauri/target/release/bundle/nsis/AcademyTyper_<version>_x64-setup.exe`
-(about 3 MB). Send that one file.
+Download `AcademyTyper_<version>_x64-setup.exe` (about 3 MB) from the
+[releases](https://github.com/Gotova/AcademyTyper/releases). GitHub builds it from this code, see
+"Checking a download" below. (`npm.cmd run tauri build` makes the same file locally, in
+`src-tauri/target/release/bundle/nsis`, for trying things out.)
 
 - Installs for the current user only (no admin prompt) into `%LOCALAPPDATA%\AcademyTyper`, with a Start menu entry.
 - It isn't code-signed, so Windows SmartScreen warns on first run: **More info → Run anyway**.
@@ -59,12 +61,45 @@ Use `npm.cmd` rather than `npm` in Windows PowerShell: when script execution is 
 
 Installed apps update themselves from this repo's GitHub releases: Settings → App → **Check for updates**, then
 **Install** (`src-tauri/src/update.rs`, tauri-plugin-updater). To publish one, commit everything and run
-`npm.cmd run release -- 0.2.0 "What's new"` (`tools/release.mjs`): it sets the version, builds a signed installer,
-writes `latest.json`, commits "Version 0.2.0", tags `v0.2.0`, pushes and creates the release with `gh`.
+`npm.cmd run release -- 0.2.0 "What's new"` (`tools/release.mjs`): it sets the version, commits "Version 0.2.0",
+tags `v0.2.0` (the notes are the tag's message) and pushes. The tag starts the release workflow
+(`.github/workflows/release.yml`) on GitHub's machine: it builds the installer from the tagged code, signs it for the
+updater, writes `latest.json`, records where the build came from (an attestation) and creates the release.
 
-The signature uses the key in `%USERPROFILE%\.tauri\academytyper.key` (its public half is in `tauri.conf.json`).
-**Keep a copy of it somewhere safe**: without it no update can be signed, and installed apps only accept updates
-signed with it. Apps installed before the update button existed need the new installer once.
+The update signature uses the key in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` (the key file's contents)
+and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; its public half is in `tauri.conf.json`. **Keep a copy of the key and its
+password somewhere safe** (a password manager): without them no update can be signed, and installed apps only accept
+updates signed with this key. Apps from 0.8.0 or earlier (built on the developer's PC) trust an older key and need
+the new installer once.
+
+## Checking a download / Download prüfen
+
+**English.** Every installer on the releases page is built by GitHub from the code in this repository, and GitHub
+signs a record of which commit and workflow made it. With the [GitHub CLI](https://cli.github.com) you can check
+that the file you downloaded is exactly that file:
+
+```powershell
+gh attestation verify AcademyTyper_0.9.0_x64-setup.exe --repo Gotova/AcademyTyper
+```
+
+"Verification succeeded" lists the commit it was built from (`refs/tags/v0.9.0`) and the workflow
+(`.github/workflows/release.yml`). Any other result means the file isn't the one GitHub built: don't install it.
+Updates installed from the app go through the same build; the app also checks their update signature.
+
+**Deutsch.** Jeder Installer auf der Releases-Seite wird von GitHub aus dem Code in diesem Repository gebaut, und
+GitHub signiert einen Nachweis, aus welchem Commit und mit welchem Workflow er entstanden ist. Mit der
+[GitHub CLI](https://cli.github.com) kannst du prüfen, dass deine heruntergeladene Datei genau diese Datei ist:
+
+```powershell
+gh attestation verify AcademyTyper_0.9.0_x64-setup.exe --repo Gotova/AcademyTyper
+```
+
+„Verification succeeded" nennt den Commit, aus dem gebaut wurde (`refs/tags/v0.9.0`), und den Workflow
+(`.github/workflows/release.yml`). Jedes andere Ergebnis heißt: Die Datei ist nicht die, die GitHub gebaut hat –
+nicht installieren. Updates aus der App kommen aus demselben Build; die App prüft zusätzlich ihre Update-Signatur.
+
+Releases up to 0.8.0 were built on the developer's PC and have no attestation. / Versionen bis 0.8.0 wurden auf dem
+PC des Entwicklers gebaut und haben keinen Nachweis.
 
 ## Controls
 

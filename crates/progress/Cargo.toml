@@ -1,7 +1,7 @@
 [package]
 name = "progress"
 version = "0.1.0"
-description = "AcademyTyper progress that several PCs and the desk display change on their own and merge later. Shared by the PC app and the board."
+description = "AcademyTyper progress that several PCs and the Sovereign Gate change on their own and merge later. Shared by the PC app and the board."
 edition = "2024"
 publish = false
 

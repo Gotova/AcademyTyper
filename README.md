@@ -1,8 +1,8 @@
 # AcademyTyper
 
 A two-colour pixel-art desktop companion for Windows. A magic-academy student sits on your desktop and grows
-with every word you type. See [DESIGN.md](DESIGN.md) for the full design, [DESK_DISPLAY.md](DESK_DISPLAY.md) for
-the desk display (a separate board, in progress) and [ART_CHECKLIST.md](ART_CHECKLIST.md) for the hand-drawn art.
+with every word you type. See [DESIGN.md](DESIGN.md) for the full design, [SOVEREIGN_GATE.md](SOVEREIGN_GATE.md) for
+the Sovereign Gate (a separate board, in progress) and [ART_CHECKLIST.md](ART_CHECKLIST.md) for the hand-drawn art.
 
 ## Requirements
 
@@ -17,7 +17,7 @@ npm.cmd install
 npm.cmd run tauri dev        # run with hot reload
 npm.cmd run tauri build      # installer in src-tauri/target/release/bundle/nsis
 npm.cmd run release -- 0.2.0 "What's new"   # publish an update (see "Updates")
-cd src-tauri; cargo test     # the app's tests (word counting, game rules, save file, stats, desk display data)
+cd src-tauri; cargo test     # the app's tests (word counting, game rules, save file, stats, Sovereign Gate data)
 ```
 
 The shared libraries are tested on their own: `cargo test` in `crates/progress` and `crates/desk-link`, and from
@@ -28,7 +28,7 @@ cargo test                   # screens, fonts, dates, time zones, calendar links
 cargo run --example preview  # every screen as PNGs in target/desk-preview
 ```
 
-**Desk display firmware** (`firmware/`, for the Waveshare ESP32-S3-RLCD-4.2) needs the Xtensa Rust toolchain:
+**Sovereign Gate firmware** (`firmware/`, for the Waveshare ESP32-S3-RLCD-4.2) needs the Xtensa Rust toolchain:
 `cargo install espup espflash --locked`, then `espup install --targets esp32s3`. In each new PowerShell window, run
 `. $HOME\export-esp.ps1` first, then from `firmware/`:
 
@@ -86,19 +86,19 @@ signed with it. Apps installed before the update button existed need the new ins
 | `src-tauri/src/fullscreen.rs` | Hide and pause while a fullscreen app is in front |
 | `src-tauri/src/state.rs` | Save file (`%APPDATA%\AcademyTyper\save.json`, version 2; version 1 saves convert on first start) |
 | `src-tauri/src/settings.rs`, `src/settings.ts` | The settings window |
-| `src-tauri/src/desk/` | Desk display data: weather, calendars, music, time zone, Wi-Fi, the preview |
+| `src-tauri/src/desk/` | Sovereign Gate data: weather, calendars, music, time zone, Wi-Fi, the preview |
 | `src-tauri/src/desk/board.rs`, `link.rs`, `serial.rs` | The display over USB: finding its COM port, the conversation with it (tested against a pretend board in `link/tests.rs`), keeping it up to date |
 | `crates/progress/` | The progress (`no_std`): per device counters, upgrades, shelf, goal days, and merging copies from several PCs and the board |
-| `crates/desk-render/` | Desk display library (`no_std`, no dependencies): screens, fonts, icons, dates, time zones, calendar links, the panel's pixel order; shared by the app and the board firmware |
+| `crates/desk-render/` | Sovereign Gate library (`no_std`, no dependencies): screens, fonts, icons, dates, time zones, calendar links, the panel's pixel order; shared by the app and the board firmware |
 | `crates/desk-link/` | The messages between app and board and how they travel over USB (COBS packets with a checksum, postcard inside); `no_std`, shared |
-| `firmware/` | The desk display's program (ESP32-S3, esp-hal with Embassy). So far: display, status screen, USB link, KEY button |
+| `firmware/` | The Sovereign Gate's program (ESP32-S3, esp-hal with Embassy). So far: display, status screen, USB link, KEY button |
 | `src/pixel.ts` | Two-colour renderer (1-bit buffer, ordered dither for small mode's fade) |
 | `src/font.ts` | Placeholder 5×7 and 3×5 bitmap fonts |
 | `src/scene.ts` | The room scene: background, desk character, furniture, aura |
 | `src/principal.ts` | The principal NPC in her office (reads, paces, glares at typing) |
 | `src/full.ts`, `src/mini.ts` | Full mode and small mode |
 | `src/ritual.ts` | The focus ritual on screen: runes, focus view, shockwave, the ritual's numbers (full mode, small mode, spellbook) |
-| `crates/desk-render/src/ritual.rs` | The same on the desk display |
+| `crates/desk-render/src/ritual.rs` | The same on the Sovereign Gate |
 | `tools/status-icons.mjs` | Writes the status screens' pictures (`crates/desk-render/src/status_icons.rs`) from `art/status-icons` and the rune circle |
 | `tools/desk-fonts.mjs` | Writes the display fonts (`crates/desk-render/src/fonts.rs`) from `art/fonts/glyphs.json` and `src/font.ts` |
 

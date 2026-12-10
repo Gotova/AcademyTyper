@@ -28,7 +28,7 @@
       "icons/icon.ico"
     ],
     "shortDescription": "A magic-academy writing companion that counts your words",
-    "longDescription": "AcademyTyper is a pixel-art magic academy that lives on your desktop. It counts the words you write in any app (it never stores what you type) and your apprentice grows with them. It can also drive an optional desk display.",
+    "longDescription": "AcademyTyper is a pixel-art magic academy that lives on your desktop. It counts the words you write in any app (it never stores what you type) and your apprentice grows with them. It can also drive an optional Sovereign Gate.",
     "publisher": "AcademyTyper",
     "copyright": "Copyright © 2026 AcademyTyper",
     "homepage": "https://github.com/Gotova/AcademyTyper",

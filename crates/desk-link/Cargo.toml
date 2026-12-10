@@ -1,7 +1,7 @@
 [package]
 name = "desk-link"
 version = "0.1.0"
-description = "The messages between the AcademyTyper PC app and the desk display, and how they travel over USB (and later Wi-Fi). Shared by the PC app and the board."
+description = "The messages between the AcademyTyper PC app and the Sovereign Gate, and how they travel over USB (and later Wi-Fi). Shared by the PC app and the board."
 edition = "2024"
 publish = false
 

@@ -1,7 +1,7 @@
 [package]
 edition      = "2024"
 name         = "firmware"
-description  = "AcademyTyper desk display firmware (Waveshare ESP32-S3-RLCD-4.2)"
+description  = "AcademyTyper Sovereign Gate firmware (Waveshare ESP32-S3-RLCD-4.2)"
 publish      = false
 rust-version = "1.95"
 version      = "0.1.0"

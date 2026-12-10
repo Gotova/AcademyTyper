@@ -58,7 +58,7 @@ export function drawRunes(pc: PixelCanvas, ms: number, warning: boolean, dx = 0)
 }
 
 // ------------------------------------------------------------------------------------------
-// The ritual in full mode, as on the desk display (decided 2026-12-09): while it runs only the
+// The ritual in full mode, as on the Sovereign Gate (decided 2026-12-09): while it runs only the
 // writing student (twice as big) and the time left; at its end a shockwave inverts the window
 // from the middle, a second one uncovers the ritual's numbers, which stay for 10 seconds or
 // until clicked.

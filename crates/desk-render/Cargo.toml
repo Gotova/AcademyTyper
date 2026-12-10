@@ -1,7 +1,7 @@
 [package]
 name = "desk-render"
 version = "0.1.0"
-description = "Draws the AcademyTyper desk display's screens (400 x 300, black and white) and reads its data (time zones, calendar links). Shared by the PC app and the board."
+description = "Draws the AcademyTyper Sovereign Gate's screens (400 x 300, black and white) and reads its data (time zones, calendar links). Shared by the PC app and the board."
 edition = "2024"
 publish = false
 

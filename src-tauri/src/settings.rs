@@ -1,5 +1,5 @@
-//! The settings window: everything the app and the desk display can be set to, in one window,
-//! opened by the sliders button at the top of the main window or from the tray. The desk display
+//! The settings window: everything the app and the Sovereign Gate can be set to, in one window,
+//! opened by the sliders button at the top of the main window or from the tray. The Sovereign Gate
 //! preview sits at its top behind a switch (off by default).
 
 use serde::Serialize;
@@ -37,7 +37,7 @@ pub fn open_settings(app: AppHandle) {
 
 pub const SETUP_LABEL: &str = "setup";
 
-/// Opens the setup window for a desk display (or brings it to the front): the settings' display
+/// Opens the setup window for a Sovereign Gate (or brings it to the front): the settings' display
 /// parts one step at a time. Opened from the settings for now; once the board is linked (phase 4)
 /// also by itself when a new display is plugged in.
 pub fn open_setup_window(app: &AppHandle) {

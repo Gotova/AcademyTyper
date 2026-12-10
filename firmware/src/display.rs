@@ -1,7 +1,7 @@
 //! The ST7305 reflective LCD (400 x 300, black and white) over SPI.
 //!
 //! Pins, timings and the start-up commands are Waveshare's (demo `display_bsp.cpp`, `RLCD_Init`
-//! and `RLCD_Display`; see DESK_DISPLAY.md 1.1). The pixel order the panel wants is worked out
+//! and `RLCD_Display`; see SOVEREIGN_GATE.md 1.1). The pixel order the panel wants is worked out
 //! in `desk_render::panel`, which is tested on the PC.
 
 use desk_render::panel::{PANEL_BYTES, to_panel};

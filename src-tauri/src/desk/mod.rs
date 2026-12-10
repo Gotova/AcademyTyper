@@ -1,4 +1,4 @@
-//! The desk display (the Waveshare board, see DESK_DISPLAY.md): gathers what its screens show
+//! The Sovereign Gate (the Waveshare board, see SOVEREIGN_GATE.md): gathers what its screens show
 //! and draws them with the shared `desk-render` library. The same screens go to the preview in
 //! the settings and, while a display is plugged in, over USB to the board (board.rs).
 

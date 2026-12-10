@@ -1,4 +1,4 @@
-//! One conversation with a desk display over a byte stream (its USB serial port now, Wi-Fi
+//! One conversation with a Sovereign Gate over a byte stream (its USB serial port now, Wi-Fi
 //! later): the greeting, the screen, settings, time and the progress sync. It only sees bytes
 //! and plain data, never the app, so the tests can talk to a pretend board.
 //!

@@ -200,7 +200,7 @@ Transmutation.
 More upgrades may come later.
 
 **Room furniture (decided):** the dorm starts nearly empty and each upgrade track furnishes its own part of it
-(`crates/desk-render/src/dorm.rs` holds positions and levels, shared by the app and the desk display):
+(`crates/desk-render/src/dorm.rs` holds positions and levels, shared by the app and the Sovereign Gate):
 
 | Level | Enchanted Quill | Insight | Arcane Capacity |
 |---|---|---|---|
@@ -214,7 +214,7 @@ More upgrades may come later.
 
 ### 5.6 Daily goal and streaks
 - Daily goal set by the user (default 500 words).
-- A day is a **goal day** once its words reach the goal at that time. Goal days are saved (`progress.goalDays`), so changing the goal later never rewrites history. With several PCs, all their words that day count together (DESK_DISPLAY.md 8.6).
+- A day is a **goal day** once its words reach the goal at that time. Goal days are saved (`progress.goalDays`), so changing the goal later never rewrites history. With several PCs, all their words that day count together (SOVEREIGN_GATE.md 8.6).
 - **Streak** = consecutive goal days ending today, or ending yesterday while today's goal isn't reached yet (so it doesn't look lost every morning). The best streak is shown too. Focus rituals don't affect the streak.
 - The day rolls over at a configurable hour (default 04:00, so late-night writing still counts as "today").
 
@@ -267,8 +267,8 @@ Only these characters and the principal (§7.2) come from the D&D campaign. No o
 - After 5 min without typing, the ritual breaks and the bonus is lost (no warning on screen; the Ritual page says
   so).
 - **When it is complete:** in full mode a circle spreads from the middle and inverts everything it passes (1.8 s),
-  a short pause, then a second circle uncovers the ritual's numbers (the same on the desk display, see
-  DESK_DISPLAY.md 3.4). They stay 10 seconds; a click skips the shockwave, the next closes them. Small mode plays a
+  a short pause, then a second circle uncovers the ritual's numbers (the same on the Sovereign Gate, see
+  SOVEREIGN_GATE.md 3.4). They stay 10 seconds; a click skips the shockwave, the next closes them. Small mode plays a
   small shockwave back to the word counter; tray mode shows nothing.
 - **The numbers** (worked out in Rust, `game::RitualInfo`): words, words per minute, Crowns (its words' plus the
   bonus), a record if it beat every earlier ritual (words, then best minute, then longest flow; not for the first
@@ -370,9 +370,9 @@ only. The final art is hand-made.
 ## 9. Settings
 The settings have their own window (since 2026-12-07; too much for the small pixel-art window), opened by the
 **sliders** button in full mode's top bar (draft B2) or the tray's "Settings…". The whole window is in **Jersey 10**
-(draft P) and follows the desk display's language (German by default, English), unlike the rest of AcademyTyper.
+(draft P) and follows the Sovereign Gate's language (German by default, English), unlike the rest of AcademyTyper.
 
-- **Desk display preview** at the top, behind a switch (off by default): exactly what the board would show, with
+- **Sovereign Gate preview** at the top, behind a switch (off by default): exactly what the board would show, with
   buttons for Automatic, Clock, Calendar, AcademyTyper and Music, and a smaller row for the board's status screens
   (new, no app, setup, connecting, update). Music on the PC is only followed while this window is open with the
   preview on (only the preview uses it until the board exists).
@@ -384,12 +384,12 @@ Sections:
 - **Writing:** daily goal · new day starts at · counting on/paused · fullscreen apps · start with Windows (off by
   default). The hotkey (Ctrl+Alt+W, fixed) is shown as a note.
 - **Profile:** the nickname the display greets with, and the profiles on the display (each keeps its own progress
-  there, see DESK_DISPLAY.md 3.5): a click picks this PC's, "+ New profile" adds one.
-- **Desk display:** preview switch · language (Deutsch / English) · night times (default 21:00 to 07:00: sleeping
+  there, see SOVEREIGN_GATE.md 3.5): a click picks this PC's, "+ New profile" adds one.
+- **Sovereign Gate:** preview switch · language (Deutsch / English) · night times (default 21:00 to 07:00: sleeping
   character, moon instead of sun) · goal markers in the calendar.
 - **Wi-Fi:** a dropdown of nearby networks scanned by the PC (5 GHz-only networks are greyed out: the display can't
   use them), "Other network" to type a name, a password field, and a button that takes over this PC's network
-  **only when pressed**, never automatically. "Send to display" (enabled while a display is plugged in) sends the
+  **only when pressed**, never automatically. "Send to the Sovereign Gate" (enabled while a display is plugged in) sends the
   network and its password over the USB cable, never over Wi-Fi; the row says whether the display is connected and
   on Wi-Fi.
 - **Weather:** search for the place (Open-Meteo). Weather errors show under this section.
@@ -397,14 +397,14 @@ Sections:
   link; below it a name field, a link field and **Add**. Added calendars are listed with their name (and the link's
   host as a hint), each with **Edit** (rename) and a red bin to delete it (click twice). A calendar without a name
   gets "Kalender N" / "Calendar N". A link's error shows under its calendar. No sign-in with Google or Microsoft.
-- **Reset the display:** forgets Wi-Fi, calendars and profiles on the display (click twice); says so when no display
+- **Reset the Sovereign Gate:** forgets Wi-Fi, calendars and profiles on the display (click twice); says so when no display
   is plugged in.
 - **App** (no reset button): the installed version and **Check for updates**. When GitHub has a newer release it
   says "0.2.0 is out" with **Install**: the app downloads it, checks its signature, saves, and the installer closes
   the app, installs over it and starts it again. The app never looks by itself (decided 2026-12-08).
-- **Setup window** for a desk display ("setup" window, the same page as the settings): five steps, all but the first
+- **Setup window** for a Sovereign Gate ("setup" window, the same page as the settings): five steps, all but the first
   can be skipped: language and profile, Wi-Fi, weather place, calendars (the settings' list), done. No reset buttons;
-  back / skip / next at the bottom, "Let's go" closes it. Opened by "Start setup" in the Desk display section, and
+  back / skip / next at the bottom, "Let's go" closes it. Opened by "Start setup" in the Sovereign Gate section, and
   by itself the first time a display this PC hasn't seen is plugged in (also after it was reset).
 - **Update window** (src/update.ts, 128 × 88 pixels at 2x, always on top): while the update downloads it shows the
   rune circle (`public/sprites/ui/rune.png`, PixelLab) with a light sweeping round it (a 60° wedge drawn inverted,
@@ -415,7 +415,7 @@ Sections:
 Weather and calendars are fetched by one background thread: every 30 s it checks what is due (weather every 30 min,
 calendars every 15 min), and it fetches right away after a settings change.
 
-**The desk display over USB** (`src-tauri/src/desk/board.rs`, `link.rs`, `serial.rs`; protocol in
+**The Sovereign Gate over USB** (`src-tauri/src/desk/board.rs`, `link.rs`, `serial.rs`; protocol in
 `crates/desk-link`): a background thread looks every 2 s for a COM port with Espressif's USB id (no other serial
 device is ever opened), greets the board and then keeps it up to date: it draws the automatic view every 150 ms and
 sends only the rows that changed, the settings when they change, the time hourly, and the progress of this PC's
@@ -424,7 +424,7 @@ lacks goes back, in pieces when it is a lot). KEY on the board switches clock an
 moves on; the board's room climate shows on the clock. With a display plugged in at start the app starts in the tray
 without changing the saved mode.
 
-**In the save file** the app settings are in `settings`, the desk display's in `desk` (each calendar as
+**In the save file** the app settings are in `settings`, the Sovereign Gate's in `desk` (each calendar as
 `{name, url}`), the Wi-Fi in `wifi` and the displays already set up in `knownBoards`. The Wi-Fi password is never
 saved: `wifi` holds the name and `fromPc` (the password is this PC's own, read from Windows again when it goes to
 the display); a typed password stays in memory until the app closes. It is never sent to any window. Older saves (with the display settings inside `settings`, calendars as plain links) are converted

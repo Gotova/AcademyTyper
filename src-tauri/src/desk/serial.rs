@@ -1,4 +1,4 @@
-//! Finding the desk display among the PC's serial ports and talking to it.
+//! Finding the Sovereign Gate among the PC's serial ports and talking to it.
 //!
 //! The board's ESP32-S3 brings its own USB serial port (USB-Serial-JTAG), which Windows shows
 //! as a COM port with Espressif's USB vendor id. Only those ports are ever opened: the app never
@@ -25,7 +25,7 @@ fn is_board(hardware_ids: &str) -> bool {
     hardware_ids.to_ascii_uppercase().split(['\\', '&', '\0']).any(|part| part == ESPRESSIF_VID)
 }
 
-/// The COM ports (like "COM5") of every desk display plugged in now.
+/// The COM ports (like "COM5") of every Sovereign Gate plugged in now.
 pub fn board_ports() -> Vec<String> {
     all_ports().into_iter().filter(|(ids, _)| is_board(ids)).map(|(_, port)| port).collect()
 }

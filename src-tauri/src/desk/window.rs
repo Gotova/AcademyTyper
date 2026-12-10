@@ -1,4 +1,4 @@
-//! Commands behind the desk display part of the settings window: the preview (exactly what the
+//! Commands behind the Sovereign Gate part of the settings window: the preview (exactly what the
 //! board will show, drawn by the same code) and the display's settings.
 
 use tauri::{AppHandle, State};

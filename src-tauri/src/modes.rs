@@ -49,7 +49,7 @@ pub fn request_mode(app: &AppHandle, mode: Mode) {
     on_window_thread(app, move |app| apply_mode(app, mode, true));
 }
 
-/// Tray mode because a desk display is plugged in at start: the saved mode stays what the user
+/// Tray mode because a Sovereign Gate is plugged in at start: the saved mode stays what the user
 /// left, so a start without the display opens that one again.
 pub fn start_in_tray(app: &AppHandle) {
     on_window_thread(app, |app| apply_mode(app, Mode::Tray, false));

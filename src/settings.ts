@@ -1,9 +1,9 @@
-// The settings window: the app's settings and the desk display's, in Jersey 10, in German or
-// English (following the display language). The desk display preview sits at the top behind a
+// The settings window: the app's settings and the Sovereign Gate's, in Jersey 10, in German or
+// English (following the display language). The Sovereign Gate preview sits at the top behind a
 // switch. Every section has a red reset button: the first click asks, a second one resets it.
 // Each section is drawn from the state on its own; what is typed is kept in the state too, so
 // drawing a section again never loses it.
-// The same page also runs the setup window for a new desk display ("setup" window): its sections
+// The same page also runs the setup window for a new Sovereign Gate ("setup" window): its sections
 // one step at a time (language and profile, Wi-Fi, weather, calendars, done), without reset buttons.
 
 import { invoke } from "@tauri-apps/api/core";
@@ -49,7 +49,7 @@ interface WifiStatus {
   password: "none" | "typed" | "pc";
 }
 
-/** The desk display plugged in now. */
+/** The Sovereign Gate plugged in now. */
 interface LinkStatus {
   port: string;
   firmware: string;
@@ -58,28 +58,28 @@ interface LinkStatus {
 
 const DE = {
   title: "AcademyTyper – Einstellungen",
-  setupTitle: "AcademyTyper – Display einrichten", setupStep: "Display einrichten · Schritt", setupFound: "Display gefunden",
-  setupIntro: "Ein paar Fragen, dann ist dein Display bereit. Alles ab hier kannst du überspringen und später in den Einstellungen ändern.",
-  setupDoneTitle: "Fertig!", setupDoneText: "Dein Display zeigt jetzt Uhr, Wetter und deinen Fortschritt.", setupDoneHint: "Alles Weitere findest du in den Einstellungen.",
-  setupTray: "Die App startet ab jetzt im Tray, wenn das Display angesteckt ist.",
+  setupTitle: "AcademyTyper – Sovereign Gate einrichten", setupStep: "Sovereign Gate einrichten · Schritt", setupFound: "Sovereign Gate gefunden",
+  setupIntro: "Ein paar Fragen, dann ist dein Sovereign Gate bereit. Alles ab hier kannst du überspringen und später in den Einstellungen ändern.",
+  setupDoneTitle: "Fertig!", setupDoneText: "Dein Sovereign Gate zeigt jetzt Uhr, Wetter und deinen Fortschritt.", setupDoneHint: "Alles Weitere findest du in den Einstellungen.",
+  setupTray: "Die App startet ab jetzt im Tray, wenn das Sovereign Gate angesteckt ist.",
   back: "Zurück", skip: "Überspringen", next: "Weiter", letsGo: "Los geht's",
-  setupRow: "Display einrichten", setupRowHint: "Führt Schritt für Schritt durch Profil, WLAN, Wetter und Kalender.", setupStart: "Einrichtung starten",
+  setupRow: "Sovereign Gate einrichten", setupRowHint: "Führt Schritt für Schritt durch Profil, WLAN, Wetter und Kalender.", setupStart: "Einrichtung starten",
   writing: "Schreiben", goal: "Tagesziel", goalHint: "Vergangene Tage behalten ihr Ergebnis.", words: "Wörter",
   newDay: "Neuer Tag beginnt um", newDayHint: "Schreiben vor dieser Uhrzeit zählt zum Vortag.",
   counting: "Zählen", on: "An", off: "Aus", paused: "Pausiert",
   fullscreen: "Vollbild-Apps", fullscreenHint: "Spiele und Videos.", hidePause: "Ausblenden und pausieren", keepShowing: "Weiter anzeigen",
   autostart: "Mit Windows starten", hotkey: "Strg+Alt+W wechselt zwischen groß, klein und Tray. Doppelklick auf den kleinen Modus öffnet wieder das große Fenster.",
-  profile: "Profil", nickname: "Spitzname", nicknameHint: "Damit begrüßt dich das Display.",
-  profiles: "Profile auf dem Display", profilesHint: "Jeder Spitzname hat dort seinen eigenen Fortschritt. Klick wählt das Profil dieses PCs.",
+  profile: "Profil", nickname: "Spitzname", nicknameHint: "Damit begrüßt dich das Sovereign Gate.",
+  profiles: "Profile auf dem Sovereign Gate", profilesHint: "Jeder Spitzname hat dort seinen eigenen Fortschritt. Klick wählt das Profil dieses PCs.",
   newProfile: "+ Neues Profil", add: "Hinzufügen", removeProfile: "Profil entfernen",
-  desk: "Display", showPreview: "Vorschau anzeigen", showPreviewHint: "Oben in diesem Fenster.",
+  desk: "Sovereign Gate", showPreview: "Vorschau anzeigen", showPreviewHint: "Oben in diesem Fenster.",
   viewAuto: "Automatisch", viewClock: "Uhr", viewCalendar: "Kalender", viewMusic: "Musik",
   ritualScreens: "Ritual:", rtFocus: "Fokus", rtEnd: "Ende",
   statusScreens: "Status:", stHello: "Neu", stInstall: "Ohne App", stSetup: "Einrichtung", stConnecting: "Verbinde", stUpdate: "Update",
-  language: "Sprache", languageHint: "Für das Display und diese Einstellungen.",
+  language: "Sprache", languageHint: "Für das Sovereign Gate und diese Einstellungen.",
   night: "Nacht", nightHint: "Die Figur schläft, der Mond ersetzt die Sonne.", from: "von", to: "bis",
   goalDays: "Zieltage im Kalender markieren",
-  wifi: "WLAN", network: "Netzwerk", networkHint: "Netzwerke in der Nähe. Das Display kann nur 2,4 GHz.",
+  wifi: "WLAN", network: "Netzwerk", networkHint: "Netzwerke in der Nähe. Das Sovereign Gate kann nur 2,4 GHz.",
   pick: "Netzwerk wählen …", only5: "nur 5 GHz, geht nicht", thisPc: "dieser PC", otherNet: "Anderes Netzwerk …",
   rescan: "Neu suchen", searching: "Suche …", networkName: "Netzwerkname", password: "Passwort",
   passwordTyped: "eingegeben, wird nicht gespeichert", passwordPc: "kommt von diesem PC", save: "Speichern",
@@ -89,17 +89,17 @@ const DE = {
   takeOver: "Oder das Netzwerk dieses PCs übernehmen", takeOverHint: "Nur wenn du den Knopf drückst.",
   takeOverBtn: "Übernehmen", takenWith: "Übernommen.", takenWithout: "Übernommen. Windows gibt das Passwort nicht heraus, bitte tippe es ein.",
   notConnected: "Dieser PC ist gerade mit keinem WLAN verbunden.",
-  onDisplay: "Auf dem Display", onDisplayHint: "Nicht verbunden: Das Display ist nicht angeschlossen.", send: "An Display senden",
-  boardUsb: "Verbunden über USB.", boardOnline: "Verbunden über USB. Das Display ist im WLAN.", sent: "Gesendet.",
+  onDisplay: "Auf dem Sovereign Gate", onDisplayHint: "Nicht verbunden: Das Sovereign Gate ist nicht angeschlossen.", send: "Ans Sovereign Gate senden",
+  boardUsb: "Verbunden über USB.", boardOnline: "Verbunden über USB. Das Sovereign Gate ist im WLAN.", sent: "Gesendet.",
   noNetwork: "Wähle zuerst ein Netzwerk.", noPassword: "Bitte tippe das Passwort ein. Es wird nicht gespeichert.",
-  noAnswer: "Das Display antwortet nicht.", refused: "Das kann das Display noch nicht", resetDone: "Das Display ist zurückgesetzt.",
+  noAnswer: "Das Sovereign Gate antwortet nicht.", refused: "Das kann das Sovereign Gate noch nicht", resetDone: "Das Sovereign Gate ist zurückgesetzt.",
   weather: "Wetter", place: "Ort", noPlace: "Kein Ort gewählt", searchPlace: "Ort suchen", search: "Suchen", nothingFound: "Nichts gefunden",
   calendars: "Kalender", findLink: "So findest du deinen privaten Link", other: "Andere",
   calName: "Name, z. B. Arbeit", calLink: "Privater Link (iCal / ICS)", noCalendars: "Noch kein Kalender hinzugefügt.",
   rename: "Bearbeiten", saveName: "Speichern", cancel: "Abbrechen", deleteCal: "Kalender löschen", deleteAsk: "Nochmal klicken zum Löschen",
   weatherProblem: "Wetter",
-  resetDisplay: "Display zurücksetzen", resetDisplayText: "Löscht WLAN, Kalender und Profile auf dem Display.",
-  resetBtn: "Zurücksetzen …", resetSure: "Wirklich zurücksetzen?", displayMissing: "Das Display ist nicht angeschlossen.",
+  resetDisplay: "Sovereign Gate zurücksetzen", resetDisplayText: "Löscht WLAN, Kalender und Profile auf dem Sovereign Gate.",
+  resetBtn: "Zurücksetzen …", resetSure: "Wirklich zurücksetzen?", displayMissing: "Das Sovereign Gate ist nicht angeschlossen.",
   app: "App", version: "Version", checkUpdate: "Nach Updates suchen", checking: "Suche …", upToDate: "Das ist die neueste Version.",
   updateReady: "ist da", install: "Installieren", installing: "Lädt …", installHint: "Die App schließt sich kurz und startet neu. Dein Fortschritt bleibt.",
   updateFailed: "Hat nicht geklappt",
@@ -109,28 +109,28 @@ type Texts = typeof DE;
 
 const EN: Texts = {
   title: "AcademyTyper – Settings",
-  setupTitle: "AcademyTyper – Set up the display", setupStep: "Set up the display · Step", setupFound: "Display found",
-  setupIntro: "A few questions and your display is ready. You can skip everything from here on and change it later in the settings.",
-  setupDoneTitle: "Done!", setupDoneText: "Your display now shows the clock, the weather and your progress.", setupDoneHint: "Everything else is in the settings.",
-  setupTray: "From now on the app starts in the tray while the display is plugged in.",
+  setupTitle: "AcademyTyper – Set up the Sovereign Gate", setupStep: "Set up the Sovereign Gate · Step", setupFound: "Sovereign Gate found",
+  setupIntro: "A few questions and your Sovereign Gate is ready. You can skip everything from here on and change it later in the settings.",
+  setupDoneTitle: "Done!", setupDoneText: "Your Sovereign Gate now shows the clock, the weather and your progress.", setupDoneHint: "Everything else is in the settings.",
+  setupTray: "From now on the app starts in the tray while the Sovereign Gate is plugged in.",
   back: "Back", skip: "Skip", next: "Next", letsGo: "Let's go",
-  setupRow: "Set up the display", setupRowHint: "Goes step by step through profile, Wi-Fi, weather and calendars.", setupStart: "Start setup",
+  setupRow: "Set up the Sovereign Gate", setupRowHint: "Goes step by step through profile, Wi-Fi, weather and calendars.", setupStart: "Start setup",
   writing: "Writing", goal: "Daily goal", goalHint: "Past days keep their result.", words: "words",
   newDay: "New day starts at", newDayHint: "Writing before this hour counts for the day before.",
   counting: "Counting", on: "On", off: "Off", paused: "Paused",
   fullscreen: "Fullscreen apps", fullscreenHint: "Games and videos.", hidePause: "Hide and pause", keepShowing: "Keep showing",
   autostart: "Start with Windows", hotkey: "Ctrl+Alt+W switches between full, small and tray. Double-click small mode to open the big window again.",
-  profile: "Profile", nickname: "Nickname", nicknameHint: "The display greets you with it.",
-  profiles: "Profiles on the display", profilesHint: "Each nickname keeps its own progress there. A click picks this PC's profile.",
+  profile: "Profile", nickname: "Nickname", nicknameHint: "The Sovereign Gate greets you with it.",
+  profiles: "Profiles on the Sovereign Gate", profilesHint: "Each nickname keeps its own progress there. A click picks this PC's profile.",
   newProfile: "+ New profile", add: "Add", removeProfile: "Remove profile",
-  desk: "Desk display", showPreview: "Show the preview", showPreviewHint: "At the top of this window.",
+  desk: "Sovereign Gate", showPreview: "Show the preview", showPreviewHint: "At the top of this window.",
   viewAuto: "Automatic", viewClock: "Clock", viewCalendar: "Calendar", viewMusic: "Music",
   ritualScreens: "Ritual:", rtFocus: "Focus", rtEnd: "End",
   statusScreens: "Status:", stHello: "New", stInstall: "No app", stSetup: "Setup", stConnecting: "Connecting", stUpdate: "Update",
-  language: "Language", languageHint: "For the display and these settings.",
+  language: "Language", languageHint: "For the Sovereign Gate and these settings.",
   night: "Night", nightHint: "The character sleeps, the moon replaces the sun.", from: "from", to: "to",
   goalDays: "Mark goal days in the calendar",
-  wifi: "Wi-Fi", network: "Network", networkHint: "Networks nearby. The display only works with 2.4 GHz.",
+  wifi: "Wi-Fi", network: "Network", networkHint: "Networks nearby. The Sovereign Gate only works with 2.4 GHz.",
   pick: "Pick a network …", only5: "5 GHz only, won't work", thisPc: "this PC", otherNet: "Other network …",
   rescan: "Search again", searching: "Searching …", networkName: "Network name", password: "Password",
   passwordTyped: "entered, not saved", passwordPc: "comes from this PC", save: "Save",
@@ -140,17 +140,17 @@ const EN: Texts = {
   takeOver: "Or take over this PC's network", takeOverHint: "Only when you press the button.",
   takeOverBtn: "Take over", takenWith: "Taken over.", takenWithout: "Taken over. Windows doesn't hand out the password, please type it.",
   notConnected: "This PC isn't connected to any Wi-Fi right now.",
-  onDisplay: "On the display", onDisplayHint: "Not connected: the display isn't plugged in.", send: "Send to display",
-  boardUsb: "Connected over USB.", boardOnline: "Connected over USB. The display is on Wi-Fi.", sent: "Sent.",
+  onDisplay: "On the Sovereign Gate", onDisplayHint: "Not connected: the Sovereign Gate isn't plugged in.", send: "Send to the Sovereign Gate",
+  boardUsb: "Connected over USB.", boardOnline: "Connected over USB. The Sovereign Gate is on Wi-Fi.", sent: "Sent.",
   noNetwork: "Pick a network first.", noPassword: "Please type the password. It isn't saved.",
-  noAnswer: "The display doesn't answer.", refused: "The display can't do that yet", resetDone: "The display is reset.",
+  noAnswer: "The Sovereign Gate doesn't answer.", refused: "The Sovereign Gate can't do that yet", resetDone: "The Sovereign Gate is reset.",
   weather: "Weather", place: "Place", noPlace: "No place picked", searchPlace: "Search a place", search: "Search", nothingFound: "Nothing found",
   calendars: "Calendars", findLink: "How to find your private link", other: "Other",
   calName: "Name, e.g. Work", calLink: "Private link (iCal / ICS)", noCalendars: "No calendar added yet.",
   rename: "Edit", saveName: "Save", cancel: "Cancel", deleteCal: "Delete calendar", deleteAsk: "Click again to delete",
   weatherProblem: "Weather",
-  resetDisplay: "Reset the display", resetDisplayText: "Forgets Wi-Fi, calendars and profiles on the display.",
-  resetBtn: "Reset …", resetSure: "Really reset?", displayMissing: "The display isn't plugged in.",
+  resetDisplay: "Reset the Sovereign Gate", resetDisplayText: "Forgets Wi-Fi, calendars and profiles on the Sovereign Gate.",
+  resetBtn: "Reset …", resetSure: "Really reset?", displayMissing: "The Sovereign Gate isn't plugged in.",
   app: "App", version: "Version", checkUpdate: "Check for updates", checking: "Checking …", upToDate: "This is the newest version.",
   updateReady: "is out", install: "Install", installing: "Downloading …", installHint: "The app closes for a moment and starts again. Your progress stays.",
   updateFailed: "Didn't work",
@@ -289,7 +289,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   let desk = await invoke<DeskSettings>("desk_settings");
   let wifi = await invoke<WifiStatus | null>("wifi_status");
   let link = await invoke<LinkStatus | null>("desk_link_status");
-  /** What came of the last "Send to display". */
+  /** What came of the last "Send to the Sovereign Gate". */
   let sendNote = "";
   let networks: Network[] = [];
   let wifiError: string | null = null;

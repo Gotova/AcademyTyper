@@ -1,4 +1,4 @@
-//! AcademyTyper desk display firmware: the skeleton prepared before the boards arrived.
+//! AcademyTyper Sovereign Gate firmware: the skeleton prepared before the boards arrived.
 //!
 //! What it does so far:
 //! - drives the speaker amp off (GPIO 46 low) and never touches the microphones (GPIO 10, ES7210);
@@ -7,7 +7,7 @@
 //!   shows Frame / Rows, sends Screenshots;
 //! - reports the KEY button (short / long press).
 //!
-//! Still to come (DESK_DISPLAY.md 8): clock chip, sensor, settings and Wi-Fi in flash, idle
+//! Still to come (SOVEREIGN_GATE.md 8): clock chip, sensor, settings and Wi-Fi in flash, idle
 //! screens, Wi-Fi, updates into the second program slot.
 
 #![no_std]
@@ -57,7 +57,7 @@ async fn main(spawner: Spawner) -> ! {
     esp_println::logger::init_logger_from_env();
     let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
 
-    // Speaker amp off: the display makes no sounds (DESK_DISPLAY.md 3.7).
+    // Speaker amp off: the display makes no sounds (SOVEREIGN_GATE.md 3.7).
     let _amp = Output::new(peripherals.GPIO46, Level::Low, OutputConfig::default());
     // GPIO 10 (microphone data) and the ES7210 are never set up: the microphones stay off.
 

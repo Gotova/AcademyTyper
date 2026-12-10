@@ -1,4 +1,4 @@
-//! The messages between the AcademyTyper PC app and the desk display, and how they travel.
+//! The messages between the AcademyTyper PC app and the Sovereign Gate, and how they travel.
 //!
 //! **On the wire** every message is one packet:
 //!

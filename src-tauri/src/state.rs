@@ -2,7 +2,7 @@
 //!
 //! Progress (words, Crowns, upgrades, the shelf...) is kept as the shared progress of
 //! crates/progress, in which this PC has its own counters under its device id, so copies from
-//! other PCs and the desk display can be merged in (DESK_DISPLAY.md 8.6).
+//! other PCs and the Sovereign Gate can be merged in (SOVEREIGN_GATE.md 8.6).
 
 use crate::game::{Finished, Game, GameView, Progress, Ritual};
 use chrono::{Duration, Local};
@@ -85,12 +85,12 @@ pub struct SaveData {
     pub last_version: String,
     pub settings: Settings,
     pub windows: WindowPositions,
-    /// The desk display's settings (kept apart from `settings`, which every window gets with
+    /// The Sovereign Gate's settings (kept apart from `settings`, which every window gets with
     /// each update).
     pub desk: crate::desk::DeskSettings,
-    /// The network the desk display joins. Its password never leaves the Rust side.
+    /// The network the Sovereign Gate joins. Its password never leaves the Rust side.
     pub wifi: Option<crate::desk::wifi::WifiSettings>,
-    /// Desk displays this PC has set up (by board id); a new one opens the setup window.
+    /// Sovereign Gates this PC has set up (by board id); a new one opens the setup window.
     pub known_boards: Vec<u64>,
 }
 
@@ -318,7 +318,7 @@ impl Legacy {
 fn migrate(save: &mut serde_json::Value) {
     use serde_json::{Value, json};
     let Some(save) = save.as_object_mut() else { return };
-    // The desk display's settings used to sit inside the app settings, with the Wi-Fi inside them.
+    // The Sovereign Gate's settings used to sit inside the app settings, with the Wi-Fi inside them.
     let old_desk = save.get_mut("settings").and_then(Value::as_object_mut).and_then(|s| s.remove("desk"));
     if let Some(mut desk) = old_desk {
         if let Some(wifi) = desk.as_object_mut().and_then(|d| d.remove("wifi")) {

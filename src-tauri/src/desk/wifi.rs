@@ -1,11 +1,11 @@
-//! Wi-Fi for the desk display: the networks this PC can see (to pick the display's network from a
+//! Wi-Fi for the Sovereign Gate: the networks this PC can see (to pick the display's network from a
 //! list) and this PC's own network on request.
 //!
 //! The password is never written to disk. A typed one stays in memory until the app closes; one
 //! taken from this PC is read from Windows again when it is needed. (Storing it encrypted made the
 //! app look like a password stealer to Windows Defender.)
 //!
-//! Nothing here runs on its own: only when the settings window asks (DESK_DISPLAY.md: Wi-Fi is
+//! Nothing here runs on its own: only when the settings window asks (SOVEREIGN_GATE.md: Wi-Fi is
 //! taken from the PC only on a button press).
 
 use serde::{Deserialize, Serialize};
@@ -27,7 +27,7 @@ pub struct WifiSettings {
 
 impl WifiSettings {
     /// The password to send to the display, if there is one.
-    #[allow(dead_code)] // used once the display link exists (DESK_DISPLAY.md, phase 4)
+    #[allow(dead_code)] // used once the display link exists (SOVEREIGN_GATE.md, phase 4)
     pub fn password_now(&self) -> Option<String> {
         if self.password.is_some() || !self.from_pc {
             return self.password.clone();

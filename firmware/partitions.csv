@@ -1,4 +1,4 @@
-# AcademyTyper desk display, 16 MB flash.
+# AcademyTyper Sovereign Gate, 16 MB flash.
 # Two program slots for updates (ota_0 / ota_1, the bootloader picks the one otadata names) and a
 # storage area for settings, Wi-Fi and the profiles' progress.
 # Name,    Type, SubType,   Offset,   Size

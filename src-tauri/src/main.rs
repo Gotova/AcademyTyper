@@ -357,7 +357,7 @@ fn main() {
                 (core.data.settings.mode, core.data.settings.start_with_windows)
             };
             autostart::sync(autostart_on);
-            // With a desk display plugged in the app starts in the tray (DESK_DISPLAY.md 8.3).
+            // With a Sovereign Gate plugged in the app starts in the tray (SOVEREIGN_GATE.md 8.3).
             if desk::board::plugged_in() {
                 modes::start_in_tray(&handle);
             } else {

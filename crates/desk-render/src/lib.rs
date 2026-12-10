@@ -1,4 +1,4 @@
-//! Draws the AcademyTyper desk display (a 400 x 300 black-and-white reflective screen) and works
+//! Draws the AcademyTyper Sovereign Gate (a 400 x 300 black-and-white reflective screen) and works
 //! out its data: time zones with their daylight-saving rules, and appointments from calendar
 //! links (ICS), plus the display's own rules (which screen shows, when it is night) and the dorm's
 //! furniture table.

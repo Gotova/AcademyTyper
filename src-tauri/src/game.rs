@@ -1,5 +1,5 @@
 //! Progression rules: ranks, assignments, grades, Crowns and upgrades, applied to the shared
-//! progress (crates/progress), which several PCs and the desk display merge.
+//! progress (crates/progress), which several PCs and the Sovereign Gate merge.
 //!
 //! Words are never changed by anything here. Every typed word counts 1:1 toward the active
 //! assignment and the rank. Upgrades only change Crowns (and which assignment sizes exist).

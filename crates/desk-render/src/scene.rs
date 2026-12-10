@@ -1,7 +1,7 @@
 //! The room scene (256 x 144) as the app draws it: the room, the furniture bought with upgrades,
 //! and the student at the desk, writing (animated) or asleep with z's rising.
 //!
-//! Not drawn here yet (see DESK_DISPLAY.md): the live sky behind the window glass, the rank aura,
+//! Not drawn here yet (see SOVEREIGN_GATE.md): the live sky behind the window glass, the rank aura,
 //! the principal in her office.
 
 use alloc::vec::Vec;

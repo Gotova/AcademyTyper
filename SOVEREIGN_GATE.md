@@ -1,6 +1,8 @@
-# AcademyTyper Desk Display
+# AcademyTyper Sovereign Gate
 
-Notes for the desk version of AcademyTyper on the Waveshare ESP32-S3-RLCD-4.2 board.
+Notes for the **Sovereign Gate**, the desk display of AcademyTyper (its official name since 2026-12-10), on the
+Waveshare ESP32-S3-RLCD-4.2 board. In code and in these notes it is often just "the display" or "the board";
+the code keeps its technical names (`desk`, `desk-render`, `desk-link`).
 **Status:** work started 2026-12-06 with the user's OK. The boards are not here yet; phases 1 and 2 (the shared
 display library and the PC side) are built and checked on the PC (see 10).
 
@@ -314,7 +316,7 @@ not been tried on a board yet.
       waiting for the board*
 - [ ] Send only what changed — *app side built: changed rows, settings when changed, progress since the last sync*
 - [ ] Wi-Fi setup over USB: pick or take over a network in the settings, password sent over the cable — *app side
-      built ("Send to display"), the firmware doesn't take it yet*
+      built ("Send to the Sovereign Gate"), the firmware doesn't take it yet*
 - [ ] Remember several Wi-Fi networks
 - [ ] The app finds the board on the network
 - [ ] Switch between USB and Wi-Fi on its own; reconnect after Wi-Fi drops or the PC wakes from sleep
@@ -331,7 +333,7 @@ not been tried on a board yet.
 - [ ] AcademyTyper view: A3 while writing (room at 1x with a side panel), A2 zoomed in once the student is asleep —
       *built on PC, waiting for the board*
 - [ ] Preview that shows exactly what the board would show (works without a board) — *built on PC*
-- [ ] Desk display settings in the settings window — *built on PC*
+- [ ] Sovereign Gate settings in the settings window — *built on PC*
 - [ ] Switching rule: AcademyTyper at the first keystroke, idle screens after 2 minutes without typing (not during a
       ritual) — *built on PC, waiting for the board*
 - [ ] Send the board what the idle screens need: today's words, goal, goal days, ritual state, settings
@@ -376,7 +378,7 @@ Battery
 - [ ] Battery level in a corner, once a battery is fitted
 
 Settings
-- [ ] Reset the display (forget Wi-Fi, calendars and profiles) from the settings, click twice (the button is built
+- [ ] Reset the Sovereign Gate (forget Wi-Fi, calendars and profiles) from the settings, click twice (the button is built
       on PC and works once the board is linked)
 
 ### 8.5 Install and updates
@@ -486,8 +488,8 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
   calendar links, music from Windows' media controls and the PC's time zone, with downloads through Windows' WinHTTP.
   One background thread fetches weather and calendars (see DESIGN.md §9). The automatic view follows the switching
   rule. The preview and the display's settings live in the settings window; music on the PC is only followed while
-  that window is open with the preview on. Not working until the board is linked (phase 4): "Send to display" and
-  "Reset the display".
+  that window is open with the preview on. Not working until the board is linked (phase 4): "Send to the Sovereign Gate" and
+  "Reset the Sovereign Gate".
 - **Phase 3 done** (2026-12-08): progress is kept per device in `crates/progress` (8.6); the app's save is
   version 2, older saves convert on first start. Merging is built and tested; it is used once the board is linked.
 - **Phase 6 done** (2026-12-08, see 7): status screens in layout A and the no-Wi-Fi sign built into
@@ -521,7 +523,7 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
   again) and is tested against a pretend board in `link/tests.rs`, including today's firmware that refuses what it
   doesn't know yet (nothing is sent again and again). `board.rs` runs it in a background thread: the automatic view
   every 150 ms, settings every second, progress every 5 s, the setup window for a new board, KEY and room climate,
-  "Send to display" and "Reset the display" in the settings. With a display plugged in at start the app starts in
+  "Send to the Sovereign Gate" and "Reset the Sovereign Gate" in the settings. With a display plugged in at start the app starts in
   the tray and keeps the saved mode.
 - **While the app holds the display's COM port, espflash can't use it** (and the other way round): quit
   AcademyTyper before `cargo run --release` in `firmware/`.

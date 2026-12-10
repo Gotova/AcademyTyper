@@ -1,5 +1,5 @@
 //! Album covers in black and white: scaled to the picture size, stronger contrast, then error
-//! diffusion (decided with the user; see DESK_DISPLAY.md).
+//! diffusion (decided with the user; see SOVEREIGN_GATE.md).
 
 use alloc::vec;
 use alloc::vec::Vec;

@@ -1,4 +1,4 @@
-//! The desk display plugged in over USB: one background thread looks for it, greets it and
+//! The Sovereign Gate plugged in over USB: one background thread looks for it, greets it and
 //! keeps it up to date (see link.rs for what goes over the cable), and the settings window's
 //! commands for it.
 
@@ -73,7 +73,7 @@ pub fn start(app: &AppHandle) {
                         // Said once per port and problem, not every two seconds.
                         let text = err.to_string();
                         if last_error.get(&name) != Some(&text) {
-                            eprintln!("desk display on {name}: {text}");
+                            eprintln!("Sovereign Gate on {name}: {text}");
                             last_error.insert(name, text);
                         }
                     }
@@ -164,7 +164,7 @@ fn run(app: &AppHandle, port: &str, mut link: Link<Port>, commands: &Receiver<Co
         }
     })();
     if let Err(err) = result {
-        eprintln!("desk display on {port}: {err}");
+        eprintln!("Sovereign Gate on {port}: {err}");
     }
     let mut c = cache.lock().unwrap();
     (c.board, c.climate, c.pick) = (None, None, None);
@@ -202,8 +202,8 @@ fn handle(app: &AppHandle, cache: &SharedCache, port: &str, event: Event) -> boo
             cache.lock().unwrap().board = Some((port.to_string(), info));
             let _ = app.emit("deskLink", ());
         }
-        Event::Refused(reason) => eprintln!("desk display refused: {reason}"),
-        Event::Log(line) => eprintln!("desk display: {line}"),
+        Event::Refused(reason) => eprintln!("Sovereign Gate refused: {reason}"),
+        Event::Log(line) => eprintln!("Sovereign Gate: {line}"),
     }
     false
 }
@@ -276,13 +276,13 @@ async fn ask(app: AppHandle, make: fn(SyncSender<Result<(), String>>) -> Command
     crate::blocking(move || rx.recv_timeout(Duration::from_secs(15)).unwrap_or_else(|_| Err("no-answer".into()))).await?
 }
 
-/// "Send to display": the network and its password go over the cable (never over Wi-Fi).
+/// "Send to the Sovereign Gate": the network and its password go over the cable (never over Wi-Fi).
 #[tauri::command]
 pub async fn desk_send_wifi(app: AppHandle) -> Result<(), String> {
     ask(app, Command::Wifi).await
 }
 
-/// "Reset the display".
+/// "Reset the Sovereign Gate".
 #[tauri::command]
 pub async fn desk_reset_board(app: AppHandle) -> Result<(), String> {
     ask(app, Command::Reset).await

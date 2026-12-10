@@ -14,10 +14,10 @@ pub enum Screen {
 
 /// Without typing for this long the student falls asleep (as in the app) and the display zooms in.
 pub const SLEEP_SECS: u64 = 60;
-/// Without typing for this long the display leaves the AcademyTyper view (DESK_DISPLAY.md).
+/// Without typing for this long the display leaves the AcademyTyper view (SOVEREIGN_GATE.md).
 pub const TYPING_HOLD_SECS: u64 = 120;
 
-/// Which screen the rules pick now (DESK_DISPLAY.md): the AcademyTyper view while typing (until
+/// Which screen the rules pick now (SOVEREIGN_GATE.md): the AcademyTyper view while typing (until
 /// two minutes after the last word) or during a ritual, music while it plays, otherwise the clock.
 pub fn auto_screen(seconds_since_word: Option<u64>, ritual: bool, music_playing: bool) -> Screen {
     if ritual || seconds_since_word.is_some_and(|s| s < TYPING_HOLD_SECS) {

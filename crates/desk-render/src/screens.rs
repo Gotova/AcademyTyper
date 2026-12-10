@@ -1,8 +1,8 @@
-//! The display's screens, as decided with the user (DESK_DISPLAY.md): the clock (draft B), the
+//! The display's screens, as decided with the user (SOVEREIGN_GATE.md): the clock (draft B), the
 //! calendar (K2), the AcademyTyper view (A3 while writing, A2 zoomed in once the student is
 //! asleep), the music view (M1) and the board's own status screens. All text in Jersey 10.
 //!
-//! Readability rules (DESK_DISPLAY.md): there is always at least one empty pixel row between
+//! Readability rules (SOVEREIGN_GATE.md): there is always at least one empty pixel row between
 //! lines of text (more where umlaut dots sit above a line), and text is centred in its space.
 
 use alloc::format;

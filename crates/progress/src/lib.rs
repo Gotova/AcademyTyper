@@ -1,4 +1,4 @@
-//! A profile's progress, kept so that several PCs and the desk display can each change it on
+//! A profile's progress, kept so that several PCs and the Sovereign Gate can each change it on
 //! their own (also while offline) and merge their copies later, without losing or doubling
 //! anything.
 //!
@@ -11,7 +11,7 @@
 //!
 //! Merging in any order, any number of times, gives the same result, and nothing here grows
 //! per word: a device adds one row per day it writes and one entry per finished assignment
-//! (DESK_DISPLAY.md 8.6). The game's rules (Crowns per word, grades, rituals) stay in the app;
+//! (SOVEREIGN_GATE.md 8.6). The game's rules (Crowns per word, grades, rituals) stay in the app;
 //! the board only stores, merges and adds up.
 
 #![no_std]

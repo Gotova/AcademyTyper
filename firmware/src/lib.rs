@@ -10,4 +10,6 @@ pub mod flash;
 pub mod idle;
 pub mod keep;
 pub mod logger;
+pub mod net;
+pub mod weather;
 pub mod wifi;

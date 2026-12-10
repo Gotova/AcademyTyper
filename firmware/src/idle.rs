@@ -2,8 +2,7 @@
 //! same `desk_render` functions the app uses, from what the board keeps: settings, time zone,
 //! progress, the room climate and the clock.
 //!
-//! So far: the clock screen. Weather and the calendar need data the board fetches itself (later);
-//! until then the clock shows no weather.
+//! So far: the clock screen, with the weather the board fetches itself (`firmware::weather`).
 
 use alloc::format;
 use alloc::string::String;
@@ -50,6 +49,7 @@ pub struct Inputs<'a> {
     pub climate: Option<(i16, u16)>,
     /// Networks are stored but the board isn't on one.
     pub offline: bool,
+    pub weather: Option<desk_render::WeatherNow>,
 }
 
 /// The screen to show now, packed like a Frame from the app.
@@ -74,7 +74,7 @@ pub fn screen(i: &Inputs) -> Vec<u8> {
         common: Common { lang, now: local, battery: None, offline: i.offline },
         nickname: settings.nickname.clone(),
         night,
-        weather: None,
+        weather: i.weather,
         room: i.climate.map(|(c, h)| ((c as i32 + 5) / 10, (h / 10).min(100) as u8)),
         words_today,
         daily_goal: settings.daily_goal as u64,

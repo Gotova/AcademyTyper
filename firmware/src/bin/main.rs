@@ -50,7 +50,7 @@ use log::{info, warn};
 use desk_link::{BoardInfo, FRAME_BYTES, FromBoard, Packet, Press, ROW_BYTES, Reader, Sender, ToBoard};
 use firmware::display::Display;
 use firmware::keep::Keep;
-use firmware::{clock, flash, idle, logger, wifi};
+use firmware::{clock, flash, idle, logger, net, weather, wifi};
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -153,6 +153,8 @@ async fn main(spawner: Spawner) -> ! {
     spawner.spawn(wifi::net_task(runner).expect("net task"));
     spawner.spawn(wifi::join_task(controller, stack, keep.config.networks.clone()).expect("Wi-Fi task"));
     spawner.spawn(wifi::time_task(stack).expect("time task"));
+    let place = keep.config.settings.as_ref().and_then(|s| s.place.clone());
+    spawner.spawn(weather::task(stack, place).expect("weather task"));
 
     let mut board = Board { display, screen, i2c, keep, time, climate: None, app_seen: None, app_pings: false };
 
@@ -201,6 +203,9 @@ async fn main(spawner: Spawner) -> ! {
             Either4::Fourth(line) => send(&mut tx, &mut sender, &FromBoard::Log(line)).await,
             Either4::Third(()) => {
                 board.keep.tick();
+                if let Some((unix, at)) = board.time {
+                    net::UNIX.store((unix + at.elapsed().as_secs() as i64).clamp(0, u32::MAX as i64) as u32, Ordering::Relaxed);
+                }
                 if let Ok(unix) = wifi::TIMES.try_receive() {
                     board.set_time(unix);
                 }
@@ -255,6 +260,9 @@ impl Board<'_> {
                 ack
             }
             ToBoard::Settings(settings) => {
+                if self.keep.config.settings.as_ref().map(|s| &s.place) != Some(&settings.place) {
+                    weather::PLACE.signal(settings.place.clone());
+                }
                 self.keep.change(|c| c.settings = Some(settings));
                 ack
             }
@@ -310,6 +318,7 @@ impl Board<'_> {
             progress: progress.as_ref(),
             climate: self.climate,
             offline,
+            weather: weather::current(),
         };
         let frame = idle::screen(&inputs);
         if frame != self.screen {

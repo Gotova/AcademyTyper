@@ -23,7 +23,10 @@ esp-rtos = { version = "0.5.0", features = [
 
 # Wi-Fi only: Bluetooth stays off.
 esp-radio = { version = "1.0.0-beta.2", features = ["esp32s3", "wifi", "unstable", "esp-alloc", "log-04"] }
-embassy-net = { version = "0.9", features = ["dhcpv4", "dhcpv4-hostname", "udp", "dns", "medium-ethernet", "proto-ipv4", "log"] }
+# HTTPS for the weather and calendar links: TLS 1.3 with the server's certificate checked.
+embedded-tls = { version = "0.19", default-features = false, features = ["log", "rustpki", "p384", "rsa", "alloc"] }
+rand_core = { version = "0.6", default-features = false }
+embassy-net = { version = "0.9", features = ["dhcpv4", "dhcpv4-hostname", "udp", "tcp", "dns", "medium-ethernet", "proto-ipv4", "log"] }
 
 esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32s3", "log-04"] }
 log                    = "0.4.27"
@@ -46,6 +49,7 @@ embedded-io-async = "0.6"
 # Shared with the PC app.
 desk-link   = { path = "../crates/desk-link" }
 desk-render = { path = "../crates/desk-render" }
+desk-net    = { path = "../crates/desk-net" }
 desk-store  = { path = "../crates/desk-store" }
 progress    = { path = "../crates/progress" }
 static_cell      = "2.1.1"

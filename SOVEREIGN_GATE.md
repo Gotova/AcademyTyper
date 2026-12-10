@@ -347,7 +347,7 @@ Clock
 - [ ] Time zone from the PC, with daylight saving switching correctly without a PC — *built on PC, waiting for the
       board*
 - [x] Room temperature and humidity — 2026-12-10, also on the board's own clock
-- [ ] Weather for the location set in the settings — *built on PC (fetched by the PC), waiting for the board*
+- [x] Weather for the location set in the settings — 2026-12-10, fetched by the board itself (Open-Meteo, HTTPS)
 - [x] Today's words and the daily goal — 2026-12-10 (the board's own clock reads its stored progress)
 - [x] Character on the screen (for example asleep at night) — 2026-12-10, sprites built into the firmware
 
@@ -574,5 +574,15 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
   - The app counts as gone after 30 s without a packet once it pings (the app now pings every 10 s,
     `Link::ping`), else after 3 minutes (app 0.9.0 and older only send when something changes). Screenshot
     requests don't count as the app being there.
-- **Next:** weather fetched by the board (Open-Meteo); the calendar screen (ICS over HTTPS, needs TLS on the board);
-  KEY switching clock / calendar without a PC; the app over Wi-Fi; measure 15 KB frames over USB.
+- **Weather fetched by the board** (2026-12-10): `firmware/src/net.rs` downloads over HTTPS with `embedded-tls`
+  (TLS 1.3, AES-128-GCM) and checks the server's certificate chain, its dates (against the board's time) and the
+  host name. embedded-tls checks against one root per connection, so the board tries the root that fits the host
+  first, then the others; the roots are DER files in `firmware/certs` (ISRG Root X1, GlobalSign Root CA, GTS Root
+  R1, DigiCert Global Root G2 / G3, exported from Windows' root store; ISRG X2, GTS R4 and Apple Root G3 were not
+  in it, the current chains don't need them). `crates/desk-net` (tested on the PC) splits links, builds the GET,
+  reads HTTP answers (length, chunked, redirects) and the Open-Meteo answer. `firmware/src/weather.rs` fetches the
+  weather for the place in the settings every 30 minutes while online (retry after 5 minutes; older than 3 hours
+  is not shown). Tried on board 1: about 3.5 s per fetch. A rejected certificate is not yet tried on the board.
+- **Next:** the calendar screen (ICS links over HTTPS: Google, Outlook; iCloud sends a chain whose order the
+  certificate check doesn't follow yet); KEY switching clock / calendar without a PC; the app over Wi-Fi; measure
+  15 KB frames over USB.

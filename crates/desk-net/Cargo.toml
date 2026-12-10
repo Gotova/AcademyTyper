@@ -1,0 +1,10 @@
+[package]
+name = "desk-net"
+version = "0.1.0"
+description = "What the Sovereign Gate fetches from the internet by itself: HTTPS links, HTTP answers and the Open-Meteo weather. Tested on the PC."
+edition = "2024"
+publish = false
+
+# no_std (with alloc), like the other crates the board uses.
+[dependencies]
+desk-render = { path = "../desk-render" }

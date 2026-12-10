@@ -24,13 +24,11 @@ fn check(h: *mut c_void, what: &str) -> Result<Handle, String> {
     if h.is_null() { Err(format!("{what} failed: {}", windows::core::Error::from_thread())) } else { Ok(Handle(h)) }
 }
 
-/// Downloads a URL (http, https; webcal is read as https). Blocking: call it off the main thread.
+/// Downloads a URL. Always over HTTPS: webcal:// and http:// links are read as https://, so a
+/// private calendar link never goes over the network unencrypted. Blocking: call it off the main
+/// thread.
 pub fn get(url: &str) -> Result<Vec<u8>, String> {
-    let url = url.trim();
-    let url = match url.strip_prefix("webcal://") {
-        Some(rest) => format!("https://{rest}"),
-        None => url.to_string(),
-    };
+    let url = secure(url).ok_or("only https, http and webcal links are supported")?;
     let wide: Vec<u16> = url.encode_utf16().collect();
     let mut host = vec![0u16; 512];
     let mut path = vec![0u16; 8192];
@@ -55,7 +53,10 @@ pub fn get(url: &str) -> Result<Vec<u8>, String> {
         let session = check(WinHttpOpen(w!("AcademyTyper"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0), "WinHttpOpen")?;
         WinHttpSetTimeouts(session.0, 10_000, 10_000, 15_000, 30_000).map_err(|e| e.to_string())?;
         let connect = check(WinHttpConnect(session.0, host_name, parts.nPort, 0), "connect")?;
-        let flags = if parts.nScheme == WINHTTP_INTERNET_SCHEME_HTTPS { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
+        if parts.nScheme != WINHTTP_INTERNET_SCHEME_HTTPS {
+            return Err("only https links are supported".into());
+        }
+        let flags = WINHTTP_FLAG_SECURE;
         let request = check(
             WinHttpOpenRequest(connect.0, w!("GET"), PCWSTR(object.as_ptr()), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags),
             "request",
@@ -95,5 +96,26 @@ pub fn get(url: &str) -> Result<Vec<u8>, String> {
             }
         }
         Ok(body)
+    }
+}
+
+/// The link with an https:// scheme (from https, http or webcal, any case); None for anything else.
+fn secure(url: &str) -> Option<String> {
+    let (scheme, rest) = url.trim().split_once("://")?;
+    ["https", "http", "webcal"].iter().any(|s| scheme.eq_ignore_ascii_case(s)).then(|| format!("https://{rest}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::secure;
+
+    #[test]
+    fn links_always_go_over_https() {
+        assert_eq!(secure(" webcal://a.example/cal.ics ").as_deref(), Some("https://a.example/cal.ics"));
+        assert_eq!(secure("http://a.example/cal.ics").as_deref(), Some("https://a.example/cal.ics"));
+        assert_eq!(secure("HTTPS://a.example/x?y=1").as_deref(), Some("https://a.example/x?y=1"));
+        assert_eq!(secure("ftp://a.example/cal.ics"), None);
+        assert_eq!(secure("file:///C:/cal.ics"), None);
+        assert_eq!(secure("a.example/cal.ics"), None);
     }
 }

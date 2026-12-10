@@ -5,8 +5,9 @@
 //! the classic keylogger tool and made Windows Defender flag the app. The window procedure only
 //! forwards (virtual key, physical key, up/down) to a worker thread.
 //!
-//! Words only count when they are typed into a text field (see focus.rs): when a word starts,
-//! the worker asks once where the focus is, and keys outside text fields are dropped.
+//! Words only count when they are typed into a text field that is not a password field (see
+//! focus.rs): between words (when the first key that could count arrives) the worker asks once
+//! where the focus is, and keys outside text fields and in password fields are dropped.
 //!
 //! Nothing typed is ever stored: the worker keeps a few counters for the word currently being
 //! typed and throws the keys away. For the keyboard heatmap it also adds one to
@@ -184,7 +185,9 @@ fn worker(app: AppHandle, shared: Shared, rx: Receiver<RawKey>) {
         let timed_out = match rx.recv_timeout(wait) {
             Ok(key) => {
                 if let Some(class) = keys.process(key) {
-                    if matches!(class, KeyClass::Letter(_)) && detector.at_start() {
+                    // Any key that could count, not only letters: a password of digits must not
+                    // reach the key totals under the answer for the field before.
+                    if class != KeyClass::Ignore && detector.at_start() {
                         // Unknown (no answer, no focus): count, as before this check existed.
                         in_text = focus.as_ref().and_then(|f| f.in_text_field()).unwrap_or(true);
                     }

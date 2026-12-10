@@ -7,7 +7,10 @@
 //! Two signs, either is enough: the app shows a text cursor (a Windows caret, which classic edit
 //! boxes, Notepad++ and consoles set), or Windows UI Automation (the interface screen readers use)
 //! says the focused element takes text, which covers browsers, Word and modern apps. Only the kind
-//! of element and whether it is read-only are asked, never its content.
+//! of element, whether it is read-only and whether it is a password field are asked, never its
+//! content.
+//!
+//! Password fields never count: nothing typed into them reaches the word count or the key totals.
 
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::UI::Accessibility::*;
@@ -38,13 +41,18 @@ impl Focus {
         }
     }
 
-    /// Whether the focus is in a text field. None when it can't be told (an app that doesn't
-    /// answer, no focus at all): then the word counts.
+    /// Whether the focus is in a text field (and not a password field). None when it can't be
+    /// told (an app that doesn't answer, no focus at all): then the word counts.
     pub fn in_text_field(&self) -> Option<bool> {
+        // Asked first, even when there is a caret: password boxes show one too.
+        let facts = self.focused();
+        if facts.is_some_and(|f| f.password) {
+            return Some(false);
+        }
         if has_caret() {
             return Some(true);
         }
-        Some(self.focused()?.takes_text())
+        Some(facts?.takes_text())
     }
 
     fn focused(&self) -> Option<Facts> {
@@ -73,6 +81,8 @@ pub struct Facts {
     pub value_read_only: Option<bool>,
     pub text_pattern: bool,
     pub text_edit_pattern: bool,
+    /// A password field (UI Automation's IsPassword).
+    pub password: bool,
 }
 
 impl Facts {
@@ -86,15 +96,17 @@ impl Facts {
                 .map(|b| b.as_bool());
             let text_pattern = element.GetCurrentPattern(UIA_TextPatternId).is_ok();
             let text_edit_pattern = element.GetCurrentPattern(UIA_TextEditPatternId).is_ok();
-            Some(Self { control, value_read_only, text_pattern, text_edit_pattern })
+            let password = element.CurrentIsPassword().is_ok_and(|b| b.as_bool());
+            Some(Self { control, value_read_only, text_pattern, text_edit_pattern, password })
         }
     }
 
-    /// Never when read-only (a web page outside a field is a read-only document that still offers
-    /// text editing). Edit boxes always; documents when writable or editable; anything else
-    /// (contenteditable areas, custom editors, terminals) when it offers text editing.
+    /// Never in password fields or when read-only (a web page outside a field is a read-only
+    /// document that still offers text editing). Edit boxes always; documents when writable or
+    /// editable; anything else (contenteditable areas, custom editors, terminals) when it offers
+    /// text editing.
     pub fn takes_text(&self) -> bool {
-        if self.value_read_only == Some(true) {
+        if self.password || self.value_read_only == Some(true) {
             return false;
         }
         let writable = self.value_read_only == Some(false);
@@ -114,7 +126,31 @@ mod tests {
     use super::*;
 
     fn facts(control: UIA_CONTROLTYPE_ID, value_read_only: Option<bool>, text: bool, edit: bool) -> Facts {
-        Facts { control: control.0, value_read_only, text_pattern: text, text_edit_pattern: edit }
+        Facts { control: control.0, value_read_only, text_pattern: text, text_edit_pattern: edit, password: false }
+    }
+
+    #[test]
+    fn password_fields_never_take_text() {
+        let pw = Facts { password: true, ..facts(UIA_EditControlTypeId, Some(false), true, false) };
+        assert!(!pw.takes_text());
+    }
+
+    /// A real Windows edit box, with and without ES_PASSWORD, as UI Automation reports it.
+    #[test]
+    fn real_password_box_is_recognised() {
+        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WS_POPUP};
+        use windows::core::w;
+        const ES_PASSWORD: u32 = 0x20;
+        let focus = Focus::new().unwrap();
+        for password in [false, true] {
+            let style = WS_POPUP | WINDOW_STYLE(if password { ES_PASSWORD } else { 0 });
+            let hwnd = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("EDIT"), w!(""), style, 0, 0, 100, 20, None, None, None, None) }.unwrap();
+            let element = unsafe { focus.uia.ElementFromHandle(hwnd) }.unwrap();
+            let f = Facts::of(&element).unwrap();
+            unsafe { DestroyWindow(hwnd) }.unwrap();
+            assert_eq!(f.password, password, "{f:?}");
+            assert_eq!(f.takes_text(), !password, "{f:?}");
+        }
     }
 
     #[test]

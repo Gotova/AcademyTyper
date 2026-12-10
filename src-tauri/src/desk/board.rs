@@ -24,6 +24,9 @@ const FRAME_EVERY: Duration = Duration::from_millis(150);
 const WAVE_FRAME_EVERY: Duration = Duration::from_millis(40);
 const SETTINGS_EVERY: Duration = Duration::from_secs(1);
 const PROGRESS_EVERY: Duration = Duration::from_secs(5);
+/// A ping this often tells the display the app is still there (it draws its own screens once the
+/// app has been quiet for a while).
+const PING_EVERY: Duration = Duration::from_secs(10);
 /// How often the ports are looked at while no display is connected.
 const SCAN_EVERY: Duration = Duration::from_secs(2);
 
@@ -105,7 +108,7 @@ fn run(app: &AppHandle, port: &str, mut link: Link<Port>, commands: &Receiver<Co
     greet_new_board(app, link.info.board_id);
     let result = (|| -> std::io::Result<()> {
         let long_ago = Instant::now() - Duration::from_secs(3600);
-        let (mut frame_at, mut settings_at, mut progress_at) = (long_ago, long_ago, long_ago);
+        let (mut frame_at, mut settings_at, mut progress_at, mut ping_at) = (long_ago, long_ago, long_ago, long_ago);
         loop {
             for event in link.poll()? {
                 if handle(app, &cache, port, event) {
@@ -148,6 +151,10 @@ fn run(app: &AppHandle, port: &str, mut link: Link<Port>, commands: &Receiver<Co
                 if link.time_due() {
                     link.set_time(super::now_ms(), zone(super::zone::current()))?;
                 }
+            }
+            if ping_at.elapsed() >= PING_EVERY {
+                ping_at = Instant::now();
+                link.ping()?;
             }
             if progress_at.elapsed() >= PROGRESS_EVERY {
                 progress_at = Instant::now();

@@ -1,4 +1,5 @@
 fn main() {
+    embed_characters();
     linker_be_nice();
     check_xtensa_linker_available();
     // make sure linkall.x is the last linker script (otherwise might cause problems with flip-link)
@@ -129,4 +130,47 @@ fn linker_be_nice() {
         "cargo:rustc-link-arg=-Wl,--error-handling-script={}",
         std::env::current_exe().unwrap().display()
     );
+}
+
+/// The characters' desk sprites (public/sprites/characters, the same files the app shows), turned
+/// into the board's three pixel kinds at build time: the board can't read PNG. Written to
+/// `$OUT_DIR/characters.rs` as `CHARACTERS: &[(name, pose, width, height, pixels)]`, four
+/// pixels per byte (0 = clear, 1 = ink, 2 = paper; the lowest bits first).
+fn embed_characters() {
+    let dir = std::path::Path::new("../public/sprites/characters");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let mut entries: Vec<_> = std::fs::read_dir(dir).expect("public/sprites/characters").filter_map(Result::ok).collect();
+    entries.sort_by_key(|e| e.file_name());
+    let mut out = String::from("pub static CHARACTERS: &[(&str, &str, i32, i32, &[u8])] = &[\n");
+    for entry in entries {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(stem) = name.strip_suffix(".png") else { continue };
+        let Some((character, pose)) = stem.rsplit_once('_') else { continue };
+        if !["idle", "sleeping", "typing"].contains(&pose) || character == "principal" {
+            continue;
+        }
+        let mut decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(entry.path()).unwrap()));
+        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA | png::Transformations::STRIP_16);
+        let mut reader = decoder.read_info().unwrap();
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut buf).unwrap();
+        let (w, h) = (info.width as usize, info.height as usize);
+        let channels = info.line_size / w;
+        let mut packed = vec![0u8; (w * h).div_ceil(4)];
+        for i in 0..w * h {
+            let p = &buf[i * channels..];
+            let (r, g, b, a) = match channels {
+                4 => (p[0], p[1], p[2], p[3]),
+                2 => (p[0], p[0], p[0], p[1]),
+                _ => panic!("{name}: unexpected PNG layout"),
+            };
+            // The same rule as desk-render's Sprite::from_rgba.
+            let lum = r as u32 * 30 + g as u32 * 59 + b as u32 * 11;
+            let kind = if a < 128 { 0 } else if lum < 12_800 { 1 } else { 2 };
+            packed[i / 4] |= kind << (i % 4 * 2);
+        }
+        out += &format!("    ({character:?}, {pose:?}, {w}, {h}, &{packed:?}),\n");
+    }
+    out += "];\n";
+    std::fs::write(std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("characters.rs"), out).unwrap();
 }

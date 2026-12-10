@@ -181,6 +181,11 @@ impl<P: Read + Write> Link<P> {
         Err(io::Error::new(io::ErrorKind::TimedOut, "the display didn't answer"))
     }
 
+    /// Tells the board the app is still there (no answer is waited for).
+    pub fn ping(&mut self) -> io::Result<()> {
+        self.send(&ToBoard::Ping).map(|_| ())
+    }
+
     /// What the board shows now, as it says (for checks without looking at it).
     #[allow(dead_code)] // for the developer checks once the boards are here
     pub fn screenshot(&mut self) -> io::Result<Option<Vec<u8>>> {

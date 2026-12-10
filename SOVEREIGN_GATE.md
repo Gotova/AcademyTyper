@@ -343,13 +343,13 @@ not been tried on a board yet.
 ### 8.4 Idle screens
 
 Clock
-- [ ] Time and date from the internet, real-time clock as backup
+- [x] Time and date from the internet, real-time clock as backup — 2026-12-10 (NTP every 6 h, clock chip)
 - [ ] Time zone from the PC, with daylight saving switching correctly without a PC — *built on PC, waiting for the
       board*
-- [ ] Room temperature and humidity
+- [x] Room temperature and humidity — 2026-12-10, also on the board's own clock
 - [ ] Weather for the location set in the settings — *built on PC (fetched by the PC), waiting for the board*
-- [ ] Today's words and the daily goal — *built on PC, waiting for the board*
-- [ ] Character on the screen (for example asleep at night) — *built on PC, waiting for the board*
+- [x] Today's words and the daily goal — 2026-12-10 (the board's own clock reads its stored progress)
+- [x] Character on the screen (for example asleep at night) — 2026-12-10, sprites built into the firmware
 
 Calendar
 - [ ] Month on the left, with goal markers (can be turned off) — *built on PC, waiting for the board*
@@ -565,5 +565,14 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
   - esp-radio for esp-hal 1.3 is not on crates.io yet, so `firmware/Cargo.toml` takes the whole esp-hal family
     from the commit that released esp-hal 1.3 (tag esp-rtos-v0.5.0) with `[patch.crates-io]`. Remove that once
     esp-radio is published for esp-hal 1.3.
-- **Next:** the app finds the board on the network and talks to it over Wi-Fi (signed with the pairing secret);
-  idle screens drawn on the board; measure 15 KB frames over USB.
+- **Own clock screen** (2026-12-10, `firmware/src/idle.rs`): when no app drives the screen, the board draws the
+  clock itself with desk-render's `clock()`: local time with daylight saving from the stored zone, greeting with
+  the nickname, today's words and goal from the stored progress (writing day with the rollover hour, like the app),
+  the character (asleep at night, Lilian's snow), room climate, the no-Wi-Fi sign. No weather yet. A board without
+  settings or time shows the hello screen. The character sprites are turned into the board's pixel kinds by
+  `firmware/build.rs` from `public/sprites/characters` at build time.
+  - The app counts as gone after 30 s without a packet once it pings (the app now pings every 10 s,
+    `Link::ping`), else after 3 minutes (app 0.9.0 and older only send when something changes). Screenshot
+    requests don't count as the app being there.
+- **Next:** weather fetched by the board (Open-Meteo); the calendar screen (ICS over HTTPS, needs TLS on the board);
+  KEY switching clock / calendar without a PC; the app over Wi-Fi; measure 15 KB frames over USB.

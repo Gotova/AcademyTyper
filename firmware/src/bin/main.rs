@@ -50,7 +50,7 @@ use log::{info, warn};
 use desk_link::{BoardInfo, FRAME_BYTES, FromBoard, Packet, Press, ROW_BYTES, Reader, Sender, ToBoard};
 use firmware::display::Display;
 use firmware::keep::Keep;
-use firmware::{clock, flash, logger, wifi};
+use firmware::{clock, flash, idle, logger, wifi};
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -59,6 +59,10 @@ const FIRMWARE_VERSION: &str = env!("CARGO_PKG_VERSION");
 const LONG_PRESS: Duration = Duration::from_millis(700);
 /// How often the room climate goes to the app.
 const CLIMATE_EVERY: Duration = Duration::from_secs(30);
+/// The app counts as gone when it sent nothing for this long (apps that ping every few seconds), or
+/// for [`APP_GONE_SLOW`] (older apps, which only send when something changes, at least every minute).
+const APP_GONE: Duration = Duration::from_secs(30);
+const APP_GONE_SLOW: Duration = Duration::from_secs(3 * 60);
 /// Progress answers are cut into pieces of at most this size (like the app's).
 const PROGRESS_PIECE: usize = 12 * 1024;
 
@@ -71,6 +75,12 @@ struct Board<'d> {
     screen: Vec<u8>,
     i2c: I2c<'d, Blocking>,
     keep: Keep<'d>,
+    /// The time: Unix seconds at a moment (from the clock chip, the app or a time server).
+    time: Option<(i64, Instant)>,
+    climate: Option<(i16, u16)>,
+    /// When the app last sent anything, and whether it pings (then it counts as gone sooner).
+    app_seen: Option<Instant>,
+    app_pings: bool,
 }
 
 #[allow(clippy::large_stack_frames, reason = "main sets everything up once")]
@@ -110,11 +120,20 @@ async fn main(spawner: Spawner) -> ! {
         .expect("I2C config")
         .with_sda(peripherals.GPIO13)
         .with_scl(peripherals.GPIO14);
-    match clock::read(&mut i2c) {
-        Ok(Some(unix)) => info!("clock chip: {unix} s (UTC)"),
-        Ok(None) => info!("clock chip: not set"),
-        Err(e) => warn!("clock chip: {e:?}"),
-    }
+    let time = match clock::read(&mut i2c) {
+        Ok(Some(unix)) => {
+            info!("clock chip: {unix} s (UTC)");
+            Some((unix, Instant::now()))
+        }
+        Ok(None) => {
+            info!("clock chip: not set");
+            None
+        }
+        Err(e) => {
+            warn!("clock chip: {e:?}");
+            None
+        }
+    };
 
     let keep = Keep::open(flash::Storage::open(peripherals.FLASH), new_board_id());
     info!("board {:016x}, {} network(s)", keep.config.board_id, keep.config.networks.len());
@@ -135,7 +154,7 @@ async fn main(spawner: Spawner) -> ! {
     spawner.spawn(wifi::join_task(controller, stack, keep.config.networks.clone()).expect("Wi-Fi task"));
     spawner.spawn(wifi::time_task(stack).expect("time task"));
 
-    let mut board = Board { display, screen, i2c, keep };
+    let mut board = Board { display, screen, i2c, keep, time, climate: None, app_seen: None, app_pings: false };
 
     let key = Input::new(peripherals.GPIO18, InputConfig::default().with_pull(Pull::Up));
     spawner.spawn(key_task(key).expect("key task"));
@@ -167,6 +186,11 @@ async fn main(spawner: Spawner) -> ! {
                 reader.push::<ToBoard>(&buf[..n], |p| packets.push(p));
                 for p in packets {
                     let Ok(Packet { seq, message }) = p else { continue };
+                    // A screenshot request only looks; it does not mean an app drives the screen.
+                    if !matches!(message, ToBoard::Screenshot) {
+                        board.app_seen = Some(Instant::now());
+                        board.app_pings |= matches!(message, ToBoard::Ping);
+                    }
                     for answer in board.handle(seq, message) {
                         send(&mut tx, &mut sender, &answer).await;
                     }
@@ -177,10 +201,11 @@ async fn main(spawner: Spawner) -> ! {
             Either4::Fourth(line) => send(&mut tx, &mut sender, &FromBoard::Log(line)).await,
             Either4::Third(()) => {
                 board.keep.tick();
-                if let Ok(unix) = wifi::TIMES.try_receive()
-                    && let Err(e) = clock::set(&mut board.i2c, unix)
-                {
-                    warn!("setting the clock chip: {e:?}");
+                if let Ok(unix) = wifi::TIMES.try_receive() {
+                    board.set_time(unix);
+                }
+                if !board.app_here() {
+                    board.show_own_screen();
                 }
                 // Joined or left a network: the app shows it (a Hello says so).
                 if wifi::ONLINE.load(Ordering::Relaxed) != online {
@@ -191,6 +216,7 @@ async fn main(spawner: Spawner) -> ! {
                     climate_at = Some(Instant::now());
                     match clock::climate(&mut board.i2c) {
                         Ok((centi_celsius, permille_humidity)) => {
+                            board.climate = Some((centi_celsius, permille_humidity));
                             send(&mut tx, &mut sender, &FromBoard::Climate { centi_celsius, permille_humidity }).await
                         }
                         Err(e) => warn!("climate sensor: {e:?}"),
@@ -224,9 +250,7 @@ impl Board<'_> {
             ToBoard::Frame(_) | ToBoard::Rows { .. } => refuse("wrong size"),
             ToBoard::Screenshot => FromBoard::Screenshot(self.screen.clone()),
             ToBoard::Time { unix_ms, zone } => {
-                if let Err(e) = clock::set(&mut self.i2c, (unix_ms / 1000) as i64) {
-                    warn!("setting the clock chip: {e:?}");
-                }
+                self.set_time((unix_ms / 1000) as i64);
                 self.keep.change(|c| c.zone = Some(zone));
                 ack
             }
@@ -255,6 +279,43 @@ impl Board<'_> {
             }
         };
         vec![answer]
+    }
+
+    /// Sets the clock chip and the board's own time.
+    fn set_time(&mut self, unix: i64) {
+        self.time = Some((unix, Instant::now()));
+        if let Err(e) = clock::set(&mut self.i2c, unix) {
+            warn!("setting the clock chip: {e:?}");
+        }
+    }
+
+    /// Whether an app drives the screen now.
+    fn app_here(&self) -> bool {
+        let gone = if self.app_pings { APP_GONE } else { APP_GONE_SLOW };
+        self.app_seen.is_some_and(|t| t.elapsed() < gone)
+    }
+
+    /// Draws the board's own screen (once a second; only changes reach the display).
+    fn show_own_screen(&mut self) {
+        let now = self.time.map(|(unix, at)| unix + at.elapsed().as_secs() as i64);
+        let zone = self.keep.config.zone.as_ref().map_or(desk_render::Zone::UTC, idle::zone);
+        let offline = !self.keep.config.networks.is_empty() && !wifi::ONLINE.load(Ordering::Relaxed);
+        let settings = self.keep.config.settings.clone();
+        let progress = settings.as_ref().filter(|s| !s.nickname.is_empty()).map(|s| self.keep.progress(&s.nickname).clone());
+        let inputs = idle::Inputs {
+            now,
+            ms: Instant::now().as_millis(),
+            zone,
+            settings: settings.as_ref(),
+            progress: progress.as_ref(),
+            climate: self.climate,
+            offline,
+        };
+        let frame = idle::screen(&inputs);
+        if frame != self.screen {
+            self.screen = frame;
+            self.display.show(&self.screen);
+        }
     }
 
     /// The board's copy of a profile, in pieces that each fit a packet.

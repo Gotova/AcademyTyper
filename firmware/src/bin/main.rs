@@ -44,7 +44,7 @@ use esp_hal::spi::master::{Config as SpiConfig, Spi};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
 use esp_hal::usb::usb_serial_jtag::UsbSerialJtag;
-use core::sync::atomic::Ordering;
+use core::sync::atomic::{AtomicBool, Ordering};
 use log::{info, warn};
 
 use desk_link::{BoardInfo, FRAME_BYTES, FromBoard, Packet, Press, ROW_BYTES, Reader, Sender, ToBoard};
@@ -197,10 +197,14 @@ async fn main(spawner: Spawner) -> ! {
 
     // From here on log lines go out as packets, never between a packet's bytes.
     logger::switch_to_packets();
-    // A 0x00 ends whatever text came before (the start-up log), so the first packet reads clean.
-    let _ = tx.write_all(&[0]).await;
-    // Say hello unasked, so an app that is already listening sees the board at once.
     board.share_pairing();
+    USB_HOST.store(battery::usb_host(), Ordering::Relaxed);
+    // A 0x00 ends whatever text came before (the start-up log), so the first packet reads clean.
+    // Only with a PC there: on a charger nobody reads it and the write would wait for good.
+    if USB_HOST.load(Ordering::Relaxed) {
+        let _ = embassy_time::with_timeout(Duration::from_millis(500), tx.write_all(&[0])).await;
+    }
+    // Say hello unasked, so an app that is already listening sees the board at once.
     send(&mut tx, &mut sender, &FromBoard::Hello(board.info())).await;
     let mut climate_at: Option<Instant> = None;
     let mut online = false;
@@ -243,11 +247,13 @@ async fn main(spawner: Spawner) -> ! {
                     board.app_seen = Some(Instant::now());
                     board.app_pings |= matches!(message, ToBoard::Ping);
                 }
+                // Never wait on a stuck Wi-Fi link here: the screen and USB would stop with it.
                 for answer in board.handle(seq, message, true) {
-                    link::OUT.send(answer).await;
+                    let _ = link::OUT.try_send(answer);
                 }
             }
             Either4::Third(()) => {
+                USB_HOST.store(battery::usb_host(), Ordering::Relaxed);
                 board.keep.tick();
                 if let Some((unix, at)) = board.time {
                     net::UNIX.store((unix + at.elapsed().as_secs() as i64).clamp(0, u32::MAX as i64) as u32, Ordering::Relaxed);
@@ -473,10 +479,24 @@ fn to_wifi(message: &FromBoard) {
     }
 }
 
+/// A PC is on the USB port (checked every second). On a charger nobody reads what the board
+/// writes: the USB buffer fills and a write would wait for good, freezing the board.
+static USB_HOST: AtomicBool = AtomicBool::new(false);
+
+/// Sends over USB, only while a PC is there and never waiting long.
 async fn send<W: Write>(tx: &mut W, sender: &mut Sender, message: &FromBoard) {
+    if !USB_HOST.load(Ordering::Relaxed) {
+        return;
+    }
     let (_, bytes) = sender.encode(message);
-    let _ = tx.write_all(&bytes).await;
-    let _ = tx.flush().await;
+    let write = async {
+        let _ = tx.write_all(&bytes).await;
+        let _ = tx.flush().await;
+    };
+    if embassy_time::with_timeout(Duration::from_millis(500), write).await.is_err() {
+        // The PC stopped reading: wait for the next check before writing again.
+        USB_HOST.store(false, Ordering::Relaxed);
+    }
 }
 
 /// A new board id: random, mixed with the chip's MAC address and the time since start, so two

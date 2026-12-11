@@ -624,5 +624,9 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
   `FromBoard::Battery { percent, charging }` when either changes; `Common.charging` animates the bars. Not yet
   tried with a battery fitted. A set-up board that lost the time (no backup cell for the clock chip, power off)
   shows the connecting screen with its network instead of hello until a time server or the app answers.
+  - **On a charger nobody reads USB** (2026-12-11): writes to the USB serial port waited for good once its buffer
+    was full, so on a power supply the board froze on its start-up screen. It now writes to USB only while a PC is
+    there (the frame counter, checked every second) and gives up after 500 ms. Tried: the board starts on a power
+    supply and shows the clock.
 - **Next:** the focus ritual and music on the board's own screens; iCloud's certificate chain; measure 15 KB frames
   over USB and Wi-Fi.

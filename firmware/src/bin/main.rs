@@ -222,10 +222,12 @@ async fn main(spawner: Spawner) -> ! {
     let mut climate_at: Option<Instant> = None;
     let mut online = false;
 
+    // The second tick runs at fixed times and comes first: frames streaming in while someone types
+    // must not hold it back (it feeds the watchdog, which otherwise restarted the board every 20 s).
+    let mut next_tick = Instant::now() + Duration::from_secs(1);
     loop {
-        let tick = Timer::after(Duration::from_secs(1));
-        match select4(rx.read_async(&mut buf), KEYS.receive(), tick, select(logger::LINES.receive(), link::IN.receive())).await {
-            Either4::First(Ok(n)) => {
+        match select4(Timer::at(next_tick), rx.read_async(&mut buf), KEYS.receive(), select(logger::LINES.receive(), link::IN.receive())).await {
+            Either4::Second(Ok(n)) => {
                 let mut packets = Vec::new();
                 reader.push::<ToBoard>(&buf[..n], |p| packets.push(p));
                 for p in packets {
@@ -241,8 +243,8 @@ async fn main(spawner: Spawner) -> ! {
                     }
                 }
             }
-            Either4::First(Err(_)) => Timer::after(Duration::from_millis(10)).await,
-            Either4::Second(press) => {
+            Either4::Second(Err(_)) => Timer::after(Duration::from_millis(10)).await,
+            Either4::Third(press) => {
                 // Without an app the board switches its own screens; the app gets the press anyway.
                 if press == Press::Short && !board.app_here() {
                     board.own = if board.own == Screen::Clock { Screen::Calendar } else { Screen::Clock };
@@ -265,7 +267,8 @@ async fn main(spawner: Spawner) -> ! {
                     let _ = link::OUT.try_send(answer);
                 }
             }
-            Either4::Third(()) => {
+            Either4::First(()) => {
+                next_tick = Instant::now() + Duration::from_secs(1);
                 watchdog.feed();
                 USB_HOST.store(battery::usb_host(), Ordering::Relaxed);
                 board.keep.tick();

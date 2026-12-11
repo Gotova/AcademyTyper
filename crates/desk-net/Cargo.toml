@@ -8,3 +8,5 @@ publish = false
 # no_std (with alloc), like the other crates the board uses.
 [dependencies]
 desk-render = { path = "../desk-render" }
+# Unpacks gzip answers (iCloud sends calendars gzipped even when asked not to).
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }

@@ -81,3 +81,17 @@ fn the_weather_link() {
     let u = weather::url(52.3759, 9.732);
     assert!(u.starts_with("https://api.open-meteo.com/v1/forecast?latitude=52.3759&longitude=9.7320&current="));
 }
+
+#[test]
+fn a_gzipped_chunked_answer_arrives_unpacked() {
+    const PACKED: &[u8] = &[0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x0a, 0x73, 0x72, 0x75, 0xf7, 0xf4, 0xb3, 0x0a, 0x73, 0x76, 0xf4, 0x71, 0xf5, 0x73, 0x71, 0x0c, 0xe2, 0xe5, 0x0a, 0x0e, 0xf5, 0xf5, 0x75, 0x0c, 0x8a, 0xb4, 0xf2, 0x4b, 0x2d, 0xcd, 0x4a, 0xcc, 0x28, 0xe2, 0xe5, 0x72, 0xf5, 0x73, 0x41, 0x96, 0x77, 0xa2, 0xb9, 0x06, 0x00, 0xbc, 0x4f, 0x79, 0x6c, 0x93, 0x00, 0x00, 0x00];
+    let mut raw = b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+    raw.extend_from_slice(alloc::format!("{:x}\r\n", PACKED.len()).as_bytes());
+    raw.extend_from_slice(PACKED);
+    raw.extend_from_slice(b"\r\n0\r\n\r\n");
+    let Parsed::Done(r) = parse(&raw, false) else { panic!("not done") };
+    assert_eq!(r.body, "BEGIN:VCALENDAR\r\nSUMMARY:Neujahr\r\nEND:VCALENDAR\r\nBEGIN:VCALENDAR\r\nSUMMARY:Neujahr\r\nEND:VCALENDAR\r\nBEGIN:VCALENDAR\r\nSUMMARY:Neujahr\r\nEND:VCALENDAR\r\n".as_bytes());
+    assert!(matches!(parse(&raw[..raw.len() - 20], true), Parsed::Bad(_)));
+    assert!(gunzip(&PACKED[..PACKED.len() - 1]).is_err());
+    assert!(gunzip(b"BEGIN:VCALENDAR and more text").is_err());
+}

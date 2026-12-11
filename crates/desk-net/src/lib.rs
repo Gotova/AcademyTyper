@@ -3,7 +3,7 @@
 //!
 //! - [`Link`]: an https link split into host and path (`http://` and `webcal://` are read as
 //!   `https://`, as in the app: downloads always go over HTTPS);
-//! - [`request`] / [`parse`]: a plain HTTP/1.1 GET and its answer (length or chunked body);
+//! - [`request`] / [`parse`]: a plain HTTP/1.1 GET and its answer (length or chunked body, gzip unpacked);
 //! - [`weather`]: the Open-Meteo link for a place and its answer.
 
 #![no_std]
@@ -85,7 +85,7 @@ pub fn parse(raw: &[u8], closed: bool) -> Parsed {
         return Parsed::Bad("not HTTP/1.x");
     }
     let Some(status) = parts.next().and_then(|s| s.parse::<u16>().ok()) else { return Parsed::Bad("no status") };
-    let (mut length, mut chunked, mut location) = (None, false, None);
+    let (mut length, mut chunked, mut location, mut gzipped) = (None, false, None, false);
     for line in lines {
         let Some((name, value)) = line.split_once(':') else { continue };
         let value = value.trim();
@@ -93,6 +93,8 @@ pub fn parse(raw: &[u8], closed: bool) -> Parsed {
             length = value.parse::<usize>().ok();
         } else if name.eq_ignore_ascii_case("transfer-encoding") {
             chunked = value.to_ascii_lowercase().contains("chunked");
+        } else if name.eq_ignore_ascii_case("content-encoding") {
+            gzipped = value.to_ascii_lowercase().contains("gzip");
         } else if name.eq_ignore_ascii_case("location") {
             location = Some(value.to_string());
         }
@@ -115,10 +117,49 @@ pub fn parse(raw: &[u8], closed: bool) -> Parsed {
     } else {
         return Parsed::Incomplete;
     };
+    let body = if gzipped {
+        match gunzip(&body) {
+            Ok(b) => b,
+            Err(e) => return Parsed::Bad(e),
+        }
+    } else {
+        body
+    };
     Parsed::Done(Response { status, location, body })
 }
 
 /// A chunked body: None until the last chunk arrived.
+/// The most an unpacked answer may grow to.
+pub const MAX_UNPACKED: usize = 4 * 1024 * 1024;
+
+/// A gzip body (RFC 1952) unpacked: the header skipped, the deflate data inflated, the length checked.
+pub fn gunzip(b: &[u8]) -> Result<Vec<u8>, &'static str> {
+    if b.len() < 18 || b[0] != 0x1f || b[1] != 0x8b || b[2] != 8 {
+        return Err("not gzip");
+    }
+    let flags = b[3];
+    let mut at = 10;
+    if flags & 0x04 != 0 {
+        let extra = *b.get(at).ok_or("gzip cut off")? as usize | (*b.get(at + 1).ok_or("gzip cut off")? as usize) << 8;
+        at += 2 + extra;
+    }
+    for flag in [0x08, 0x10] {
+        if flags & flag != 0 {
+            at += b.get(at..).ok_or("gzip cut off")?.iter().position(|&c| c == 0).ok_or("gzip cut off")? + 1;
+        }
+    }
+    if flags & 0x02 != 0 {
+        at += 2;
+    }
+    let data = b.get(at..b.len() - 8).ok_or("gzip cut off")?;
+    let out = miniz_oxide::inflate::decompress_to_vec_with_limit(data, MAX_UNPACKED).map_err(|_| "gzip broken or too big")?;
+    let size = u32::from_le_bytes([b[b.len() - 4], b[b.len() - 3], b[b.len() - 2], b[b.len() - 1]]);
+    if size != out.len() as u32 {
+        return Err("gzip length wrong");
+    }
+    Ok(out)
+}
+
 fn dechunk(mut b: &[u8]) -> Option<Result<Vec<u8>, &'static str>> {
     let mut out = Vec::new();
     loop {

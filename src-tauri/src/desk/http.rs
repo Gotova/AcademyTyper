@@ -52,6 +52,9 @@ pub fn get(url: &str) -> Result<Vec<u8>, String> {
 
         let session = check(WinHttpOpen(w!("AcademyTyper"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0), "WinHttpOpen")?;
         WinHttpSetTimeouts(session.0, 10_000, 10_000, 15_000, 30_000).map_err(|e| e.to_string())?;
+        // Unpack gzip and deflate answers: iCloud sends calendars gzipped even to clients that don't ask.
+        let unpack = (WINHTTP_DECOMPRESSION_FLAG_GZIP | WINHTTP_DECOMPRESSION_FLAG_DEFLATE).to_ne_bytes();
+        WinHttpSetOption(Some(session.0 as *const c_void), WINHTTP_OPTION_DECOMPRESSION, Some(&unpack)).map_err(|e| e.to_string())?;
         let connect = check(WinHttpConnect(session.0, host_name, parts.nPort, 0), "connect")?;
         if parts.nScheme != WINHTTP_INTERNET_SCHEME_HTTPS {
             return Err("only https links are supported".into());
@@ -108,6 +111,14 @@ fn secure(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::secure;
+
+    /// Needs the internet: `cargo test icloud -- --ignored`. iCloud answers gzipped whatever the client asks.
+    #[test]
+    #[ignore]
+    fn icloud_calendars_arrive_unpacked() {
+        let body = super::get("webcal://calendars.icloud.com/holidays/de_de.ics").unwrap();
+        assert!(body.starts_with(b"BEGIN:VCALENDAR"), "{:?}", &body[..body.len().min(16)]);
+    }
 
     #[test]
     fn links_always_go_over_https() {

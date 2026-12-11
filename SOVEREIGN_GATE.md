@@ -65,8 +65,8 @@ The views switch **automatically**, by priority:
 |---|---|---|
 | 1 | AcademyTyper | Typing on the connected PC, or a focus ritual running |
 | 2 | Music | Music is playing (and no typing) |
-| 3 | Clock (default idle view) | Otherwise |
-| – | Calendar | Only when picked with KEY |
+| 3 | Clock or calendar (the idle view) | Otherwise; which one is set in the settings ("When nobody types", clock by default) |
+| – | The other of the two | When picked with KEY |
 
 - **The time is shown on every view**, not only on the clock.
 - **Switching rule (decided, fixed, not configurable):** back to AcademyTyper as soon as the user starts typing; away
@@ -76,7 +76,10 @@ The views switch **automatically**, by priority:
 
 **Controls (decided):** the game (book, upgrades, character select and so on) is controlled on the PC only. There is
 no menu on the board. A short press on **KEY switches between clock and calendar**; the automatic views take over
-again at the next event (typing, music starting).
+again at the next event (typing, music starting). The idle view goes to the board as its own message
+(`ToBoard::IdleScreen`, 2026-12-11), so older app or firmware versions still read the settings; the board keeps it
+(config format "SGr2", which reads the first format "SGr1") and shows it on its own when no app is there, also after
+an app leaves.
 
 The user's **characters appear on the idle screens** (drawn by the user, like all final art). For example, the
 student asleep at night on the clock screen.

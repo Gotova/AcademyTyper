@@ -18,14 +18,15 @@ pub const SLEEP_SECS: u64 = 60;
 pub const TYPING_HOLD_SECS: u64 = 120;
 
 /// Which screen the rules pick now (SOVEREIGN_GATE.md): the AcademyTyper view while typing (until
-/// two minutes after the last word) or during a ritual, music while it plays, otherwise the clock.
-pub fn auto_screen(seconds_since_word: Option<u64>, ritual: bool, music_playing: bool) -> Screen {
+/// two minutes after the last word) or during a ritual, music while it plays, otherwise `idle` (the
+/// clock or the calendar, as set in the settings).
+pub fn auto_screen(seconds_since_word: Option<u64>, ritual: bool, music_playing: bool, idle: Screen) -> Screen {
     if ritual || seconds_since_word.is_some_and(|s| s < TYPING_HOLD_SECS) {
         Screen::Academy
     } else if music_playing {
         Screen::Music
     } else {
-        Screen::Clock
+        idle
     }
 }
 
@@ -92,11 +93,13 @@ mod tests {
 
     #[test]
     fn rules_pick_the_screen() {
-        assert_eq!(auto_screen(Some(5), false, true), Screen::Academy, "typing beats music");
-        assert_eq!(auto_screen(Some(90), false, false), Screen::Academy, "asleep but within two minutes");
-        assert_eq!(auto_screen(Some(130), false, true), Screen::Music);
-        assert_eq!(auto_screen(Some(130), false, false), Screen::Clock);
-        assert_eq!(auto_screen(None, true, false), Screen::Academy, "a ritual keeps the view on");
+        use Screen::{Calendar, Clock};
+        assert_eq!(auto_screen(Some(5), false, true, Clock), Screen::Academy, "typing beats music");
+        assert_eq!(auto_screen(Some(90), false, false, Clock), Screen::Academy, "asleep but within two minutes");
+        assert_eq!(auto_screen(Some(130), false, true, Calendar), Screen::Music, "music beats the idle screen");
+        assert_eq!(auto_screen(Some(130), false, false, Clock), Clock);
+        assert_eq!(auto_screen(Some(130), false, false, Calendar), Calendar, "the calendar when it is set");
+        assert_eq!(auto_screen(None, true, false, Calendar), Screen::Academy, "a ritual keeps the view on");
         assert!(asleep(None) && asleep(Some(60)) && !asleep(Some(59)));
     }
 

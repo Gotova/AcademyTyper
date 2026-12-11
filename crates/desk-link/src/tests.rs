@@ -44,6 +44,7 @@ fn all_to_board() -> Vec<ToBoard> {
         ToBoard::Reset,
         ToBoard::Ping,
         ToBoard::GetSecret,
+        ToBoard::IdleScreen(Idle::Calendar),
     ]
 }
 

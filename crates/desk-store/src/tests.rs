@@ -200,3 +200,41 @@ fn homes_are_claimed_once_per_profile() {
     assert_eq!(c.claim_home("Third", 2), None);
     assert_eq!(c.home_of("Mara"), Some(1));
 }
+
+#[test]
+fn a_config_in_the_first_format_is_read_and_kept() {
+    // What a board with the 2026-12-10 firmware stored: no idle screen yet.
+    #[derive(serde::Serialize)]
+    struct V1 {
+        board_id: u64,
+        zone: Option<Zone>,
+        settings: Option<BoardSettings>,
+        networks: Vec<Network>,
+        secret: Option<[u8; 32]>,
+        homes: Vec<Option<String>>,
+    }
+    let old = config();
+    let v1 = V1 { board_id: old.board_id, zone: old.zone, settings: old.settings.clone(), networks: old.networks.clone(), secret: Some([3; 32]), homes: vec![Some("Lilian".into())] };
+    let bytes = postcard::to_allocvec(&v1).unwrap();
+    let mut flash = RamFlash::new();
+    {
+        // Written by hand the way the first format did: payload, then header with "SGr1".
+        let mut f = &mut flash;
+        Flash::erase(&mut f, 0, SECTOR).unwrap();
+        Flash::write(&mut f, HEADER, &bytes).unwrap();
+        let mut header = [0u8; HEADER as usize];
+        for (n, w) in [u32::from_le_bytes(*b"SGr1"), 1, bytes.len() as u32, crc32(&bytes)].into_iter().enumerate() {
+            header[n * 4..n * 4 + 4].copy_from_slice(&w.to_le_bytes());
+        }
+        Flash::write(&mut f, 0, &header).unwrap();
+    }
+    let mut store = Store::new(&mut flash, AREA);
+    let loaded = store.load_config().unwrap().expect("the old config is read");
+    assert_eq!((loaded.board_id, loaded.secret, loaded.networks.len(), loaded.idle), (42, Some([3; 32]), 1, Idle::Clock));
+    assert_eq!(loaded.homes, vec![Some("Lilian".to_string())]);
+    // Saved again, it is in the new format and still all there.
+    let mut changed = loaded.clone();
+    changed.idle = Idle::Calendar;
+    store.save_config(&changed).unwrap();
+    assert_eq!(store.load_config().unwrap(), Some(changed));
+}

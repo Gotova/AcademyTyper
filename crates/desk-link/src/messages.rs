@@ -50,6 +50,17 @@ pub enum ToBoard {
     /// Ask for the Wi-Fi link's secret ([`FromBoard::Secret`]), so a PC can reach an already
     /// paired board over Wi-Fi too. USB only: whoever has the board at hand may have it.
     GetSecret,
+    /// What the board shows when nobody types (and on its own, without a PC). A message of its own
+    /// rather than a field of [`BoardSettings`], so older builds on either side still read Settings.
+    IdleScreen(Idle),
+}
+
+/// The screen shown when nobody types.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Idle {
+    #[default]
+    Clock,
+    Calendar,
 }
 
 /// From the board to the PC app.

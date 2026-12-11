@@ -54,6 +54,15 @@ pub struct DeskSettings {
     pub profiles: Vec<String>,
     /// Show the display preview at the top of the settings window.
     pub show_preview: bool,
+    /// What the display shows when nobody types: "clock" (default) or "calendar".
+    pub idle_screen: String,
+}
+
+impl DeskSettings {
+    /// The screen shown when nobody types.
+    pub fn idle(&self) -> Screen {
+        if self.idle_screen == "calendar" { Screen::Calendar } else { Screen::Clock }
+    }
 }
 
 /// A calendar the user added: a name to recognise it by and its private link.
@@ -76,6 +85,7 @@ impl Default for DeskSettings {
             night_to: rules::NIGHT_TO.into(),
             profiles: Vec::new(),
             show_preview: false,
+            idle_screen: "clock".into(),
         }
     }
 }
@@ -361,7 +371,7 @@ pub fn render(app: &AppHandle, view: View) -> Frame {
     }
     let screen = view.fixed().unwrap_or_else(|| {
         // The rules pick, unless KEY picked clock or calendar and the rules haven't moved on.
-        let auto = rules::auto_screen(since_word, game.ritual.is_some(), music_playing);
+        let auto = rules::auto_screen(since_word, game.ritual.is_some(), music_playing, settings.idle());
         let mut c = cache.lock().unwrap();
         let screen = c.pick.filter(|_| game.ritual.is_none()).and_then(|p| p.screen(auto)).unwrap_or(auto);
         if screen == auto {

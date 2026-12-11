@@ -35,6 +35,7 @@ interface DeskSettings {
   nightTo: string;
   profiles: string[];
   showPreview: boolean;
+  idleScreen: string;
 }
 
 interface Network {
@@ -74,6 +75,7 @@ const DE = {
   profiles: "Profile auf dem Sovereign Gate", profilesHint: "Jeder Spitzname hat dort seinen eigenen Fortschritt. Klick wählt das Profil dieses PCs.",
   newProfile: "+ Neues Profil", add: "Hinzufügen", removeProfile: "Profil entfernen",
   desk: "Sovereign Gate", showPreview: "Vorschau anzeigen", showPreviewHint: "Oben in diesem Fenster.",
+  idleScreen: "Anzeige ohne Tippen", idleScreenHint: "Läuft Musik, zeigt es die. KEY wechselt jederzeit.", idleClock: "Uhr", idleCalendar: "Kalender",
   viewAuto: "Automatisch", viewClock: "Uhr", viewCalendar: "Kalender", viewMusic: "Musik",
   ritualScreens: "Ritual:", rtFocus: "Fokus", rtEnd: "Ende",
   statusScreens: "Status:", stHello: "Neu", stInstall: "Ohne App", stSetup: "Einrichtung", stConnecting: "Verbinde", stUpdate: "Update",
@@ -125,6 +127,7 @@ const EN: Texts = {
   profiles: "Profiles on the Sovereign Gate", profilesHint: "Each nickname keeps its own progress there. A click picks this PC's profile.",
   newProfile: "+ New profile", add: "Add", removeProfile: "Remove profile",
   desk: "Sovereign Gate", showPreview: "Show the preview", showPreviewHint: "At the top of this window.",
+  idleScreen: "When nobody types", idleScreenHint: "Music still shows while it plays. KEY switches any time.", idleClock: "Clock", idleCalendar: "Calendar",
   viewAuto: "Automatic", viewClock: "Clock", viewCalendar: "Calendar", viewMusic: "Music",
   ritualScreens: "Ritual:", rtFocus: "Focus", rtEnd: "End",
   statusScreens: "Status:", stHello: "New", stInstall: "No app", stSetup: "Setup", stConnecting: "Connecting", stUpdate: "Update",
@@ -420,6 +423,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
       row(T.showPreview, T.showPreviewHint, chip("preview:1", T.on, desk.showPreview) + chip("preview:0", T.off, !desk.showPreview)),
       row(T.language, T.languageHint, chip("lang:de", "Deutsch", desk.language !== "en") + chip("lang:en", "English", desk.language === "en")),
       row(T.night, T.nightHint, `${T.from} ${chip("nf:-", "−", false)}<span class="value" style="min-width:56px">${desk.nightFrom}</span>${chip("nf:+", "+", false)} ${T.to} ${chip("nt:-", "−", false)}<span class="value" style="min-width:56px">${desk.nightTo}</span>${chip("nt:+", "+", false)}`),
+      row(T.idleScreen, T.idleScreenHint, chip("idle:clock", T.idleClock, desk.idleScreen !== "calendar") + chip("idle:calendar", T.idleCalendar, desk.idleScreen === "calendar")),
       row(T.goalDays, null, chip("goals:1", T.on, desk.showGoalMarkers) + chip("goals:0", T.off, !desk.showGoalMarkers)),
       row(T.setupRow, T.setupRowHint, chip("open-setup", T.setupStart, false)),
     ].join("")),
@@ -631,6 +635,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
       case "nf": return saveDesk({ nightFrom: shiftTime(desk.nightFrom, arg === "+" ? 30 : -30) }, "desk");
       case "nt": return saveDesk({ nightTo: shiftTime(desk.nightTo, arg === "+" ? 30 : -30) }, "desk");
       case "goals": return saveDesk({ showGoalMarkers: arg === "1" }, "desk");
+      case "idle": return saveDesk({ idleScreen: arg === "calendar" ? "calendar" : "clock" }, "desk");
       case "profile": return saveDesk({ nickname: decodeURIComponent(arg) }, "profile");
       case "unprofile": {
         const name = decodeURIComponent(arg);

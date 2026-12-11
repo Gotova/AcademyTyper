@@ -197,8 +197,14 @@ fn run<P: Read + Write>(app: &AppHandle, port: &str, mut link: Link<P>, commands
             }
             if settings_at.elapsed() >= SETTINGS_EVERY {
                 settings_at = Instant::now();
-                let settings = board_settings(&app.state::<Shared>().lock().unwrap());
+                let shared = app.state::<Shared>();
+                let (settings, idle) = {
+                    let core = shared.lock().unwrap();
+                    let idle = if core.data.desk.idle() == desk_render::Screen::Calendar { desk_link::Idle::Calendar } else { desk_link::Idle::Clock };
+                    (board_settings(&core), idle)
+                };
                 link.set_settings(&settings)?;
+                link.set_idle(idle)?;
                 if link.time_due() {
                     link.set_time(super::now_ms(), zone(super::zone::current()))?;
                 }

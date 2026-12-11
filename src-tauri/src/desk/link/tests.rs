@@ -44,6 +44,7 @@ fn kind(m: &ToBoard) -> &'static str {
         ToBoard::Reset => "reset",
         ToBoard::Ping => "ping",
         ToBoard::GetSecret => "get-secret",
+        ToBoard::IdleScreen(_) => "idle",
     }
 }
 
@@ -119,7 +120,7 @@ impl Board {
                 Some(s) => FromBoard::Secret(s),
                 None => FromBoard::Refused { seq, reason: "not paired".into() },
             },
-            ToBoard::Ping => FromBoard::Ack { seq },
+            ToBoard::IdleScreen(_) | ToBoard::Ping => FromBoard::Ack { seq },
         };
         self.say(&answer);
     }
@@ -384,4 +385,19 @@ fn the_secret_comes_only_from_a_paired_board() {
     assert_eq!(link.fetch_secret().unwrap(), None, "not paired yet");
     assert_eq!(link.request(&ToBoard::Pair { secret: [9; 32] }).unwrap(), Ok(()));
     assert_eq!(link.fetch_secret().unwrap(), Some([9; 32]));
+}
+
+#[test]
+fn the_idle_screen_goes_once_and_again_after_a_restart() {
+    let mut b = Board::new();
+    let mut link = open(&mut b);
+    link.set_idle(desk_link::Idle::Calendar).unwrap();
+    link.set_idle(desk_link::Idle::Calendar).unwrap();
+    link.poll().unwrap();
+    assert_eq!(board(&mut link).got.iter().filter(|k| **k == "idle").count(), 1, "sent only when it changes");
+    board(&mut link).restart();
+    link.poll().unwrap();
+    link.set_idle(desk_link::Idle::Calendar).unwrap();
+    link.poll().unwrap();
+    assert_eq!(board(&mut link).got.iter().filter(|k| **k == "idle").count(), 2, "a restarted board gets it again");
 }

@@ -84,8 +84,11 @@ struct Board<'d> {
     /// When an app last sent anything over USB (USB has the screen over a Wi-Fi app).
     usb_seen: Option<Instant>,
     app_pings: bool,
-    /// The board's own screen: clock or calendar (KEY switches while no app is there).
+    /// The board's own screen: clock or calendar (KEY switches while no app is there; it goes back
+    /// to the one in the settings when an app leaves).
     own: Screen,
+    /// An app was there at the last tick.
+    app_was_here: bool,
     /// The appointments, worked out once a minute (the minute they are for).
     appointments: Option<(i64, Vec<Appointment>)>,
 }
@@ -170,7 +173,8 @@ async fn main(spawner: Spawner) -> ! {
     spawner.spawn(link::discovery_task(stack).expect("search task"));
     spawner.spawn(link::link_task(stack).expect("app link task"));
 
-    let mut board = Board { display, screen, i2c, keep, time, climate: None, app_seen: None, usb_seen: None, app_pings: false, own: Screen::Clock, appointments: None };
+    let mut board = Board { display, screen, i2c, keep, time, climate: None, app_seen: None, usb_seen: None, app_pings: false, own: Screen::Clock, app_was_here: false, appointments: None };
+    board.own = board.idle();
 
     let key = Input::new(peripherals.GPIO18, InputConfig::default().with_pull(Pull::Up));
     spawner.spawn(key_task(key).expect("key task"));
@@ -245,7 +249,12 @@ async fn main(spawner: Spawner) -> ! {
                 if let Ok(unix) = wifi::TIMES.try_receive() {
                     board.set_time(unix);
                 }
-                if !board.app_here() {
+                let app_here = board.app_here();
+                if board.app_was_here && !app_here {
+                    board.own = board.idle();
+                }
+                board.app_was_here = app_here;
+                if !app_here {
                     board.show_own_screen();
                 }
                 // Joined or left a network: the app shows it (a Hello says so).
@@ -324,6 +333,11 @@ impl Board<'_> {
                 self.share_pairing();
                 if saved { ack } else { refuse("storage") }
             }
+            ToBoard::IdleScreen(idle) => {
+                self.keep.change(|c| c.idle = idle);
+                self.own = self.idle();
+                ack
+            }
             ToBoard::GetSecret => match self.keep.config.secret {
                 Some(secret) => FromBoard::Secret(secret),
                 None => refuse("not paired"),
@@ -341,6 +355,14 @@ impl Board<'_> {
             }
         };
         vec![answer]
+    }
+
+    /// The screen from the settings for when nobody types.
+    fn idle(&self) -> Screen {
+        match self.keep.config.idle {
+            desk_link::Idle::Calendar => Screen::Calendar,
+            desk_link::Idle::Clock => Screen::Clock,
+        }
     }
 
     /// Tells the Wi-Fi link the secret and board id (after a start, pairing or reset).

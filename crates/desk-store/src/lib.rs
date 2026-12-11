@@ -15,7 +15,7 @@
 //! about 100,000 erases per sector, and every PC keeps a full copy anyway.
 //!
 //! The format is postcard, which is not self-describing: a change to [`Config`] needs a new
-//! [`MAGIC`] (and reading the old one, or the board forgets its config once).
+//! [`MAGIC`] and a way to read the old one ([`ConfigV1`] for "SGr1"), or the board forgets its config.
 
 #![no_std]
 
@@ -25,14 +25,16 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use desk_link::crc::crc32;
-use desk_link::{BoardSettings, Zone};
+use desk_link::{BoardSettings, Idle, Zone};
 use progress::Progress;
 use serde::{Deserialize, Serialize};
 
 /// The flash erases in sectors of this size.
 pub const SECTOR: u32 = 4096;
-/// Marks a slot written in this format ("SGr1").
-pub const MAGIC: u32 = u32::from_le_bytes(*b"SGr1");
+/// Marks a slot written in this format ("SGr2", since the idle screen joined the config).
+pub const MAGIC: u32 = u32::from_le_bytes(*b"SGr2");
+/// The first format (2026-12-10): read, never written.
+const MAGIC_V1: u32 = u32::from_le_bytes(*b"SGr1");
 /// Networks the board remembers (home, a friend's place, ...); the oldest goes first.
 pub const MAX_NETWORKS: usize = 8;
 
@@ -65,6 +67,25 @@ pub struct Config {
     pub secret: Option<[u8; 32]>,
     /// Which profile lives in home `i` (`None`: free).
     pub homes: Vec<Option<String>>,
+    /// The screen shown when nobody types.
+    pub idle: Idle,
+}
+
+/// The config as the first format ("SGr1") stored it.
+#[derive(Deserialize)]
+struct ConfigV1 {
+    board_id: u64,
+    zone: Option<Zone>,
+    settings: Option<BoardSettings>,
+    networks: Vec<Network>,
+    secret: Option<[u8; 32]>,
+    homes: Vec<Option<String>>,
+}
+
+impl From<ConfigV1> for Config {
+    fn from(c: ConfigV1) -> Config {
+        Config { board_id: c.board_id, zone: c.zone, settings: c.settings, networks: c.networks, secret: c.secret, homes: c.homes, idle: Idle::default() }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -136,7 +157,10 @@ impl<F: Flash> Store<F> {
     }
 
     pub fn load_config(&mut self) -> Result<Option<Config>, Error<F::Error>> {
-        Ok(self.read(0, CONFIG_SLOT)?.and_then(|bytes| postcard::from_bytes(&bytes).ok()))
+        Ok(self.newest(0, CONFIG_SLOT)?.and_then(|(_, _, magic, bytes)| match magic {
+            MAGIC_V1 => postcard::from_bytes::<ConfigV1>(&bytes).ok().map(Config::from),
+            _ => postcard::from_bytes(&bytes).ok(),
+        }))
     }
 
     pub fn save_config(&mut self, config: &Config) -> Result<(), Error<F::Error>> {
@@ -176,7 +200,7 @@ impl<F: Flash> Store<F> {
 
     /// The newer readable copy of the two slots at `base` (and its number).
     fn read(&mut self, base: u32, slot: u32) -> Result<Option<Vec<u8>>, Error<F::Error>> {
-        Ok(self.newest(base, slot)?.map(|(_, _, bytes)| bytes))
+        Ok(self.newest(base, slot)?.map(|(_, _, _, bytes)| bytes))
     }
 
     /// The newer readable copy of the two slots at `base`.
@@ -188,16 +212,16 @@ impl<F: Flash> Store<F> {
             self.flash.read(at, &mut header)?;
             let word = |n: usize| u32::from_le_bytes(header[n * 4..n * 4 + 4].try_into().unwrap());
             let (magic, seq, len, crc) = (word(0), word(1), word(2), word(3));
-            if magic != MAGIC || len > slot - HEADER {
+            if !(magic == MAGIC || magic == MAGIC_V1) || len > slot - HEADER {
                 continue;
             }
-            if best.as_ref().is_some_and(|(_, s, _)| !newer(seq, *s)) {
+            if best.as_ref().is_some_and(|(_, s, _, _)| !newer(seq, *s)) {
                 continue;
             }
             let mut bytes = vec![0u8; len as usize];
             self.flash.read(at + HEADER, &mut bytes)?;
             if crc32(&bytes) == crc {
-                best = Some((i, seq, bytes));
+                best = Some((i, seq, magic, bytes));
             }
         }
         Ok(best)
@@ -209,7 +233,7 @@ impl<F: Flash> Store<F> {
             return Err(Error::TooBig);
         }
         let (i, seq) = match self.newest(base, slot)? {
-            Some((i, seq, _)) => (1 - i, seq.wrapping_add(1)),
+            Some((i, seq, _, _)) => (1 - i, seq.wrapping_add(1)),
             None => (0, 1),
         };
         let at = base + i * slot;
@@ -225,8 +249,8 @@ impl<F: Flash> Store<F> {
     }
 }
 
-/// A readable copy: (slot index, sequence number, payload).
-type Found = (u32, u32, Vec<u8>);
+/// A readable copy: (slot index, sequence number, format, payload).
+type Found = (u32, u32, u32, Vec<u8>);
 
 /// Whether sequence number `a` comes after `b` (they wrap around).
 fn newer(a: u32, b: u32) -> bool {

@@ -53,6 +53,7 @@ pub struct Link<P> {
     screen: Option<Vec<u8>>,
     frame_pending: Option<(u16, Instant)>,
     settings: Option<BoardSettings>,
+    idle: Option<desk_link::Idle>,
     time_sent: Option<Instant>,
     /// The profile being synced and the board's copy of it, as far as the PC knows.
     synced: Option<(String, Progress)>,
@@ -77,6 +78,7 @@ impl<P: Read + Write> Link<P> {
             screen: None,
             frame_pending: None,
             settings: None,
+            idle: None,
             time_sent: None,
             synced: None,
             asked: None,
@@ -128,6 +130,15 @@ impl<P: Read + Write> Link<P> {
         if self.settings.as_ref() != Some(settings) {
             self.send(&ToBoard::Settings(settings.clone()))?;
             self.settings = Some(settings.clone());
+        }
+        Ok(())
+    }
+
+    /// Sends the idle screen if it changed. Older firmware skips the message.
+    pub fn set_idle(&mut self, idle: desk_link::Idle) -> io::Result<()> {
+        if self.idle != Some(idle) {
+            self.send(&ToBoard::IdleScreen(idle))?;
+            self.idle = Some(idle);
         }
         Ok(())
     }
@@ -250,6 +261,7 @@ impl<P: Read + Write> Link<P> {
                     self.screen = None;
                     self.frame_pending = None;
                     self.settings = None;
+                    self.idle = None;
                     self.time_sent = None;
                     self.synced = None;
                     self.asked = None;

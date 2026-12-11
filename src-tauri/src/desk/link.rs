@@ -215,6 +215,25 @@ impl<P: Read + Write> Link<P> {
         Err(io::Error::new(io::ErrorKind::TimedOut, "the display didn't answer"))
     }
 
+    /// Sends a new firmware in parts and has the board switch to it (it restarts afterwards).
+    /// `progress` hears 0..=1. The board's refusal, if it refuses.
+    pub fn update_firmware(&mut self, image: &[u8], mut progress: impl FnMut(f32)) -> io::Result<Result<(), String>> {
+        /// Parts of 4 KB: one flash sector each, so the board never waits long on one.
+        const PART: usize = 4096;
+        let begin = ToBoard::UpdateBegin { size: image.len() as u32, sha256: desk_link::firmware::sha256(image) };
+        if let Err(e) = self.request(&begin)? {
+            return Ok(Err(e));
+        }
+        for (i, part) in image.chunks(PART).enumerate() {
+            let offset = (i * PART) as u32;
+            if let Err(e) = self.request(&ToBoard::UpdateChunk { offset, bytes: part.to_vec() })? {
+                return Ok(Err(e));
+            }
+            progress((offset as usize + part.len()) as f32 / image.len() as f32);
+        }
+        self.request(&ToBoard::UpdateFinish)
+    }
+
     /// Tells the board the app is still there (no answer is waited for).
     pub fn ping(&mut self) -> io::Result<()> {
         self.send(&ToBoard::Ping).map(|_| ())

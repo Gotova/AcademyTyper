@@ -1,0 +1,52 @@
+# Builds the Sovereign Gate firmware image the same way the release does (release.yml), whenever the
+# firmware or the crates it shares change, so a broken firmware build shows up before a release.
+# The image is kept as a workflow artifact for a week.
+
+name: Firmware
+
+on:
+  push:
+    branches: [master]
+    paths: ["firmware/**", "crates/**", "public/sprites/characters/**", ".github/workflows/firmware.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - name: Install espup and espflash
+        run: |
+          cargo install espup --version 0.19.0 --locked
+          cargo install espflash --version 4.7.0 --locked
+
+      - name: Build the Sovereign Gate firmware
+        run: |
+          espup install --targets esp32s3 --toolchain-version 1.100.0.0 --export-file "$env:RUNNER_TEMP\export-esp.ps1"
+          . "$env:RUNNER_TEMP\export-esp.ps1"
+          Push-Location firmware
+          cargo build --release --locked
+          New-Item -ItemType Directory -Force dist | Out-Null
+          espflash save-image --chip esp32s3 --flash-size 16mb target/xtensa-esp32s3-none-elf/release/firmware dist/sovereign-gate.bin
+          Pop-Location
+          if (-not (Test-Path firmware/dist/sovereign-gate.bin)) { throw "no firmware image" }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sovereign-gate
+          path: firmware/dist/sovereign-gate.bin
+          retention-days: 7

@@ -51,6 +51,11 @@ impl<'d> Keep<'d> {
         keep
     }
 
+    /// The whole flash, for program updates (None without a storage partition).
+    pub fn flash(&mut self) -> Option<&mut esp_hal::flash::Flash<'d, esp_hal::Blocking>> {
+        self.store.as_mut().map(|s| s.flash_mut().raw())
+    }
+
     /// Changes the config; it is saved a few seconds after the last change.
     pub fn change(&mut self, f: impl FnOnce(&mut Config)) {
         let before = self.config.clone();

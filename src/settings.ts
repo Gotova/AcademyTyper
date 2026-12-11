@@ -56,6 +56,7 @@ interface LinkStatus {
   firmware: string;
   online: boolean;
   wifi: boolean;
+  updating: number | null;
 }
 
 const DE = {
@@ -93,7 +94,7 @@ const DE = {
   takeOverBtn: "Übernehmen", takenWith: "Übernommen.", takenWithout: "Übernommen. Windows gibt das Passwort nicht heraus, bitte tippe es ein.",
   notConnected: "Dieser PC ist gerade mit keinem WLAN verbunden.",
   onDisplay: "Auf dem Sovereign Gate", onDisplayHint: "Nicht verbunden: Das Sovereign Gate ist nicht angeschlossen.", send: "Ans Sovereign Gate senden",
-  boardUsb: "Verbunden über USB.", boardOnline: "Verbunden über USB. Das Sovereign Gate ist im WLAN.", boardWifi: "Verbunden über WLAN. Ein neues Netz geht nur über USB.", sent: "Gesendet.",
+  boardUsb: "Verbunden über USB.", boardOnline: "Verbunden über USB. Das Sovereign Gate ist im WLAN.", boardWifi: "Verbunden über WLAN. Ein neues Netz geht nur über USB.", boardUpdating: "Neue Firmware wird aufgespielt … {p} %", sent: "Gesendet.",
   noNetwork: "Wähle zuerst ein Netzwerk.", noPassword: "Bitte tippe das Passwort ein. Es wird nicht gespeichert.",
   noAnswer: "Das Sovereign Gate antwortet nicht.", refused: "Das kann das Sovereign Gate noch nicht", resetDone: "Das Sovereign Gate ist zurückgesetzt.",
   weather: "Wetter", place: "Ort", noPlace: "Kein Ort gewählt", searchPlace: "Ort suchen", search: "Suchen", nothingFound: "Nichts gefunden",
@@ -145,7 +146,7 @@ const EN: Texts = {
   takeOverBtn: "Take over", takenWith: "Taken over.", takenWithout: "Taken over. Windows doesn't hand out the password, please type it.",
   notConnected: "This PC isn't connected to any Wi-Fi right now.",
   onDisplay: "On the Sovereign Gate", onDisplayHint: "Not connected: the Sovereign Gate isn't plugged in.", send: "Send to the Sovereign Gate",
-  boardUsb: "Connected over USB.", boardOnline: "Connected over USB. The Sovereign Gate is on Wi-Fi.", boardWifi: "Connected over Wi-Fi. A new network needs USB.", sent: "Sent.",
+  boardUsb: "Connected over USB.", boardOnline: "Connected over USB. The Sovereign Gate is on Wi-Fi.", boardWifi: "Connected over Wi-Fi. A new network needs USB.", boardUpdating: "Installing new firmware … {p} %", sent: "Sent.",
   noNetwork: "Pick a network first.", noPassword: "Please type the password. It isn't saved.",
   noAnswer: "The Sovereign Gate doesn't answer.", refused: "The Sovereign Gate can't do that yet", resetDone: "The Sovereign Gate is reset.",
   weather: "Weather", place: "Place", noPlace: "No place picked", searchPlace: "Search a place", search: "Search", nothingFound: "Nothing found",
@@ -452,7 +453,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
         row(T.password, null, `<input type="password" id="wifipw" maxlength="63" value="${draft("wifipw")}" placeholder="${wifi?.password === "pc" ? esc(T.passwordPc) : wifi?.password === "typed" ? esc(T.passwordTyped) : ""}">${chip("wifi-save", T.save, false)}`),
         row(T.takeOver, T.takeOverHint, chip("takeover", connected ? `„${connected.ssid}“ ${T.takeOverBtn.toLowerCase()}` : T.takeOverBtn, false)),
         takeNote ? `<div class="note">${esc(takeNote)}</div>` : "",
-        row(T.onDisplay, link ? (link.wifi ? T.boardWifi : link.online ? T.boardOnline : T.boardUsb) : T.onDisplayHint, `<button data-act="wifi-send" ${link ? "" : "disabled"}>${esc(T.send)}</button>`),
+        row(T.onDisplay, link ? (link.updating != null ? T.boardUpdating.replace("{p}", String(link.updating)) : link.wifi ? T.boardWifi : link.online ? T.boardOnline : T.boardUsb) : T.onDisplayHint, `<button data-act="wifi-send" ${link ? "" : "disabled"}>${esc(T.send)}</button>`),
         sendNote ? `<div class="note">${esc(sendNote)}</div>` : "",
       ].join(""));
     },

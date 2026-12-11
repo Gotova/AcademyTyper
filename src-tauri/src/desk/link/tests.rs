@@ -27,6 +27,9 @@ struct Board {
     app_version: String,
     /// The Wi-Fi link's secret, once paired.
     secret: Option<[u8; 32]>,
+    /// A firmware update: (expected SHA-256, bytes so far), and the image once finished.
+    update: Option<([u8; 32], Vec<u8>)>,
+    firmware: Option<Vec<u8>>,
 }
 
 fn kind(m: &ToBoard) -> &'static str {
@@ -45,6 +48,9 @@ fn kind(m: &ToBoard) -> &'static str {
         ToBoard::Ping => "ping",
         ToBoard::GetSecret => "get-secret",
         ToBoard::IdleScreen(_) => "idle",
+        ToBoard::UpdateBegin { .. } => "update-begin",
+        ToBoard::UpdateChunk { .. } => "update-part",
+        ToBoard::UpdateFinish => "update-finish",
     }
 }
 
@@ -119,6 +125,24 @@ impl Board {
             ToBoard::GetSecret => match self.secret {
                 Some(s) => FromBoard::Secret(s),
                 None => FromBoard::Refused { seq, reason: "not paired".into() },
+            },
+            ToBoard::UpdateBegin { sha256, .. } => {
+                self.update = Some((sha256, Vec::new()));
+                FromBoard::Ack { seq }
+            }
+            ToBoard::UpdateChunk { offset, bytes } => match self.update.as_mut() {
+                Some((_, got)) if got.len() == offset as usize => {
+                    got.extend_from_slice(&bytes);
+                    FromBoard::Ack { seq }
+                }
+                _ => FromBoard::Refused { seq, reason: "part out of order".into() },
+            },
+            ToBoard::UpdateFinish => match self.update.take() {
+                Some((sha, got)) if desk_link::firmware::sha256(&got) == sha => {
+                    self.firmware = Some(got);
+                    FromBoard::Ack { seq }
+                }
+                _ => FromBoard::Refused { seq, reason: "checksum wrong".into() },
             },
             ToBoard::IdleScreen(_) | ToBoard::Ping => FromBoard::Ack { seq },
         };
@@ -400,4 +424,16 @@ fn the_idle_screen_goes_once_and_again_after_a_restart() {
     link.set_idle(desk_link::Idle::Calendar).unwrap();
     link.poll().unwrap();
     assert_eq!(board(&mut link).got.iter().filter(|k| **k == "idle").count(), 2, "a restarted board gets it again");
+}
+
+#[test]
+fn a_firmware_goes_over_in_parts_and_arrives_whole() {
+    let mut b = Board::new();
+    let mut link = open(&mut b);
+    let image: Vec<u8> = (0..10_000u32).map(|i| (i * 7 % 251) as u8).collect();
+    let mut seen = Vec::new();
+    assert_eq!(link.update_firmware(&image, |p| seen.push(p)).unwrap(), Ok(()));
+    assert_eq!(board(&mut link).firmware.as_deref(), Some(&image[..]));
+    assert_eq!(board(&mut link).got.iter().filter(|k| **k == "update-part").count(), 3, "4 KB parts");
+    assert_eq!(seen.last().copied(), Some(1.0));
 }

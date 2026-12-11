@@ -61,6 +61,8 @@ pub struct LinkStatus {
     pub online: bool,
     /// The app reaches it over Wi-Fi (not USB).
     pub wifi: bool,
+    /// A firmware update running: how far, in percent.
+    pub updating: Option<u8>,
 }
 
 /// Starts looking for the display.
@@ -151,6 +153,29 @@ fn run<P: Read + Write>(app: &AppHandle, port: &str, mut link: Link<P>, commands
         if usb {
             pair(app, &mut link)?;
         }
+        // A display with older firmware gets the app's (once per app start and version, so a
+        // failing update doesn't repeat for ever). It restarts afterwards, which ends this link.
+        if let Some(image) = super::firmware::for_board(&link.info.firmware_version)
+            && first_try(link.info.board_id, &link.info.firmware_version)
+        {
+            eprintln!("Sovereign Gate: updating its firmware from {}", link.info.firmware_version);
+            cache.lock().unwrap().updating = Some(0);
+            let _ = app.emit("deskLink", ());
+            let mut shown = 0;
+            let answer = link.update_firmware(image, |p| {
+                let percent = (p * 100.0) as u8;
+                if percent >= shown + 5 || percent == 100 {
+                    shown = percent;
+                    cache.lock().unwrap().updating = Some(percent);
+                    let _ = app.emit("deskLink", ());
+                }
+            });
+            cache.lock().unwrap().updating = None;
+            match answer? {
+                Ok(()) => return Ok(()),
+                Err(reason) => eprintln!("Sovereign Gate: firmware update refused: {reason}"),
+            }
+        }
         let long_ago = Instant::now() - Duration::from_secs(3600);
         let (mut frame_at, mut settings_at, mut progress_at, mut ping_at, mut usb_at) = (long_ago, long_ago, long_ago, long_ago, Instant::now());
         loop {
@@ -231,7 +256,7 @@ fn run<P: Read + Write>(app: &AppHandle, port: &str, mut link: Link<P>, commands
         eprintln!("Sovereign Gate on {port}: {err}");
     }
     let mut c = cache.lock().unwrap();
-    (c.board, c.climate, c.pick, c.charging) = (None, None, None, false);
+    (c.board, c.climate, c.pick, c.charging, c.updating) = (None, None, None, false, None);
     drop(c);
     let _ = app.emit("deskLink", ());
 }
@@ -319,6 +344,17 @@ fn zone(z: desk_render::zone::Zone) -> desk_link::Zone {
     desk_link::Zone { std: z.std, dst: z.dst.map(|d| desk_link::Dst { offset: d.offset, start: t(d.start), end: t(d.end) }) }
 }
 
+/// Whether this app start hasn't tried to update this board from this version yet.
+fn first_try(board: u64, version: &str) -> bool {
+    static TRIED: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
+    let mut tried = TRIED.lock().unwrap();
+    if tried.iter().any(|(b, v)| *b == board && v == version) {
+        return false;
+    }
+    tried.push((board, version.to_string()));
+    true
+}
+
 /// Over USB: makes sure this PC has the board's Wi-Fi secret. An unpaired board gets a new one; a
 /// board paired with another PC gives its own (whoever has it at hand may have it).
 fn pair<P: Read + Write>(app: &AppHandle, link: &mut Link<P>) -> std::io::Result<()> {
@@ -360,7 +396,8 @@ pub fn corner(info: Option<&BoardInfo>, wifi_set: bool) -> (Option<u8>, bool) {
 
 #[tauri::command]
 pub fn desk_link_status(cache: State<'_, SharedCache>) -> Option<LinkStatus> {
-    cache.lock().unwrap().board.as_ref().map(|(port, info)| LinkStatus { port: port.clone(), firmware: info.firmware_version.clone(), online: info.online, wifi: port == WIFI_PORT })
+    let c = cache.lock().unwrap();
+    c.board.as_ref().map(|(port, info)| LinkStatus { port: port.clone(), firmware: info.firmware_version.clone(), online: info.online, wifi: port == WIFI_PORT, updating: c.updating })
 }
 
 /// Asks the thread holding the port and waits for its answer.

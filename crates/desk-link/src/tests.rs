@@ -45,6 +45,9 @@ fn all_to_board() -> Vec<ToBoard> {
         ToBoard::Ping,
         ToBoard::GetSecret,
         ToBoard::IdleScreen(Idle::Calendar),
+        ToBoard::UpdateBegin { size: 1_234_567, sha256: [7; 32] },
+        ToBoard::UpdateChunk { offset: 4096, bytes: vec![1, 2, 3] },
+        ToBoard::UpdateFinish,
     ]
 }
 

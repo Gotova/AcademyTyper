@@ -20,6 +20,11 @@ pub struct Storage<'d> {
 pub struct FlashError;
 
 impl<'d> Storage<'d> {
+    /// The whole flash (for program updates into the second slot).
+    pub fn raw(&mut self) -> &mut Flash<'d, esp_hal::Blocking> {
+        &mut self.flash
+    }
+
     /// Finds the `storage` partition. Returns it with its size.
     pub fn open(flash: FLASH<'d>) -> Option<(Self, u32)> {
         let mut flash = Flash::new(flash, Config::default()).ok()?;

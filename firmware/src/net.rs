@@ -1,10 +1,14 @@
 //! HTTPS downloads over Wi-Fi (weather now, calendar links later), always encrypted and with the
 //! server's certificate checked, like the app (SOVEREIGN_GATE.md 6).
 //!
-//! TLS 1.3 with `embedded-tls`. Its certificate check takes one root certificate per connection,
-//! so the board tries the root that fits the host first and the others after it. The roots are in
-//! `firmware/certs` (exported from Windows' root store): Let's Encrypt (ISRG Root X1), Google
-//! (GlobalSign Root CA, GTS Root R1), Microsoft and many others (DigiCert Global Root G2 / G3).
+//! TLS 1.3 with `embedded-tls`. Its certificate check takes one root and walks the server's chain
+//! strictly from the last certificate back to the server's own. Some servers send extra or doubled
+//! intermediates (iCloud sends Apple's intermediate twice, signed by DigiCert and by Apple), which
+//! that walk rejects; [`Verifier`] therefore tries every root against the chain as sent and
+//! against shorter pieces of it, and takes the first that checks out (signatures, dates and the
+//! host name, all by embedded-tls). The roots are in `firmware/certs` (exported from Windows' root
+//! store): Let's Encrypt (ISRG Root X1), Google (GlobalSign Root CA, GTS Root R1), Microsoft,
+//! Apple and many others (DigiCert Global Root G2 / G3).
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -18,7 +22,7 @@ use embassy_net::tcp::TcpSocket;
 use embassy_net::{IpAddress, Stack};
 use embassy_time::Duration;
 use embedded_tls::pki::CertVerifier;
-use embedded_tls::{Aes128GcmSha256, Certificate, CryptoProvider, CryptoRngCore, TlsClock, TlsConfig, TlsConnection, TlsContext, TlsError, TlsVerifier};
+use embedded_tls::{Aes128GcmSha256, Certificate, CertificateEntryRef, CertificateRef, CertificateVerifyRef, CryptoProvider, CryptoRngCore, TlsClock, TlsConfig, TlsConnection, TlsContext, TlsError, TlsVerifier};
 
 /// The board's time (Unix seconds, 0 = unknown), for checking certificate dates. (No 64-bit
 /// atomics on this chip; u32 lasts until 2106.)
@@ -59,31 +63,16 @@ pub async fn get(stack: Stack<'static>, url: &str) -> Result<Vec<u8>, String> {
     Err("too many redirects".into())
 }
 
-enum Failed {
-    /// The certificate didn't check out against this root.
-    Certificate,
-    Other(String),
-}
-
 async fn fetch(stack: Stack<'static>, link: &Link) -> Result<Response, String> {
     if UNIX.load(Ordering::Relaxed) == 0 {
         return Err("the time is unknown, so certificates can't be checked".into());
     }
     let addresses = stack.dns_query(&link.host, DnsQueryType::A).await.map_err(|e| format!("DNS: {e:?}"))?;
     let address = *addresses.first().ok_or("DNS: no address")?;
-    let mut order: Vec<usize> = (0..ROOTS.len()).collect();
-    order.sort_by_key(|&i| if likely_root(&link.host) == ROOTS[i].0 { 0 } else { 1 });
-    for i in order {
-        match attempt(stack, address, link, ROOTS[i].1).await {
-            Ok(answer) => return Ok(answer),
-            Err(Failed::Certificate) => continue,
-            Err(Failed::Other(e)) => return Err(e),
-        }
-    }
-    Err(format!("the certificate of {} is not trusted", link.host))
+    attempt(stack, address, link).await
 }
 
-/// The root a host's certificate most likely comes from (only an order to try them in).
+/// The root a host's certificate most likely comes from (tried first, to save time).
 fn likely_root(host: &str) -> &'static str {
     let ends = |s: &str| host == s || host.ends_with(&format!(".{s}"));
     if ends("google.com") || ends("googleusercontent.com") {
@@ -97,8 +86,8 @@ fn likely_root(host: &str) -> &'static str {
     }
 }
 
-async fn attempt(stack: Stack<'static>, address: IpAddress, link: &Link, root: &'static [u8]) -> Result<Response, Failed> {
-    let other = |e: String| Failed::Other(e);
+async fn attempt(stack: Stack<'static>, address: IpAddress, link: &Link) -> Result<Response, String> {
+    let other = |e: String| e;
     let (mut rx, mut tx) = (vec![0u8; 4096], vec![0u8; 2048]);
     let mut socket = TcpSocket::new(stack, &mut rx, &mut tx);
     socket.set_timeout(Some(Duration::from_secs(20)));
@@ -108,10 +97,11 @@ async fn attempt(stack: Stack<'static>, address: IpAddress, link: &Link, root: &
     let (mut read_buf, mut write_buf) = (vec![0u8; 16_640], vec![0u8; 16_640]);
     let config = TlsConfig::new().with_server_name(&link.host).enable_rsa_signatures();
     let mut tls = TlsConnection::new(socket, &mut read_buf, &mut write_buf);
-    let mut provider = Box::new(Provider { rng: Rng(esp_hal::rng::Rng::new()), verifier: CertVerifier::new(Certificate::X509(root)) });
+    let verifier = Verifier { first: likely_root(&link.host), host: link.host.clone(), chosen: None };
+    let mut provider = Box::new(Provider { rng: Rng(esp_hal::rng::Rng::new()), verifier });
     match tls.open(TlsContext::new(&config, &mut *provider)).await {
         Ok(()) => {}
-        Err(TlsError::InvalidCertificate | TlsError::InvalidSignature) => return Err(Failed::Certificate),
+        Err(TlsError::InvalidCertificate | TlsError::InvalidSignature) => return Err(format!("the certificate of {} is not trusted", link.host)),
         Err(e) => return Err(other(format!("TLS with {}: {e:?}", link.host))),
     }
 
@@ -145,7 +135,81 @@ async fn attempt(stack: Stack<'static>, address: IpAddress, link: &Link, root: &
 
 struct Provider {
     rng: Rng,
-    verifier: CertVerifier<'static, Aes128GcmSha256, Clock, CERT_SIZE>,
+    verifier: Verifier,
+}
+
+type Checker = CertVerifier<'static, Aes128GcmSha256, Clock, CERT_SIZE>;
+
+/// Checks the server's certificate against every root and against pieces of the chain it sent
+/// (see the module notes); embedded-tls does each check.
+struct Verifier {
+    /// The root to try first.
+    first: &'static str,
+    host: String,
+    /// The check that passed, for the signature over the handshake that follows.
+    chosen: Option<Box<Checker>>,
+}
+
+/// The chains to try, as indexes into the certificates the server sent (0 is its own): the whole
+/// chain, then shorter ones ending earlier, then its own with each single other one.
+fn pieces(count: usize) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = (1..=count).rev().map(|n| (0..n).collect()).collect();
+    for i in 2..count {
+        out.push(vec![0, i]);
+    }
+    out
+}
+
+fn copy<'a>(e: &CertificateEntryRef<'a>) -> CertificateEntryRef<'a> {
+    match e {
+        CertificateEntryRef::X509(d) => CertificateEntryRef::X509(d),
+        CertificateEntryRef::RawPublicKey(d) => CertificateEntryRef::RawPublicKey(d),
+    }
+}
+
+impl TlsVerifier<Aes128GcmSha256> for Verifier {
+    fn set_hostname_verification(&mut self, hostname: &str) -> Result<(), TlsError> {
+        self.host = hostname.into();
+        Ok(())
+    }
+
+    fn verify_certificate(&mut self, transcript: &<Aes128GcmSha256 as embedded_tls::TlsCipherSuite>::Hash, mut cert: CertificateRef) -> Result<(), TlsError> {
+        let mut roots: Vec<&(&str, &[u8])> = ROOTS.iter().collect();
+        roots.sort_by_key(|(name, _)| *name != self.first);
+        for (name, root) in roots {
+            for piece in pieces(cert.entries.len()) {
+                let mut trial = CertificateRef::with_context(&[]);
+                for &i in &piece {
+                    trial.add(copy(&cert.entries[i]))?;
+                }
+                let mut check: Box<Checker> = Box::new(CertVerifier::new(Certificate::X509(root)));
+                check.set_hostname_verification(&self.host)?;
+                if check.verify_certificate(transcript, trial).is_err() {
+                    continue;
+                }
+                // The real check on the server's own message, so its raw bytes are kept for the
+                // signature that follows; only the list of certificates is the piece that passed.
+                let kept: Vec<CertificateEntryRef> = piece.iter().map(|&i| copy(&cert.entries[i])).collect();
+                cert.entries.clear();
+                for e in kept {
+                    cert.add(e)?;
+                }
+                let mut real: Box<Checker> = Box::new(CertVerifier::new(Certificate::X509(root)));
+                real.set_hostname_verification(&self.host)?;
+                real.verify_certificate(transcript, cert)?;
+                if piece.len() > 1 && piece != (0..piece.len()).collect::<Vec<_>>() || *name != self.first {
+                    log::info!("{}: certificate checked against {name}", self.host);
+                }
+                self.chosen = Some(real);
+                return Ok(());
+            }
+        }
+        Err(TlsError::InvalidCertificate)
+    }
+
+    fn verify_signature(&mut self, verify: CertificateVerifyRef) -> Result<(), TlsError> {
+        self.chosen.as_mut().ok_or(TlsError::InvalidCertificate)?.verify_signature(verify)
+    }
 }
 
 impl CryptoProvider for Provider {

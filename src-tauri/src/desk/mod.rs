@@ -5,6 +5,7 @@
 pub mod academy;
 pub mod board;
 pub mod calendar;
+pub mod firmware;
 pub mod http;
 pub mod link;
 pub mod music;
@@ -149,6 +150,8 @@ pub struct Cache {
     sprites: HashMap<String, Option<Sprite>>,
     /// The display plugged in now: its port and what it said about itself.
     pub board: Option<(String, desk_link::BoardInfo)>,
+    /// A firmware update running on the display: how far, in percent.
+    pub updating: Option<u8>,
     /// Room temperature (tenths of a degree) and humidity (percent) from the display's sensor.
     pub climate: Option<(i32, u8)>,
     /// The display's battery charges (it is on a cable).

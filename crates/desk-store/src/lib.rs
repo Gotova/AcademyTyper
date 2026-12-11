@@ -151,6 +151,11 @@ impl<F: Flash> Store<F> {
         Self { flash, size }
     }
 
+    /// The flash underneath (the firmware also writes program updates through it).
+    pub fn flash_mut(&mut self) -> &mut F {
+        &mut self.flash
+    }
+
     /// How many profiles fit.
     pub fn homes(&self) -> usize {
         (self.size.saturating_sub(HOMES_START) / (2 * HOME_SLOT)) as usize

@@ -359,8 +359,8 @@ Clock
 Calendar
 - [x] Month on the left, with goal markers (can be turned off) — 2026-12-10, also drawn by the board itself
 - [x] Upcoming appointments on the right, by date — 2026-12-10
-- [x] Private calendar link (ICS), fetched by the board itself — 2026-12-10 (HTTPS; Google and Outlook, not yet
-      iCloud)
+- [x] Private calendar link (ICS), fetched by the board itself — 2026-12-10 (HTTPS; Google, Outlook and, since
+      2026-12-11, iCloud)
 - [ ] Google, Outlook and Apple sign-in (after the ICS link works)
 
 Music
@@ -395,7 +395,7 @@ Settings
 - [ ] Test: no "Windows protected your PC" warning when installing from the board's drive
 - [ ] Setup window in the app when a new board is plugged in (way 1, five steps, see 7) — *built on PC, opened from
       the settings, and by itself the first time a display this PC hasn't seen is plugged in; waiting for the board*
-- [ ] The app updates the board's program: over USB first, later over Wi-Fi. The firmware ships inside the app's
+- [x] The app updates the board's program over USB or Wi-Fi — 2026-12-11. The firmware ships inside the app's
       update (GitHub releases, see README), so one "Install" button in the settings updates both
 
 ### 8.6 Progress stored on the board (part of the display update)
@@ -597,7 +597,14 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
   markers from its stored progress. KEY's short press switches clock and calendar while no app is there (the app
   still gets the press). The links are private, so the log names only the calendar. Downloads run one at a time
   (two TLS handshakes at once made servers reset the connection); answers up to 3 MB. Tried on board 1 with a Google
-  calendar (111 KB, about 3 s). iCloud links don't work yet (its chain's order isn't what embedded-tls checks).
+  calendar (111 KB, about 3 s).
+- **iCloud and Outlook links** (2026-12-11): embedded-tls had three fixed limits that failed real certificates:
+  only the first 3 host names were kept (Outlook's certificate has 20), a name over 64 characters failed the whole
+  certificate, and a certificate with more than 12 extensions didn't decode (iCloud's has 14). `firmware/vendor/
+  embedded-tls` is a copy with those limits lifted (vendor/README.md). iCloud also sends its intermediate twice
+  (signed by DigiCert and by Apple); `net.rs`'s `Verifier` now tries every root against the chain and against
+  shorter pieces of it, in one connection, and embedded-tls checks each. Checked on the PC with the same code:
+  Open-Meteo, Google, Outlook and iCloud (p01-, p52-caldav) are trusted, Google's server under a wrong name is not.
 - **The app over Wi-Fi** (2026-12-10):
   - Pairing over USB: an unpaired board gets a random 32-byte secret from the app (`Pair`); a board paired with
     another PC gives its secret to any app over USB (`GetSecret` / `Secret`, new at the end of the enums), so
@@ -628,5 +635,16 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
     was full, so on a power supply the board froze on its start-up screen. It now writes to USB only while a PC is
     there (the frame counter, checked every second) and gives up after 500 ms. Tried: the board starts on a power
     supply and shows the clock.
-- **Next:** the focus ritual and music on the board's own screens; iCloud's certificate chain; measure 15 KB frames
+- **Program updates from the app** (2026-12-11): the release workflow builds `firmware/dist/sovereign-gate.bin`
+  (`espflash save-image`), the app's build.rs puts it into the app, and a board with an older firmware version
+  (`desk_link::firmware`, read from the image's app description) gets it when it connects: `UpdateBegin` (size,
+  SHA-256), 4 KB `UpdateChunk`s, `UpdateFinish`. `firmware/src/ota.rs` writes into the other program slot (each
+  sector erased just before it is written), checks the SHA-256, switches and restarts; the update screen shows the
+  progress, the settings show "Installing new firmware … 42 %". The new image starts on trial: it confirms itself
+  after 60 s; after 3 starts without that (a panic now restarts the board, and a watchdog restarts it when the main
+  loop stops for 20 s) it marks itself invalid and the old slot starts again. An unreadable slot choice (factory
+  leftovers) is cleared before the first update. Tried on board 1 over USB: 0.2.0 → 0.2.1 (confirmed), then a
+  0.2.2 that panics after 10 s → back to 0.2.1 after its failed starts. An image that fails before `main` can't
+  roll itself back (the bootloader has no rollback); USB and espflash remain the way back.
+- **Next:** the focus ritual and music on the board's own screens; measure 15 KB frames
   over USB and Wi-Fi.

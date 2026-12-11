@@ -42,7 +42,7 @@ use esp_hal::i2c::master::{Config as I2cConfig, I2c};
 use esp_hal::spi::Mode;
 use esp_hal::spi::master::{Config as SpiConfig, Spi};
 use esp_hal::time::Rate;
-use esp_hal::timer::timg::TimerGroup;
+use esp_hal::timer::timg::{MwdtStage, TimerGroup};
 use esp_hal::usb::usb_serial_jtag::UsbSerialJtag;
 use core::sync::atomic::{AtomicBool, Ordering};
 use log::{info, warn};
@@ -50,7 +50,7 @@ use log::{info, warn};
 use desk_link::{BoardInfo, FRAME_BYTES, FromBoard, Packet, Press, ROW_BYTES, Reader, Sender, ToBoard};
 use firmware::display::Display;
 use firmware::keep::Keep;
-use firmware::{battery, calendar, clock, flash, idle, link, logger, net, weather, wifi};
+use firmware::{battery, calendar, clock, flash, idle, link, logger, net, ota, weather, wifi};
 use desk_render::{Appointment, Screen};
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -96,6 +96,12 @@ struct Board<'d> {
     app_was_here: bool,
     /// The appointments, worked out once a minute (the minute they are for).
     appointments: Option<(i64, Vec<Appointment>)>,
+    /// A program update being received, and when its last part came.
+    update: Option<(ota::Update, Instant)>,
+    /// This firmware is new and on trial until it has run for a while (ota.rs).
+    trial: bool,
+    /// Restart at this moment (after an update, once the answer is out).
+    restart_at: Option<Instant>,
 }
 
 #[allow(clippy::large_stack_frames, reason = "main sets everything up once")]
@@ -114,6 +120,12 @@ async fn main(spawner: Spawner) -> ! {
     esp_alloc::psram_allocator!(peripherals.PSRAM, esp_hal::psram);
     esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: esp_bootloader_esp_idf::RECLAIMED_MEMORY_SIZE);
     esp_alloc::heap_allocator!(size: 48 * 1024);
+
+    // A watchdog restarts the board if the main loop stops for 20 s (it is fed every second): a
+    // hang then counts like a crash, and a new firmware on trial goes back to the old one (ota.rs).
+    let mut watchdog = TimerGroup::new(peripherals.TIMG1).wdt;
+    watchdog.set_timeout(MwdtStage::Stage0, esp_hal::time::Duration::from_secs(20));
+    watchdog.enable();
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timg0.timer0);
@@ -179,7 +191,8 @@ async fn main(spawner: Spawner) -> ! {
     spawner.spawn(link::link_task(stack).expect("app link task"));
 
     let meter = battery::Battery::new(peripherals.ADC1, peripherals.GPIO4);
-    let mut board = Board { display, screen, i2c, keep, time, climate: None, meter, battery: None, charging: false, trend: battery::Trend::default(), app_seen: None, usb_seen: None, app_pings: false, own: Screen::Clock, app_was_here: false, appointments: None };
+    let mut board = Board { display, screen, i2c, keep, time, climate: None, meter, battery: None, charging: false, trend: battery::Trend::default(), app_seen: None, usb_seen: None, app_pings: false, own: Screen::Clock, app_was_here: false, appointments: None, update: None, trial: false, restart_at: None };
+    board.trial = board.keep.flash().is_some_and(ota::on_start);
     board.own = board.idle();
 
     let key = Input::new(peripherals.GPIO18, InputConfig::default().with_pull(Pull::Up));
@@ -253,6 +266,7 @@ async fn main(spawner: Spawner) -> ! {
                 }
             }
             Either4::Third(()) => {
+                watchdog.feed();
                 USB_HOST.store(battery::usb_host(), Ordering::Relaxed);
                 board.keep.tick();
                 if let Some((unix, at)) = board.time {
@@ -261,12 +275,26 @@ async fn main(spawner: Spawner) -> ! {
                 if let Ok(unix) = wifi::TIMES.try_receive() {
                     board.set_time(unix);
                 }
+                if board.restart_at.is_some_and(|at| Instant::now() >= at) {
+                    esp_hal::system::software_reset();
+                }
+                if board.trial && Instant::now().as_millis() >= ota::CONFIRM_AFTER.as_millis() {
+                    board.trial = false;
+                    if let Some(f) = board.keep.flash() {
+                        ota::confirm(f);
+                    }
+                }
+                // An update the app stopped sending is dropped (the old firmware stays).
+                if board.update.as_ref().is_some_and(|(_, at)| at.elapsed() >= Duration::from_secs(30)) {
+                    warn!("update abandoned");
+                    board.update = None;
+                }
                 let app_here = board.app_here();
                 if board.app_was_here && !app_here {
                     board.own = board.idle();
                 }
                 board.app_was_here = app_here;
-                if !app_here {
+                if !app_here && board.update.is_none() {
                     board.show_own_screen();
                 }
                 // Joined or left a network: the app shows it (a Hello says so).
@@ -361,6 +389,48 @@ impl Board<'_> {
                 self.own = self.idle();
                 ack
             }
+            ToBoard::UpdateBegin { size, sha256 } => match self.keep.flash().map(|f| ota::Update::begin(f, size, sha256)) {
+                Some(Ok(update)) => {
+                    self.update = Some((update, Instant::now()));
+                    self.show_update(0.0);
+                    ack
+                }
+                Some(Err(e)) => refuse(e),
+                None => refuse("no flash"),
+            },
+            ToBoard::UpdateChunk { offset, bytes } => {
+                let (Some((update, at)), Some(flash)) = (self.update.as_mut(), self.keep.flash()) else {
+                    return vec![refuse("no update running")];
+                };
+                let before = (update.progress() * 50.0) as u32;
+                match update.part(flash, offset, &bytes) {
+                    Ok(()) => {
+                        *at = Instant::now();
+                        // The screen every 2 %, not for every part.
+                        let progress = update.progress();
+                        if (progress * 50.0) as u32 != before {
+                            self.show_update(progress);
+                        }
+                        ack
+                    }
+                    Err(e) => {
+                        self.update = None;
+                        refuse(e)
+                    }
+                }
+            }
+            ToBoard::UpdateFinish => match (self.update.take(), self.keep.flash()) {
+                (Some((update, _)), Some(flash)) => match update.finish(flash) {
+                    Ok(()) => {
+                        self.show_update(1.0);
+                        // Restart once the answer is out.
+                        self.restart_at = Some(Instant::now() + Duration::from_millis(800));
+                        ack
+                    }
+                    Err(e) => refuse(e),
+                },
+                _ => refuse("no update running"),
+            },
             ToBoard::GetSecret => match self.keep.config.secret {
                 Some(secret) => FromBoard::Secret(secret),
                 None => refuse("not paired"),
@@ -378,6 +448,21 @@ impl Board<'_> {
             }
         };
         vec![answer]
+    }
+
+    /// The update screen with its bar.
+    fn show_update(&mut self, progress: f32) {
+        use desk_render::screens::{Common, Status, StatusData};
+        let lang = match self.keep.config.settings.as_ref().map(|s| s.language.as_str()) {
+            Some("en") => desk_render::Lang::En,
+            _ => desk_render::Lang::De,
+        };
+        let zone = self.keep.config.zone.as_ref().map_or(desk_render::Zone::UTC, idle::zone);
+        let now = zone.local(self.time.map_or(0, |(unix, at)| unix + at.elapsed().as_secs() as i64));
+        let common = Common { lang, now, battery: self.battery, charging: None, offline: false };
+        let frame = desk_render::status(&StatusData { common, status: Status::Update { progress }, character: None });
+        self.screen = frame.packed().to_vec();
+        self.display.show(&self.screen);
     }
 
     /// The screen from the settings for when nobody types.
@@ -539,4 +624,12 @@ async fn key_task(mut key: Input<'static>) {
         let press = if down.elapsed() >= LONG_PRESS { Press::Long } else { Press::Short };
         let _ = KEYS.try_send(press);
     }
+}
+
+/// After a panic (esp-backtrace has printed it): restart, so a crash counts as a failed start of a
+/// new firmware on trial (ota.rs) instead of leaving the board standing.
+#[unsafe(no_mangle)]
+fn custom_halt() -> ! {
+    esp_hal::delay::Delay::new().delay_millis(500);
+    esp_hal::system::software_reset()
 }

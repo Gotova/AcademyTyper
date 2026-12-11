@@ -14,5 +14,6 @@ pub mod keep;
 pub mod link;
 pub mod logger;
 pub mod net;
+pub mod ota;
 pub mod weather;
 pub mod wifi;

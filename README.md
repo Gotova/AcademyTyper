@@ -39,6 +39,13 @@ cargo run --release          # build, put it on the board over USB and show its 
 
 Quit AcademyTyper first: while the app talks to the display it holds its COM port, and espflash can't open it.
 
+**Boards with the app.** The app carries the firmware (`firmware/dist/sovereign-gate.bin`, built into it by
+`src-tauri/build.rs`) and puts it on any connected board with an older one, over USB or Wi-Fi. The release workflow
+builds that image from the tagged code; to try it locally, run
+`espflash save-image --chip esp32s3 --flash-size 16mb target/xtensa-esp32s3-none-elf/release/firmware dist/sovereign-gate.bin`
+in `firmware/` before building the app. Raise `version` in `firmware/Cargo.toml` whenever the firmware changes, or
+boards keep the one they have. The `Firmware` workflow builds the image on every firmware change.
+
 Use `npm.cmd` rather than `npm` in Windows PowerShell: when script execution is disabled (the default policy),
 `npm` resolves to `npm.ps1` and is blocked before anything runs.
 
@@ -63,8 +70,9 @@ Installed apps update themselves from this repo's GitHub releases: Settings → 
 **Install** (`src-tauri/src/update.rs`, tauri-plugin-updater). To publish one, commit everything and run
 `npm.cmd run release -- 0.2.0 "What's new"` (`tools/release.mjs`): it sets the version, commits "Version 0.2.0",
 tags `v0.2.0` (the notes are the tag's message) and pushes. The tag starts the release workflow
-(`.github/workflows/release.yml`) on GitHub's machine: it builds the installer from the tagged code, signs it for the
-updater, writes `latest.json`, records where the build came from (an attestation) and creates the release.
+(`.github/workflows/release.yml`) on GitHub's machine: it builds the Sovereign Gate firmware and the installer (with
+the firmware inside) from the tagged code, signs the installer for the updater, writes `latest.json`, records where
+both came from (attestations) and creates the release with the installer, `latest.json` and the firmware image.
 
 The update signature uses the key in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` (the key file's contents)
 and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; its public half is in `tauri.conf.json`. **Keep a copy of the key and its

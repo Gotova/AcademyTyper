@@ -53,6 +53,14 @@ pub enum ToBoard {
     /// What the board shows when nobody types (and on its own, without a PC). A message of its own
     /// rather than a field of [`BoardSettings`], so older builds on either side still read Settings.
     IdleScreen(Idle),
+    /// A new firmware is coming: `size` bytes (an ESP-IDF app image) with this SHA-256. The board
+    /// gets its second program slot ready and shows the update screen; Refused if it can't.
+    UpdateBegin { size: u32, sha256: [u8; 32] },
+    /// The next part of the firmware, at `offset` (parts come in order, each answered).
+    UpdateChunk { offset: u32, bytes: Vec<u8> },
+    /// All parts sent: the board checks the SHA-256, switches to the new slot and restarts (it
+    /// answers before restarting). Refused if the check fails; the old firmware stays.
+    UpdateFinish,
 }
 
 /// The screen shown when nobody types.

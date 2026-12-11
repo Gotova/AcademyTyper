@@ -1,7 +1,8 @@
 # Builds and publishes a release when a version tag (v1.2.3) is pushed; tools/release.mjs pushes one.
 #
 # Everything a friend installs comes from here, built on GitHub's machine from the tagged source:
-# the NSIS installer, signed with the Tauri updater key so installed apps accept it as an update,
+# the Sovereign Gate firmware (built into the app, which updates boards with older firmware), the
+# NSIS installer, signed with the Tauri updater key so installed apps accept it as an update,
 # latest.json for the app's "Check for updates" button, and a build provenance attestation, which
 # GitHub signs and anyone can check: gh attestation verify <installer> --repo Gotova/AcademyTyper
 #
@@ -59,6 +60,26 @@ jobs:
       - name: Install npm packages
         run: npm ci
 
+      # The firmware's Xtensa toolchain (firmware/rust-toolchain.toml: "esp") and espflash, at the
+      # versions it is developed with.
+      - name: Install espup and espflash
+        run: |
+          cargo install espup --version 0.19.0 --locked
+          cargo install espflash --version 4.7.0 --locked
+
+      # One step, because espup's environment (PATH, LIBCLANG_PATH) only lives in this shell.
+      # The image goes to firmware/dist, where the app's build.rs picks it up.
+      - name: Build the Sovereign Gate firmware
+        run: |
+          espup install --targets esp32s3 --toolchain-version 1.100.0.0 --export-file "$env:RUNNER_TEMP\export-esp.ps1"
+          . "$env:RUNNER_TEMP\export-esp.ps1"
+          Push-Location firmware
+          cargo build --release --locked
+          New-Item -ItemType Directory -Force dist | Out-Null
+          espflash save-image --chip esp32s3 --flash-size 16mb target/xtensa-esp32s3-none-elf/release/firmware dist/sovereign-gate.bin
+          Pop-Location
+          if (-not (Test-Path firmware/dist/sovereign-gate.bin)) { throw "no firmware image" }
+
       # --locked: build exactly the dependencies in the committed Cargo.lock.
       - name: Build the signed installer
         env:
@@ -73,9 +94,9 @@ jobs:
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: ${{ steps.manifest.outputs.installer }}
-          # The Sovereign Gate firmware goes here too once this workflow builds it (one path per line;
-          # its toolchain comes from espup, see firmware/rust-toolchain.toml).
+          subject-path: |
+            ${{ steps.manifest.outputs.installer }}
+            firmware/dist/sovereign-gate.bin
 
       - name: Create the GitHub release
         env:
@@ -85,6 +106,6 @@ jobs:
           NOTES_FILE: ${{ steps.manifest.outputs.notes_file }}
         run: |
           $version = $env:GITHUB_REF_NAME.TrimStart('v')
-          gh release create $env:GITHUB_REF_NAME $env:INSTALLER $env:MANIFEST `
+          gh release create $env:GITHUB_REF_NAME $env:INSTALLER $env:MANIFEST firmware/dist/sovereign-gate.bin `
             --repo $env:GITHUB_REPOSITORY --verify-tag `
             --title "AcademyTyper $version" --notes-file $env:NOTES_FILE

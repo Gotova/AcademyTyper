@@ -24,6 +24,7 @@ extern crate alloc;
 
 mod cobs;
 pub mod crc;
+pub mod firmware;
 mod messages;
 pub mod sealed;
 #[cfg(test)]

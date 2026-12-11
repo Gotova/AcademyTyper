@@ -99,6 +99,7 @@ fn every_message_round_trips() {
         FromBoard::Climate { centi_celsius: 2150, permille_humidity: 455 },
         FromBoard::Log("started".into()),
         FromBoard::Secret([5; 32]),
+        FromBoard::Battery { percent: Some(73), charging: true },
     ];
     for m in answers {
         let bytes = encode(9, &m);

@@ -381,7 +381,9 @@ Buttons
 
 
 Battery
-- [ ] Battery level in a corner, once a battery is fitted
+- [x] Battery level in a corner — 2026-12-11: always shown (the user's choice: without a battery the pin reads a
+      steady ~3.74 V, so a missing battery can't be told from a half-full one); while it charges the bars fill up
+      one a second (the user picked this from four drafts)
 
 Settings
 - [ ] Reset the Sovereign Gate (forget Wi-Fi, calendars and profiles) from the settings, click twice (the button is built
@@ -615,5 +617,12 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
   - Found on the way: the network stack needs 8 sockets now; and PSRAM must be the first heap region, or TLS and
     link buffers fill internal RAM and the Wi-Fi driver can't take packets any more (the board went deaf after a
     download, then dropped off Wi-Fi).
+- **Battery and start-up** (2026-12-11): `firmware/src/battery.rs` reads GPIO 4 (ADC1, curve calibration, 1:3
+  divider, 16 readings) every 30 s; `desk_render::battery::percent` maps it on a lithium-ion curve (4.2 V full,
+  3.3 V empty). Charging = a PC on the USB port (its start-of-frame counter, USB_SERIAL_JTAG FRAM_NUM, moves) or the
+  voltage rose 25 mV within 5 minutes (a charger without data). The board tells the app with
+  `FromBoard::Battery { percent, charging }` when either changes; `Common.charging` animates the bars. Not yet
+  tried with a battery fitted. A set-up board that lost the time (no backup cell for the clock chip, power off)
+  shows the connecting screen with its network instead of hello until a time server or the app answers.
 - **Next:** the focus ritual and music on the board's own screens; iCloud's certificate chain; measure 15 KB frames
   over USB and Wi-Fi.

@@ -26,6 +26,8 @@ esp-radio = { version = "1.0.0-beta.2", features = ["esp32s3", "wifi", "unstable
 # HTTPS for the weather and calendar links: TLS 1.3 with the server's certificate checked.
 embedded-tls = { version = "0.19", default-features = false, features = ["log", "rustpki", "p384", "rsa", "alloc"] }
 rand_core = { version = "0.6", default-features = false }
+# The ADC's read_oneshot answers with nb results (battery voltage).
+nb = "1"
 embassy-net = { version = "0.9", features = ["dhcpv4", "dhcpv4-hostname", "udp", "tcp", "dns", "medium-ethernet", "proto-ipv4", "log"] }
 
 esp-bootloader-esp-idf = { version = "0.7.0", features = ["esp32s3", "log-04"] }

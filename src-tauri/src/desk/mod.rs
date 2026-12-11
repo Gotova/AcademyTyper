@@ -151,6 +151,8 @@ pub struct Cache {
     pub board: Option<(String, desk_link::BoardInfo)>,
     /// Room temperature (tenths of a degree) and humidity (percent) from the display's sensor.
     pub climate: Option<(i32, u8)>,
+    /// The display's battery charges (it is on a cable).
+    pub charging: bool,
     /// A screen picked with the display's KEY button.
     pub pick: Option<rules::Pick>,
     /// The automatic view's last screen and what the rules picked then (for KEY).
@@ -320,12 +322,14 @@ pub fn render(app: &AppHandle, view: View) -> Frame {
     let (today, goal, lifetime, upgrades) = (core.today() as u64, core.data.settings.daily_goal as u64, core.data.progress.lifetime(), game.upgrades.clone());
     let wifi_set = core.data.wifi.is_some();
     drop(core);
-    let (music_playing, battery, offline) = {
+    let (music_playing, battery, charging, offline) = {
         let c = cache.lock().unwrap();
         let (battery, offline) = board::corner(c.board.as_ref().map(|(_, info)| info), wifi_set);
-        (c.music.as_ref().is_some_and(|m| m.playing), battery, offline)
+        (c.music.as_ref().is_some_and(|m| m.playing), battery, c.charging, offline)
     };
-    let common = Common { lang, now, battery, offline };
+    // Charging: the bars fill up one a second.
+    let charging = (battery.is_some() && charging).then(|| (now_ms() / 1000) as u32);
+    let common = Common { lang, now, battery, charging, offline };
 
     let status = match view {
         View::Hello => Some(Status::Hello),
@@ -578,7 +582,7 @@ mod academy_view {
         for pose in [Pose::Writing, Pose::Asleep] {
             for frame in [0u32, 1, 7, 8, 13, 1_000_000, u32::MAX] {
                 let d = AcademyData {
-                    common: Common { lang: Lang::De, now: DateTime { date: Date::new(2026, 12, 7), hour: 14, minute: 5 }, battery: None, offline: false },
+                    common: Common { lang: Lang::De, now: DateTime { date: Date::new(2026, 12, 7), hour: 14, minute: 5 }, battery: None, charging: None, offline: false },
                     room_name: academy::room_name("dorm"),
                     art: art.clone(),
                     pose,

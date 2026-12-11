@@ -4,6 +4,7 @@
 
 extern crate alloc;
 
+pub mod battery;
 pub mod calendar;
 pub mod clock;
 pub mod display;

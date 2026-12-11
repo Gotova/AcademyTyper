@@ -24,10 +24,15 @@ pub const DROP: Icon = &["...#...", "...#...", "..###..", "..###..", ".#####.", 
 pub const FEATHER: Icon = &[".......##", "......#o#", ".....#oo#", "....#oo#.", "...#oo#..", "..#oo#...", "..###....", ".#.......", "#........"];
 
 /// Battery outline with up to four bars, 22 x 10 pixels.
-pub fn battery(f: &mut Frame, x: i32, y: i32, percent: u8) {
+pub fn battery(f: &mut Frame, x: i32, y: i32, percent: u8, charging: Option<u32>) {
     f.frame(x, y, 20, 10);
     f.rect(x + 20, y + 3, 2, 4, true);
-    let bars = ((percent.min(100) as i32) * 4 + 50) / 100;
+    let level = ((percent.min(100) as i32) * 4 + 50) / 100;
+    // Charging: from the level up, one more bar each step, then again (full stays full).
+    let bars = match charging {
+        Some(step) if level < 4 => level + (step % (5 - level as u32)) as i32,
+        _ => level,
+    };
     for i in 0..bars {
         f.rect(x + 2 + i * 4, y + 2, 3, 6, true);
     }
@@ -125,3 +130,26 @@ impl Weather {
 /// The weather icons the user supplied, redrawn in the display's two colours.
 #[path = "weather_icons.rs"]
 mod weather;
+
+#[cfg(test)]
+mod battery_tests {
+    use super::*;
+    use alloc::vec::Vec;
+    use crate::frame::Canvas;
+
+    fn bars(percent: u8, charging: Option<u32>) -> usize {
+        let mut f = Frame::new();
+        battery(&mut f, 0, 0, percent, charging);
+        // The middle of each bar's column.
+        (0..4).filter(|i| f.get(3 + i * 4, 5)).count()
+    }
+
+    #[test]
+    fn charging_fills_up_from_the_level() {
+        assert_eq!(bars(25, None), 1);
+        let steps: Vec<usize> = (0..5).map(|s| bars(25, Some(s))).collect();
+        assert_eq!(steps, [1, 2, 3, 4, 1]);
+        assert_eq!((0..3).map(|s| bars(100, Some(s))).collect::<Vec<_>>(), [4, 4, 4], "full stays full");
+        assert_eq!((0..5).map(|s| bars(0, Some(s))).collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
+    }
+}

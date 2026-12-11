@@ -84,6 +84,9 @@ pub enum FromBoard {
     Log(String),
     /// The Wi-Fi link's secret (answer to [`ToBoard::GetSecret`], over USB only).
     Secret([u8; 32]),
+    /// The battery level in percent and whether it charges, whenever either changes (None: the
+    /// level can't be measured).
+    Battery { percent: Option<u8>, charging: bool },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

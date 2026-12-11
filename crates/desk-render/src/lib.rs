@@ -11,6 +11,7 @@
 
 extern crate alloc;
 
+pub mod battery;
 pub mod cover;
 pub mod date;
 pub mod dorm;

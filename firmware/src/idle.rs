@@ -51,6 +51,12 @@ pub struct Inputs<'a> {
     pub climate: Option<(i16, u16)>,
     /// Networks are stored but the board isn't on one.
     pub offline: bool,
+    /// The newest stored network (shown while the board connects and the time is unknown).
+    pub network: Option<String>,
+    /// The battery level, when one is fitted.
+    pub battery: Option<u8>,
+    /// The battery charges (the bars fill up).
+    pub charging: bool,
     pub weather: Option<desk_render::WeatherNow>,
     /// Clock or calendar.
     pub screen: Screen,
@@ -59,16 +65,22 @@ pub struct Inputs<'a> {
 
 /// The screen to show now, packed like a Frame from the app.
 pub fn screen(i: &Inputs) -> Vec<u8> {
+    let charging = (i.battery.is_some() && i.charging).then_some((i.ms / 1000) as u32);
     let lang = match i.settings.map(|s| s.language.as_str()) {
         Some("en") => Lang::En,
         _ => Lang::De,
     };
     let character_name = i.progress.map_or("apprentice", |p| p.character.value.as_str());
-    // Not set up yet (no settings from an app) or the time is unknown: the hello screen.
+    // Not set up yet (no settings from an app): the hello screen. Set up but the time is unknown
+    // (after the power was off, until a time server or an app answers): connecting.
     let (Some(settings), Some(now)) = (i.settings, i.now) else {
         let now = i.zone.local(i.now.unwrap_or(0));
-        let common = Common { lang, now, battery: None, offline: false };
-        let data = StatusData { common, status: Status::Hello, character: None };
+        let common = Common { lang, now, battery: i.battery, charging, offline: false };
+        let status = match (i.settings, &i.network) {
+            (Some(_), Some(network)) => Status::Connecting { network: network.to_uppercase() },
+            _ => Status::Hello,
+        };
+        let data = StatusData { common, status, character: None };
         return desk_render::status(&data).packed().to_vec();
     };
     let local = i.zone.local(now);
@@ -76,7 +88,7 @@ pub fn screen(i: &Inputs) -> Vec<u8> {
         let prefix = format!("{:04}-{:02}-", local.date.year, local.date.month);
         let goal_days = i.progress.map_or(Vec::new(), |p| p.goal_days.iter().filter_map(|k| k.strip_prefix(&prefix)?.parse().ok()).collect());
         let data = CalendarData {
-            common: Common { lang, now: local, battery: None, offline: i.offline },
+            common: Common { lang, now: local, battery: i.battery, charging, offline: i.offline },
             goal_days,
             show_goals: settings.show_goal_markers,
             appointments: i.appointments.clone(),
@@ -87,7 +99,7 @@ pub fn screen(i: &Inputs) -> Vec<u8> {
     let character = character(character_name, if night { "sleeping" } else { "idle" });
     let words_today = i.progress.map_or(0, |p| p.day_words(&day_key(&i.zone, now, settings.day_rollover_hour))) as u64;
     let data = ClockData {
-        common: Common { lang, now: local, battery: None, offline: i.offline },
+        common: Common { lang, now: local, battery: i.battery, charging, offline: i.offline },
         nickname: settings.nickname.clone(),
         night,
         weather: i.weather,

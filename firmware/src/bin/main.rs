@@ -50,7 +50,7 @@ use log::{info, warn};
 use desk_link::{BoardInfo, FRAME_BYTES, FromBoard, Packet, Press, ROW_BYTES, Reader, Sender, ToBoard};
 use firmware::display::Display;
 use firmware::keep::Keep;
-use firmware::{calendar, clock, flash, idle, link, logger, net, weather, wifi};
+use firmware::{battery, calendar, clock, flash, idle, link, logger, net, weather, wifi};
 use desk_render::{Appointment, Screen};
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -79,6 +79,11 @@ struct Board<'d> {
     /// The time: Unix seconds at a moment (from the clock chip, the app or a time server).
     time: Option<(i64, Instant)>,
     climate: Option<(i16, u16)>,
+    /// The battery voltage meter and the level last told (None: no battery).
+    meter: Option<battery::Battery>,
+    battery: Option<u8>,
+    charging: bool,
+    trend: battery::Trend,
     /// When the app last sent anything, and whether it pings (then it counts as gone sooner).
     app_seen: Option<Instant>,
     /// When an app last sent anything over USB (USB has the screen over a Wi-Fi app).
@@ -173,7 +178,8 @@ async fn main(spawner: Spawner) -> ! {
     spawner.spawn(link::discovery_task(stack).expect("search task"));
     spawner.spawn(link::link_task(stack).expect("app link task"));
 
-    let mut board = Board { display, screen, i2c, keep, time, climate: None, app_seen: None, usb_seen: None, app_pings: false, own: Screen::Clock, app_was_here: false, appointments: None };
+    let meter = battery::Battery::new(peripherals.ADC1, peripherals.GPIO4);
+    let mut board = Board { display, screen, i2c, keep, time, climate: None, meter, battery: None, charging: false, trend: battery::Trend::default(), app_seen: None, usb_seen: None, app_pings: false, own: Screen::Clock, app_was_here: false, appointments: None };
     board.own = board.idle();
 
     let key = Input::new(peripherals.GPIO18, InputConfig::default().with_pull(Pull::Up));
@@ -265,6 +271,17 @@ async fn main(spawner: Spawner) -> ! {
                 }
                 if climate_at.is_none_or(|t| t.elapsed() >= CLIMATE_EVERY) {
                     climate_at = Some(Instant::now());
+                    if let Some(mv) = board.meter.as_mut().and_then(battery::Battery::millivolts) {
+                        board.trend.push(mv);
+                        let (level, charging) = (Some(battery::level(mv)), battery::charging(&board.trend));
+                        info!("battery: {mv} mV -> {level:?}, charging {charging}");
+                        if (level, charging) != (board.battery, board.charging) {
+                            (board.battery, board.charging) = (level, charging);
+                            let message = FromBoard::Battery { percent: level, charging };
+                            to_wifi(&message);
+                            send(&mut tx, &mut sender, &message).await;
+                        }
+                    }
                     match clock::climate(&mut board.i2c) {
                         Ok((centi_celsius, permille_humidity)) => {
                             board.climate = Some((centi_celsius, permille_humidity));
@@ -401,6 +418,9 @@ impl Board<'_> {
             climate: self.climate,
             offline,
             weather: weather::current(),
+            network: self.keep.config.networks.first().map(|n| n.ssid.clone()),
+            battery: self.battery,
+            charging: self.charging,
             screen: self.own,
             appointments: Vec::new(),
         };
@@ -441,7 +461,7 @@ impl Board<'_> {
             protocol: desk_link::PROTOCOL,
             online: wifi::ONLINE.load(Ordering::Relaxed),
             paired: self.keep.config.secret.is_some(),
-            battery_percent: None,
+            battery_percent: self.battery,
         }
     }
 }
@@ -476,6 +496,7 @@ fn hello_screen() -> Vec<u8> {
             lang: desk_render::text::Lang::De,
             now: DateTime { date: Date::new(2026, 1, 1), hour: 0, minute: 0 },
             battery: None,
+            charging: None,
             offline: false,
         },
         status: Status::Hello,

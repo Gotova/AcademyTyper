@@ -39,6 +39,8 @@ pub struct Common {
     pub now: DateTime,
     /// Battery level in percent, when a battery is fitted.
     pub battery: Option<u8>,
+    /// While it charges: a counter (seconds) that moves the bars filling up.
+    pub charging: Option<u32>,
     /// No Wi-Fi: a small crossed-out Wi-Fi sign in the top right corner (the screens keep
     /// running; there is no screen of its own for it).
     pub offline: bool,
@@ -109,7 +111,7 @@ fn corner(f: &mut Frame, c: &Common, right: i32, y: i32) -> i32 {
     let mut x = right;
     if let Some(p) = c.battery {
         x -= 22;
-        icons::battery(f, x, y, p);
+        icons::battery(f, x, y, p, c.charging);
         x -= 6;
     }
     if c.offline {
@@ -567,7 +569,7 @@ mod tests {
     use alloc::vec;
 
     fn common(lang: Lang) -> Common {
-        Common { lang, now: DateTime { date: Date::new(2026, 12, 6), hour: 14, minute: 47 }, battery: None, offline: false }
+        Common { lang, now: DateTime { date: Date::new(2026, 12, 6), hour: 14, minute: 47 }, battery: None, charging: None, offline: false }
     }
 
     fn clock_data() -> ClockData {
@@ -672,7 +674,7 @@ mod view_tests {
     use super::*;
 
     fn common() -> Common {
-        Common { lang: Lang::De, now: DateTime { date: Date::new(2026, 12, 7), hour: 14, minute: 5 }, battery: None, offline: false }
+        Common { lang: Lang::De, now: DateTime { date: Date::new(2026, 12, 7), hour: 14, minute: 5 }, battery: None, charging: None, offline: false }
     }
 
     fn academy_data(pose: Pose, ritual: Option<u32>) -> AcademyData {

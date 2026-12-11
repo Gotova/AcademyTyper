@@ -231,7 +231,7 @@ fn run<P: Read + Write>(app: &AppHandle, port: &str, mut link: Link<P>, commands
         eprintln!("Sovereign Gate on {port}: {err}");
     }
     let mut c = cache.lock().unwrap();
-    (c.board, c.climate, c.pick) = (None, None, None);
+    (c.board, c.climate, c.pick, c.charging) = (None, None, None, false);
     drop(c);
     let _ = app.emit("deskLink", ());
 }
@@ -250,6 +250,7 @@ fn handle(app: &AppHandle, cache: &SharedCache, port: &str, event: Event) -> boo
             return true;
         }
         Event::Key(Press::Long) => {}
+        Event::Charging(charging) => cache.lock().unwrap().charging = charging,
         Event::Climate { centi_celsius, permille_humidity } => {
             cache.lock().unwrap().climate = Some(((centi_celsius as i32 + 5) / 10, (permille_humidity / 10).min(100) as u8));
         }

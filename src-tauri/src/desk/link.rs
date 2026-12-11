@@ -37,6 +37,8 @@ pub enum Event {
     Progress { profile: String, progress: Box<Progress> },
     /// The board greeted again (it restarted, or Wi-Fi or battery changed).
     Info(BoardInfo),
+    /// The board's battery charges (or stopped).
+    Charging(bool),
     /// The board refused something it was sent (an older firmware may not know it yet).
     Refused(String),
     Log(String),
@@ -297,6 +299,11 @@ impl<P: Read + Write> Link<P> {
             FromBoard::Climate { centi_celsius, permille_humidity } => self.events.push_back(Event::Climate { centi_celsius, permille_humidity }),
             FromBoard::Screenshot(bits) => self.screenshot = Some(bits),
             FromBoard::Secret(secret) => self.secret = Some(secret),
+            FromBoard::Battery { percent, charging } => {
+                self.info.battery_percent = percent;
+                self.events.push_back(Event::Info(self.info.clone()));
+                self.events.push_back(Event::Charging(charging));
+            }
             FromBoard::Log(line) => self.events.push_back(Event::Log(line)),
         }
         // Answers nobody asked for (screens, settings) are not kept.

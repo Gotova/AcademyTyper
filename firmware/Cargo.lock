@@ -1484,6 +1484,7 @@ dependencies = [
  "esp-radio",
  "esp-rtos",
  "log",
+ "nb 1.1.0",
  "png",
  "progress",
  "rand_core 0.6.4",

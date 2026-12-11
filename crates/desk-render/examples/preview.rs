@@ -70,7 +70,7 @@ fn main() {
     let sleeping = load_sprite(&sprites.join("aster_sleeping.png"));
 
     let today = Date::new(2026, 12, 6);
-    let common = |lang, hour, battery| Common { lang, now: DateTime { date: today, hour, minute: 47 }, battery, offline: false };
+    let common = |lang, hour, battery| Common { lang, now: DateTime { date: today, hour, minute: 47 }, battery, charging: None, offline: false };
 
     let clock_data = |lang, hour: u8, night: bool, battery, kind| ClockData {
         common: common(lang, hour, battery),

@@ -1,6 +1,6 @@
 [package]
 name = "academytyper"
-version = "0.12.0"
+version = "0.12.1"
 description = "A pixel-art magic academy desktop companion that grows with every word you type"
 edition = "2024"
 

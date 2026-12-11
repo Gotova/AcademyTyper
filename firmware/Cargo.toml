@@ -4,7 +4,7 @@ name         = "firmware"
 description  = "AcademyTyper Sovereign Gate firmware (Waveshare ESP32-S3-RLCD-4.2)"
 publish      = false
 rust-version = "1.100"
-version      = "0.3.1"
+version      = "0.3.2"
 
 [[bin]]
 name = "firmware"

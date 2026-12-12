@@ -3,77 +3,354 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sovereign Gate · AcademyTyper</title>
-<meta name="description" content="Das Sovereign Gate und AcademyTyper: ein kleines Display für deinen Schreibtisch und die App dazu.">
+<title>Das Sovereign Gate · Ein Brief von Leander Kronn</title>
+<meta name="description" content="Das Sovereign Gate und AcademyTyper: ein Brief aus der Fimblewood Academy, und darunter, wie alles funktioniert.">
 <style>
-  @font-face { font-family: "Jersey 10"; src: url("fonts/Jersey10-Regular.ttf") format("truetype"); font-display: swap; }
-  :root { --paper: #eee0c2; --ink: #33285a; }
+  @font-face { font-family: "Cinzel"; src: url("fonts/Cinzel.ttf") format("truetype"); font-weight: 400 900; font-display: swap; }
+  @font-face { font-family: "EB Garamond"; src: url("fonts/EBGaramond.ttf") format("truetype"); font-weight: 400 800; font-display: swap; }
+  @font-face { font-family: "EB Garamond"; src: url("fonts/EBGaramond-Italic.ttf") format("truetype"); font-weight: 400 800; font-style: italic; font-display: swap; }
+  :root {
+    --page: #fdfbf7; --paper: #f3ead8; --ink: #3a2f27; --gold: #b38b45; --gold-soft: #dcc79c; --red: #85372a;
+  }
   * { box-sizing: border-box; }
-  html { background: var(--paper); color: var(--ink); }
-  body { margin: 0; font-family: "Jersey 10", ui-monospace, monospace; font-size: 22px; line-height: 1.35; }
-  main { max-width: 680px; margin: 0 auto; padding: 32px 20px 56px; }
-  h1, h2 { font-weight: normal; letter-spacing: 0.02em; margin: 0; }
-  h1 { font-size: 56px; line-height: 1; }
-  h2 { font-size: 32px; margin-top: 44px; }
-  .kicker { font-size: 20px; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px; }
-  p { margin: 12px 0; }
-  .rule { border: 0; border-top: 3px dotted var(--ink); margin: 36px 0 0; }
-  figure { margin: 22px 0 0; }
-  figure img { display: block; width: 100%; height: auto; image-rendering: pixelated; border: 3px solid var(--ink); }
-  figcaption { font-size: 18px; margin-top: 6px; }
-  ol { padding-left: 1.3em; margin: 12px 0; }
-  li { margin: 8px 0; }
-  .download { display: block; text-align: center; text-decoration: none; color: var(--paper); background: var(--ink);
-              font-size: 34px; padding: 18px 16px; margin: 26px 0 8px; border: 3px solid var(--ink); }
-  .download:hover, .download:focus { background: var(--paper); color: var(--ink); }
-  .address { text-align: center; font-size: 20px; }
-  code { font-family: inherit; border-bottom: 2px solid var(--ink); }
-  .small { font-size: 18px; }
+  html { background: var(--paper); }
+  body { margin: 0; color: var(--ink); font-family: "EB Garamond", Georgia, serif; font-size: 19px; line-height: 1.55; }
+  main { max-width: 820px; margin: 0 auto; background: var(--page); padding: 48px 56px 64px; box-shadow: 0 0 0 1px var(--gold-soft); }
+  @media (max-width: 640px) { main { padding: 32px 20px 48px; } body { font-size: 18px; } }
+  .caps { font-family: "Cinzel", Georgia, serif; }
+  .kicker { font-family: "Cinzel", Georgia, serif; color: var(--gold); text-align: center; letter-spacing: 0.22em; font-size: 13px; text-transform: uppercase; margin: 0 0 22px; }
+  .portrait { display: block; width: 150px; height: 150px; margin: 0 auto; border-radius: 50%; border: 2px solid var(--gold); object-fit: cover; background: var(--paper); }
+  .small-portrait { width: 22px; height: 22px; border-radius: 50%; vertical-align: -5px; border: 1px solid var(--gold); object-fit: cover; margin-left: 3px; }
+  h1, h2, h3 { font-family: "Cinzel", Georgia, serif; font-weight: 700; margin: 0; }
+  h1 { text-align: center; font-size: 38px; letter-spacing: 0.03em; margin-top: 16px; }
+  .to { text-align: center; font-style: italic; margin-top: 2px; }
+  .to b { font-style: normal; font-family: "Cinzel", Georgia, serif; font-weight: 700; font-size: 16px; }
+  .divider { display: flex; align-items: center; gap: 14px; margin: 22px auto 30px; max-width: 520px; color: var(--gold); }
+  .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--gold); }
+  p { margin: 0 0 14px; text-align: justify; hyphens: auto; }
+  .name { font-family: "Cinzel", Georgia, serif; font-weight: 700; font-size: 16px; }
+  .gift { text-align: center; margin: 40px 0 26px; padding: 16px 0; border-top: 1px solid var(--gold-soft); border-bottom: 1px solid var(--gold-soft); }
+  .gift .kicker { margin: 0 0 6px; }
+  .gift h2 { color: var(--red); font-size: 42px; letter-spacing: 0.03em; }
+  .section-title { text-align: center; color: var(--red); font-size: 22px; letter-spacing: 0.06em; margin: 40px 0 22px; padding: 10px 0; border-top: 1px solid var(--gold-soft); border-bottom: 1px solid var(--gold-soft); }
+  h3 { color: var(--red); font-size: 16px; letter-spacing: 0.14em; text-transform: uppercase; margin: 36px 0 14px; padding-bottom: 6px; border-bottom: 1px solid var(--gold-soft); }
+  ul, ol { margin: 0 0 16px; padding-left: 1.4em; }
+  li { margin: 0 0 8px; }
+  ul li::marker { color: var(--gold); }
+  ol li::marker { color: var(--red); font-weight: 700; }
+  .em { font-family: "Cinzel", Georgia, serif; color: var(--red); font-weight: 700; }
+  .sign { text-align: right; font-style: italic; color: var(--red); font-size: 24px; margin-top: 18px; }
+  .star { text-align: center; color: var(--gold); font-size: 22px; margin: 28px 0; }
+  .note { background: var(--paper); border-left: 3px solid var(--gold); border-radius: 0 6px 6px 0; padding: 18px 22px; margin: 22px 0; }
+  .note h4 { font-family: "Cinzel", Georgia, serif; color: var(--red); letter-spacing: 0.14em; font-size: 14px; margin: 0 0 10px; }
+  .note ul { columns: 2; column-gap: 28px; }
+  @media (max-width: 640px) { .note ul { columns: 1; } }
+  .note li { break-inside: avoid; }
+  .repo { text-align: center; font-family: "Cinzel", Georgia, serif; color: var(--red); letter-spacing: 0.06em; margin: 8px 0 14px; }
+  .repo a { color: inherit; }
+  figure { margin: 18px 0 24px; }
+  figure img { display: block; width: 100%; height: auto; image-rendering: pixelated; border: 1px solid var(--gold-soft); border-radius: 4px; background: #fff; }
+  figure.narrow img { width: auto; max-width: 100%; margin: 0 auto; }
+  figcaption { font-size: 15px; font-style: italic; text-align: center; margin-top: 6px; color: #6b5a48; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 18px 0 24px; }
+  .grid figure { margin: 0; }
+  @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+  b { font-weight: 700; }
+  .download { display: block; text-align: center; text-decoration: none; font-family: "Cinzel", Georgia, serif; font-weight: 700; letter-spacing: 0.06em;
+              color: var(--page); background: var(--red); font-size: 22px; padding: 18px 16px; margin: 30px 0 8px; border-radius: 6px; }
+  .download:hover, .download:focus { background: #6d2b20; }
+  .after { text-align: center; font-size: 16px; }
 </style>
 </head>
 <body>
 <main>
-  <div class="kicker">AcademyTyper</div>
-  <h1>Das Sovereign Gate</h1>
+  <p class="kicker">Fimblewood Academy · Sovereign Gate · Für Aman, Aster und Oliv</p>
+  <!-- PORTRAIT: Leander -->
+  <h1>Leander Kronn</h1>
+  <p class="to">an <b>Aman</b><!-- PORTRAIT: Aman -->, <b>Aster</b><!-- PORTRAIT: Aster --> und <b>Oliv</b><!-- PORTRAIT: Oliv --></p>
+  <div class="divider">✦</div>
 
-  <!-- Hier steht deine Vorstellung. Ein Entwurf, frei zu ändern. -->
-  <p>Ein kleines Fenster in die Magierakademie, für deinen Schreibtisch. Während du am PC schreibst, schreibt
-  deine Figur im Display mit: Jedes Wort bringt sie im Studium voran, vom Lehrling bis ganz nach oben.</p>
-  <p>Wenn du nicht schreibst, zeigt das Sovereign Gate die Uhr, das Wetter, das Raumklima und deine nächsten
-  Termine. Es holt sich das alles selbst über dein WLAN, auch wenn der PC aus ist.</p>
+  <p>Aman, Aster, Oliv,</p>
+  <p>ich hoffe, es geht euch so weit gut. Die erste Woche ist bald geschafft, und so, wie ich von Prof. Sable gehört
+  habe, schlagt ihr euch gut. Das freut mich. Allerdings wurde ich von anderer Seite gebeten, euch dennoch ein wenig
+  unter die Arme zu greifen.</p>
+  <p><span class="name">Aman</span>, eine der Professorinnen (die hier erst mal anonym bleiben will), hat darum
+  gebeten, dass ich ein Auge auf deine akademische Laufbahn werfe. Sie macht sich wohl Sorgen, du würdest mehr nach
+  deiner Schwester als nach deinem Bruder kommen. Wenn ich dem Glauben schenke, was ich von dem Silkball-Match gehört
+  habe, dann bin ich geneigt, das zu glauben.</p>
+  <p><span class="name">Aster</span>, dein Bruder hat mich gebeten, dir zu helfen, wo ich kann. Auch wenn ich mir da
+  weniger Sorgen mache als er, will ich ihm ein guter Freund sein und ihm hiermit helfen. Vielleicht legst du für mich
+  ein gutes Wort ein und sagst ihm, er soll mit seiner Freundin endlich mal Ilvane und mich auf ein Doppel-Date
+  begleiten? Er zeigt mir nur die kalte Schulter …</p>
+  <p><span class="name">Oliv</span>, ich wurde von Prof. Ruttleford gebeten, dir zu helfen. Er sagte mir, du wärst
+  ein wenig zu verträumt im Unterricht? Ja, Drachen sind super, und Drachen-Logos sind ein wichtiger Bestandteil
+  unseres Wheel of Existence, aber davon zu träumen bringt dich nicht weiter.</p>
+  <p>Daher hier mein Geschenk an euch:</p>
 
-  <figure>
-    <img src="images/schreiben.png" width="800" height="600" alt="Das Display, während geschrieben wird: die Figur im Wohnheimzimmer am Schreibtisch, darunter der Fortschritt der Aufgabe.">
-    <figcaption>Beim Schreiben</figcaption>
-  </figure>
-  <figure>
-    <img src="images/uhr.png" width="800" height="600" alt="Die Uhr-Ansicht: Uhrzeit, Datum, Wetter, Raumklima und die Wörter von heute.">
-    <figcaption>Die Uhr, wenn du gerade nicht schreibst</figcaption>
-  </figure>
-  <figure>
-    <img src="images/kalender.png" width="800" height="600" alt="Die Kalender-Ansicht: der Monat mit den Tagen, an denen das Ziel erreicht wurde, und die nächsten Termine.">
-    <figcaption>Der Kalender, umschaltbar mit der KEY-Taste</figcaption>
-  </figure>
+  <div class="gift">
+    <p class="kicker">Ein Geschenk für eure Studienzeit</p>
+    <h2>Das Sovereign Gate</h2>
+  </div>
 
-  <hr class="rule">
-  <h2>So geht's los</h2>
-  <p>Du brauchst einen Windows-PC. Die Schritte machst du am PC, nicht am Handy.</p>
+  <p>Ich habe lange gegrübelt, wie man anderen am besten etwas beibringt. Schlussendlich lag es auf der Hand: Am
+  besten lernt man, indem man es anderen beibringt.</p>
+  <p>Das Sovereign Gate ist eine kleine Pocket-Dimension, die eine Akademie ähnlich der unseren beinhaltet. In dieser
+  Akademie gibt es einen kleinen Studenten, dem es leider schwerfällt, konzentriert zu lernen. Ihr müsst ihm bitte
+  helfen. Indem ihr konzentriert arbeitet, helft ihr ihm, seinem Ziel näherzukommen. Und glaubt mir, er hat große
+  Ziele. Er will es bis zum Pinnacle Adept schaffen.</p>
+
+  <h2 class="section-title">Wie es funktioniert</h2>
+  <p>Das Sovereign Gate könnt ihr einfach auf euren Schreibtisch stellen. Es hat sogar ein aufklappbares Standbein
+  hinten! Im Sovereign Gate seht ihr euren Studenten. Denkt daran, dass er faul ist. Bemerkt er, dass ihr nicht
+  arbeitet und aufpasst, hört er auf zu lernen und schläft irgendwann ein! Aber so kommt er seinem Ziel nicht näher.
+  Bemerkt er dagegen, dass ihr gerade selbst etwas schreibt, dann lernt auch er fleißig.</p>
+  <p>Ihr könnt ihm außerdem sagen, dass er verschiedene Assignments machen soll. Assignments haben verschiedene
+  Schwierigkeitsgrade: Manche benötigen nur 300 Worte, andere wiederum 50.000. Je größer das Assignment, desto größer
+  die Belohnung! Welche Belohnung? Crowns!</p>
+  <p>Mit Crowns könnt ihr eurem kleinen Studenten Upgrades kaufen: eine bessere Feder, mehr Bücher und größere
+  Schreibblöcke.</p>
+  <ul>
+    <li>Die Feder ist verzaubert. Sie gibt ihm abhängig von euren geschriebenen Worten Crowns. Wenn ihr die Feder
+      upgradet, bekommt euer Student mehr Crowns pro Wort.</li>
+    <li>Mit Büchern erhöht ihr die Insight eures Studenten. Er bekommt bessere Noten auf seine Assignments und damit
+      auch mehr Crowns, wenn er sie vollendet.</li>
+    <li>Mit den größeren Schreibblöcken kann euer Student längere Assignments schreiben!</li>
+  </ul>
+  <p>Euer Student hat außerdem einen Rang. Wie ihr fängt er als Apprentice an und arbeitet sich die Stufen eines
+  Adepts hoch, bis hin zum Pinnacle Adept. Er muss nur genug lernen …</p>
+  <p>Die Assignments sind übrigens immer mit einem Thema verknüpft! Das Thema könnt ihr in eurem Spellbook auswählen,
+  gemeinsam mit der Länge des Assignments. Wenn ihr genug Assignments zu den verschiedenen Themen abgegeben habt,
+  schaltet ihr verschiedene Dinge frei, wie gewisse bekannte Aussehen für euren Studenten oder Items, die er in seinem
+  Zimmer verstaut.</p>
+  <p>Ihr könnt eurem Studenten besonders mithilfe eines <span class="em">Focus Rituals</span> helfen.</p>
+  <p>Focus Rituals könnt ihr in eurem Spellbook unter dem gleichnamigen Kapitel starten. Ein Ritual dauert eine
+  Stunde, und während dieser Stunde darf euer Student nicht einschlafen! Schafft ihr es, mehrfach die Rituale
+  abzuschließen, schaltet ihr verschiedene Räume frei, in denen euer Student lernen kann. Diese Räume geben keinen
+  besonderen Vorteil, aber wenn ihr genug Rituale abschließt, kommt ihr schlussendlich in das Büro der Rektorin!
+  Soweit ich weiß, ähnelt es sehr dem unserer Rektorin.</p>
+  <p>Wenn ihr weitere Fragen habt, dann kommt mich suchen!</p>
+  <p class="sign">Leander</p>
+  <div class="star">✦</div>
+
+  <p class="kicker">Out of Universe</p>
+  <h1 style="font-size: 32px">Für die Spieler</h1>
+  <div class="divider">✦</div>
+
+  <p>Also, hier mal Out of Universe.</p>
+  <p>Das Ding ist ein Tool, um konzentriert zu arbeiten. Heutzutage fällt das vielen schwer, mir inklusive. Deshalb
+  habe ich die letzten Wochen damit verbracht, mir das so zu bauen, wie ich es haben will: ein Tool, das mich dazu
+  bringt, mehr zu schreiben, und das auch ein Gefühl von Progress vermittelt.</p>
+
+  <h3>So fangt ihr an</h3>
   <ol>
-    <li>Öffne am PC <code>gotova.github.io/AcademyTyper</code> und lade AcademyTyper herunter (Knopf unten).</li>
-    <li>Starte die heruntergeladene Datei. Windows warnt vielleicht, weil die App kein gekauftes Zertifikat hat:
-      klicke auf <em>Weitere Informationen</em> und dann auf <em>Trotzdem ausführen</em>.</li>
-    <li>Schließ das Sovereign Gate mit dem USB-Kabel an den PC an.</li>
-    <li>Die App findet es von selbst und öffnet die Einrichtung. Dort gibst du deinen Namen, deinen Ort und dein
-      WLAN an.</li>
+    <li>Ladet AcademyTyper am PC herunter: mit dem Knopf ganz unten auf dieser Seite. Am PC findet ihr sie unter
+      <b>gotova.github.io/AcademyTyper</b>.</li>
+    <li>Startet die Setup-Datei. Windows warnt vermutlich. Das könnt ihr ignorieren (indem ihr auf „Weitere
+      Informationen“ und „Trotzdem ausführen“ klickt), aber dazu unten mehr.</li>
+    <li>Schließt das Sovereign Gate mit dem USB-Kabel an euren PC an.</li>
+    <li>Ihr solltet ein Setup-Fenster bekommen und euch durch ein paar Fragen navigieren. Ihr legt auch ein Profil an,
+      falls ihr das Sovereign Gate teilen oder es auf mehreren Rechnern (oder Laptops) benutzen wollt.</li>
+    <li>Anschließend sollte alles funktionieren! Hoffentlich!</li>
   </ol>
-  <p>Danach hält die App sich und das Sovereign Gate von selbst aktuell.</p>
+
+  <div class="note">
+    <h4>SICHERHEITSHINWEIS!</h4>
+    <p>Ich will vollkommen transparent sein, weil ihr wissen solltet, womit ihr hier arbeitet. Die Hardware
+    beinhaltet die folgenden Komponenten:</p>
+    <ul>
+      <li>ein LCD-Display ohne Backlight</li>
+      <li>ein kleiner Mini-Computer (ESP32-S3)</li>
+      <li>ein WLAN-Empfänger</li>
+      <li>ein Bluetooth-Empfänger (wird von mir nicht verwendet)</li>
+      <li>zwei Mikrofone (werden von mir nicht verwendet)</li>
+      <li>ein Lautsprecher (wird von mir nicht verwendet)</li>
+      <li>ein Temperatursensor</li>
+      <li>ein Luftfeuchtigkeitssensor</li>
+      <li>ein Uhr-Chip</li>
+    </ul>
+    <p>Nicht nur das: Die Software liest eure Tastendrücke. Wohlgemerkt, ich speichere keine Worte oder sonst was,
+    ich schaue nur, ob etwas getippt wurde, was ein Wort sein könnte, und erhöhe den Counter um eins. Es gibt noch
+    andere Statistiken, die ganz cool sind, zum Beispiel welche Tasten ihr am meisten drückt, an welchen Wochentagen
+    ihr eure Wortziele am öftesten erreicht und so etwas. Aber als Grundsatz: Es bleibt alles auf eurem PC oder auf
+    dem Sovereign Gate. Das Ding hat WLAN, aber nur, um ohne direkte USB-Verbindung zu funktionieren (und, falls ihr
+    wollt, um Wetterdaten auszulesen und eure Termine anzuzeigen, dazu komme ich unten).</p>
+    <p>Worauf ich hier hinauswill, ist, dass das Ding gefährlich sein kann. In den Händen von jemandem, der Schaden
+    anrichten will, könnte es dauerhaft mithören bzw. mitlesen und die Daten per WLAN irgendwohin schicken.</p>
+    <p>Mir ist wichtig, dass ihr auf so etwas achtet, weil die Konsequenzen hoch sein können. Deshalb ist mein Code
+    öffentlich:</p>
+    <p class="repo"><a href="https://github.com/Gotova/AcademyTyper">github.com/Gotova/AcademyTyper</a></p>
+    <p>Lasst gerne den KI-Agenten eurer Wahl da durchgucken. Wenn etwas gefunden wird, gebt mir bitte Bescheid, aber
+    da sollte nichts sein.</p>
+  </div>
+
+  <p>Nun denn, hier eine Beschreibung von allem, was das Ding kann.</p>
+
+  <h3>Die App am PC</h3>
+  <p>Das Ganze funktioniert auch, wenn ihr das Sovereign Gate nicht verbunden habt (weder per Kabel noch per WLAN),
+  und es verbraucht kaum Ressourcen auf eurem Rechner (im Tray mode etwa 7 MB RAM, mit offenem Fenster um die
+  85 MB). Es wird dann mit dem Sovereign Gate synchronisiert, sobald ihr es wieder verbindet. Also nehmt euren
+  Laptop einfach mit ins Café und seid produktiv!</p>
+  <ul>
+    <li><b>Drei Ansichten</b>, umschaltbar mit <b>Strg + Alt + W</b> oder per Rechtsklick auf das Symbol in der
+      Taskleiste:
+      <ul>
+        <li><b>Full mode:</b> Großes Fenster mit der Szene, dem aktuellen Assignment und euren heutigen Wörtern. Dort
+          könnt ihr auch auf euer Spellbook zugreifen, wo ihr alle möglichen Sachen machen könnt, wie Upgrades kaufen,
+          Charaktere wechseln, Räume wechseln, Focus Rituals starten usw.</li>
+        <li><b>Small mode:</b> Kleine Anzeige wie „1.234 / 2.000“. Nach einer Minute ohne Tippen wird daraus ein
+          „zZz“, nach zwei Minuten blendet sie sich aus (falls ihr zum Beispiel ein Game zockt oder ein Video
+          guckt).</li>
+        <li><b>Tray mode:</b> Nur ein Symbol in der Taskleiste mit einem Fortschrittsring. Die App wird
+          standardmäßig im Tray mode gestartet, wenn ihr das Sovereign Gate verbunden habt.</li>
+      </ul>
+    </li>
+  </ul>
+  <figure>
+    <img src="images/app-full.png" width="512" height="288" alt="Der Full mode: der Student im Dorm room am Schreibtisch, oben Rang und Crowns, unten das Assignment mit 1.720 von 3.000 Wörtern.">
+    <figcaption>Full mode: euer Student im Dorm room, unten das aktuelle Assignment</figcaption>
+  </figure>
+  <figure class="narrow">
+    <img src="images/app-small.png" width="168" height="40" style="width: 336px" alt="Der Small mode: eine kleine Anzeige mit 1.234 / 500.">
+    <figcaption>Small mode: nur eure Wörter von heute und euer Tagesziel</figcaption>
+  </figure>
+  <ul>
+    <li><b>Rücksichtsvoll:</b> Bei Vollbild-Programmen wie Spielen oder Filmen versteckt sich die App und zählt nicht
+      mit. Sie nimmt euch nie den Fokus weg und braucht dann noch weniger Leistung als im normalen Modus. In den
+      Einstellungen könnt ihr festlegen, dass die App bei Vollbild-Programmen weiterläuft.</li>
+    <li><b>Tagesziel und Streaks:</b> Das Ziel stellt ihr selbst ein (Standard 500 Wörter). Der neue Tag beginnt um
+      04:00, auch das ist einstellbar. Ändert ihr das Ziel später, bleiben eure alten Zieltage erhalten.</li>
+    <li><b>Assignments:</b> Sieben Größen, von Lesson notes (300 Wörter) über Homework scroll (1.000), Essay (3.000),
+      Spell treatise (10.000), Spellbook (30.000) und Grimoire (80.000) bis zum Magnum opus (200.000). Dazu zehn
+      Fächer: Abjuration, Alchemy, Conjuration, Divination, Enchantment, Evocation, Illusion, Necromancy, Sorcery und
+      Transmutation. Fertige Arbeiten bekommen eine Note, bringen Crowns und landen im Regal.</li>
+  </ul>
+  <figure>
+    <img src="images/book-assignments.png" width="512" height="288" alt="Das Spellbook, Kapitel Assignments: links die Größen, rechts die Fächer.">
+    <figcaption>Im Spellbook wählt ihr Größe und Fach des nächsten Assignments</figcaption>
+  </figure>
+  <ul>
+    <li><b>Upgrades:</b> Enchanted Quill (mehr Crowns pro Wort), Insight (bessere Noten) und Arcane Capacity (größere
+      Assignments). Jedes Upgrade stellt neue Möbel in den Dorm room.</li>
+    <li><b>Ränge:</b> Neun Stufen nach euren gesamten Wörtern, von Apprentice (0) bis Pinnacle (2,5 Millionen).</li>
+    <li><b>Charaktere:</b> Fünf Assignments ab Essay-Größe in einem Fach schalten einen Charakter frei: Aster
+      (Sorcery), Lilian (Conjuration), Oliv (Evocation), Bela (Alchemy) und Aman (Transmutation).</li>
+  </ul>
+  <div class="grid">
+    <figure>
+      <img src="images/book-upgrades.png" width="512" height="288" alt="Das Kapitel Upgrades mit Quill, Insight und Capacity.">
+      <figcaption>Upgrades für Crowns</figcaption>
+    </figure>
+    <figure>
+      <img src="images/book-characters.png" width="512" height="288" alt="Das Kapitel Characters: der Apprentice und die fünf noch gesperrten Charaktere.">
+      <figcaption>Charaktere zum Freischalten</figcaption>
+    </figure>
+  </div>
+  <ul>
+    <li><b>Focus ritual:</b> Genau 60 Minuten, nicht pausierbar. Nach 2 Minuten ohne Tippen flackern die Runen, nach
+      5 Minuten bricht das Ritual ab. Erfolgreiche Rituale bringen Bonus-Crowns und schalten Räume frei: Library
+      (3 Rituale), Alchemy lab (10), Greenhouse (20), Astronomy tower (35), Great hall (50) und das Büro der Rektorin
+      (200). Durch die Fenster seht ihr den echten Himmel, tagsüber hell und nachts dunkel.</li>
+  </ul>
+  <div class="grid">
+    <figure>
+      <img src="images/book-ritual.png" width="512" height="288" alt="Das Kapitel Focus Ritual mit dem Knopf Begin ritual.">
+      <figcaption>Hier startet ihr ein Focus Ritual</figcaption>
+    </figure>
+    <figure>
+      <img src="images/book-places.png" width="512" height="288" alt="Das Kapitel Places: Dorm room, Library und die gesperrten Räume.">
+      <figcaption>Räume, die ihr mit Ritualen freischaltet</figcaption>
+    </figure>
+  </div>
+  <ul>
+    <li><b>Statistiken:</b> Übersicht mit Wochenbalken, ein Jahreskalender, eure besten Streaks und Wochentage, eine
+      Heatmap eurer Tastatur und mehr! Schaut da unbedingt mal über euer Spellbook rein.</li>
+    <li><b>Einstellungen:</b> Deutsch oder Englisch. Jeder Abschnitt lässt sich zurücksetzen. Wenn ich ein Update auf
+      GitHub veröffentliche, könnt ihr in den Einstellungen unten auf „Nach Updates suchen“ drücken und updaten.
+      Müsst ihr aber auch nicht.</li>
+  </ul>
+  <div class="grid">
+    <figure>
+      <img src="images/book-stats.png" width="512" height="288" alt="Das Kapitel Stats: Streak, heutiges Ziel, Wochenbalken und Zahlen.">
+      <figcaption>Statistiken: Streak und eure Woche</figcaption>
+    </figure>
+    <figure>
+      <img src="images/book-calendar.png" width="512" height="288" alt="Der Jahreskalender im Spellbook mit den Zahlen des Monats.">
+      <figcaption>Der Jahreskalender</figcaption>
+    </figure>
+  </div>
+
+  <h3>Das Sovereign Gate</h3>
+  <ul>
+    <li><b>Display:</b> 4,2 Zoll, schwarz-weiß, ohne Hintergrundbeleuchtung. Liest sich wie Papier.</li>
+    <li><b>Verbindung</b> per USB-Kabel oder WLAN.</li>
+    <li><b>Ansichten wechseln von selbst:</b> Wenn ihr tippt oder ein Ritual läuft, seht ihr euren Studenten. Läuft
+      Musik, seht ihr eine Musik-Ansicht, ansonsten eine Uhr. Nach zwei Minuten ohne Tippen schläft der Student ein
+      und das Gate wechselt weiter.</li>
+    <li><b>Euer Student:</b> Sein Raum mit einer Seitenleiste. Schläft er ein, zoomt das Bild heran und zeigt die
+      „zZz“. Während eines Rituals läuft ein Countdown.</li>
+  </ul>
+  <figure>
+    <img src="images/gate-student.png" width="800" height="600" alt="Das Sovereign Gate beim Schreiben: der Raum mit dem Studenten, rechts die Seitenleiste mit Wörtern und Assignment.">
+    <figcaption>Beim Schreiben: euer Student und die Seitenleiste</figcaption>
+  </figure>
+  <div class="grid">
+    <figure>
+      <img src="images/gate-asleep.png" width="800" height="600" alt="Der eingeschlafene Student, herangezoomt mit zZz.">
+      <figcaption>Eingeschlafen</figcaption>
+    </figure>
+    <figure>
+      <img src="images/gate-ritual.png" width="800" height="600" alt="Das Sovereign Gate während eines Focus Rituals mit Countdown.">
+      <figcaption>Während eines Focus Rituals</figcaption>
+    </figure>
+  </div>
+  <ul>
+    <li><b>Uhr:</b> Begrüßung mit eurem Namen, euer Charakter, Uhrzeit, Datum, Wetter, Temperatur und
+      Luftfeuchtigkeit im Raum und eure heutigen Wörter.</li>
+    <li><b>Kalender:</b> Den Kalender richtet ihr in den Einstellungen der PC-App ein. Dafür kopiert ihr bei eurem
+      Kalenderdienst (wie Google, Outlook oder Apple) euren Freigabelink und fügt ihn in der App ein. Ihr könnt auch
+      mehrere Kalender eintragen. Über die Taste oben am Sovereign Gate wechselt ihr zu dieser Ansicht. Links wird der
+      Monat mit euren erreichten Zieltagen gezeigt, rechts eure anstehenden Termine.</li>
+  </ul>
+  <div class="grid">
+    <figure>
+      <img src="images/gate-clock.png" width="800" height="600" alt="Die Uhr: Begrüßung, Uhrzeit, Datum, Wetter, Raumklima und die Wörter von heute.">
+      <figcaption>Die Uhr</figcaption>
+    </figure>
+    <figure>
+      <img src="images/gate-calendar.png" width="800" height="600" alt="Der Kalender: links der Monat mit den Zieltagen, rechts die nächsten Termine.">
+      <figcaption>Der Kalender</figcaption>
+    </figure>
+  </div>
+  <figure>
+    <img src="images/settings-calendar.png" width="745" height="250" alt="Die Einstellungen, Abschnitt Kalender: Anleitung für den privaten Link und die Felder Name und Link.">
+    <figcaption>In den Einstellungen tragt ihr eure Kalender ein, mit Anleitung für Google, Outlook und Apple</figcaption>
+  </figure>
+  <ul>
+    <li><b>Musik:</b> Wenn das Sovereign Gate erkennt, dass ihr Musik abspielt (das funktioniert über Windows), zeigt
+      es Albumcover, Titel, Künstler und Playtime.</li>
+  </ul>
+  <figure>
+    <img src="images/gate-music.png" width="800" height="600" alt="Die Musik-Ansicht mit Albumcover, Titel, Künstler und Fortschritt.">
+    <figcaption>Die Musik-Ansicht</figcaption>
+  </figure>
+  <ul>
+    <li><b>Sprache:</b> Deutsch oder Englisch. Räume, Ränge und Fächer bleiben englisch.</li>
+    <li><b>Profile:</b> Das Gate speichert euren Fortschritt unter eurem Namen. Nutzt ihr mehrere PCs, wird alles
+      zusammengeführt und nichts geht verloren. Wenn ihr das Sovereign Gate teilen wollt, ohne euren Fortschritt zu
+      teilen, wechselt einfach das Profil.</li>
+    <li><b>WLAN:</b> Die App speichert euer WLAN-Passwort nicht. Ihr tippt es ein oder übernehmt es per Knopfdruck
+      aus Windows.</li>
+    <li><b>Gesteuert wird nur am PC.</b> Am Gate selbst gibt es kein Menü.</li>
+  </ul>
+  <figure>
+    <img src="images/settings-gate.png" width="745" height="350" alt="Die Einstellungen, Abschnitt Sovereign Gate: Vorschau, Sprache, Nacht, Anzeige ohne Tippen, Zieltage und Einrichtung.">
+    <figcaption>Alles, was das Gate zeigt, stellt ihr in der App ein</figcaption>
+  </figure>
+
+  <div class="star">✦</div>
 
   <a class="download" href="https://github.com/Gotova/AcademyTyper/releases/latest">AcademyTyper herunterladen</a>
-  <p class="address">Auf der Seite die Datei <code>AcademyTyper_…_x64-setup.exe</code> wählen.</p>
-
-  <hr class="rule">
-  <p class="small">Gut zu wissen: Das Sovereign Gate braucht Strom über USB, vom PC oder von einem Handy-Netzteil.
-  Es kann nur 2,4-GHz-WLAN. Die Mikrofone auf der Platine sind abgeschaltet und werden nie benutzt.</p>
+  <p class="after">Auf der Seite die Datei <b>AcademyTyper_…_x64-setup.exe</b> wählen.</p>
 </main>
 </body>
 </html>

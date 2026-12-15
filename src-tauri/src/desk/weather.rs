@@ -57,6 +57,18 @@ pub fn search(name: &str, lang: &str) -> Result<Vec<Place>, String> {
 mod tests {
     use super::*;
 
+    /// Needs the internet: `cargo test finds_places -- --ignored`.
+    #[test]
+    #[ignore]
+    fn finds_places() {
+        for (q, lang) in [("Hannover", "de"), ("München", "de"), ("Hannover", "en")] {
+            let found = search(q, lang).unwrap_or_else(|e| panic!("{q}: {e}"));
+            assert!(!found.is_empty(), "{q} ({lang}): nothing found");
+        }
+        let hannover = Place { name: "Hannover".into(), latitude: 52.37, longitude: 9.73 };
+        fetch(&hannover).expect("the weather at the place");
+    }
+
     #[test]
     fn reads_an_open_meteo_answer() {
         let body = br#"{"current":{"time":"2026-12-06T14:45","temperature_2m":8.6,"weather_code":61},"daily":{"temperature_2m_max":[11.7],"temperature_2m_min":[5.5]}}"#;

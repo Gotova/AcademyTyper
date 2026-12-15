@@ -101,7 +101,7 @@ const DE = {
   boardUsb: "Verbunden über USB.", boardOnline: "Verbunden über USB. Das Sovereign Gate ist im WLAN.", boardWifi: "Verbunden über WLAN. Ein neues Netz geht nur über USB.", boardUpdating: "Neue Firmware wird aufgespielt … {p} %", boardFirmware: "Firmware {v}.", sent: "Gesendet.",
   noNetwork: "Wähle zuerst ein Netzwerk.", noPassword: "Bitte tippe das Passwort ein. Es wird nicht gespeichert.",
   noAnswer: "Das Sovereign Gate antwortet nicht.", refused: "Das kann das Sovereign Gate noch nicht", resetDone: "Das Sovereign Gate ist zurückgesetzt.",
-  weather: "Wetter", place: "Ort", noPlace: "Kein Ort gewählt", searchPlace: "Ort suchen", search: "Suchen", nothingFound: "Nichts gefunden",
+  weather: "Wetter", place: "Ort", noPlace: "Kein Ort gewählt", searchPlace: "Ort suchen", search: "Suchen", nothingFound: "Nichts gefunden", searchFailed: "Suche fehlgeschlagen",
   calendars: "Kalender", findLink: "So findest du deinen privaten Link", other: "Andere",
   calName: "Name, z. B. Arbeit", calLink: "Privater Link (iCal / ICS)", noCalendars: "Noch kein Kalender hinzugefügt.",
   rename: "Bearbeiten", saveName: "Speichern", cancel: "Abbrechen", deleteCal: "Kalender löschen", deleteAsk: "Nochmal klicken zum Löschen",
@@ -155,7 +155,7 @@ const EN: Texts = {
   boardUsb: "Connected over USB.", boardOnline: "Connected over USB. The Sovereign Gate is on Wi-Fi.", boardWifi: "Connected over Wi-Fi. A new network needs USB.", boardUpdating: "Installing new firmware … {p} %", boardFirmware: "Firmware {v}.", sent: "Sent.",
   noNetwork: "Pick a network first.", noPassword: "Please type the password. It isn't saved.",
   noAnswer: "The Sovereign Gate doesn't answer.", refused: "The Sovereign Gate can't do that yet", resetDone: "The Sovereign Gate is reset.",
-  weather: "Weather", place: "Place", noPlace: "No place picked", searchPlace: "Search a place", search: "Search", nothingFound: "Nothing found",
+  weather: "Weather", place: "Place", noPlace: "No place picked", searchPlace: "Search a place", search: "Search", nothingFound: "Nothing found", searchFailed: "Search failed",
   calendars: "Calendars", findLink: "How to find your private link", other: "Other",
   calName: "Name, e.g. Work", calLink: "Private link (iCal / ICS)", noCalendars: "No calendar added yet.",
   rename: "Edit", saveName: "Save", cancel: "Cancel", deleteCal: "Delete calendar", deleteAsk: "Click again to delete",
@@ -310,6 +310,8 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   let view: View = "auto";
   let service = "Google";
   let places: Place[] | null = null;
+  /** Why the last place search failed (not reached, a bad answer), if it did. */
+  let placeError: string | null = null;
   let addingProfile = false;
   /** Problems from the last fetch: (calendar URL or "weather", message). */
   let problems: [string, string][] = [];
@@ -485,6 +487,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
       return section("weather", T.weather, [
         row(T.place, desk.place ? esc(desk.place.name) : T.noPlace, `<input type="text" id="placeq" value="${draft("placeq")}" placeholder="${esc(T.searchPlace)}">${chip("place-search", T.search, false)}`),
         results,
+        placeError ? problem(`${T.searchFailed}: ${placeError}`) : "",
         trouble ? problem(`${T.weatherProblem}: ${trouble[1]}`) : "",
       ].join(""));
     },
@@ -793,8 +796,11 @@ export async function startSettings(root: HTMLElement): Promise<void> {
     if (!q) return;
     try {
       places = await invoke<Place[]>("desk_search_place", { name: q, language: desk.language });
-    } catch {
-      places = [];
+      placeError = null;
+    } catch (e) {
+      // A failed search is not "nothing found": say what went wrong.
+      places = null;
+      placeError = String(e);
     }
     render("weather");
   }

@@ -51,10 +51,12 @@ pub fn get(url: &str) -> Result<Vec<u8>, String> {
         object.push(0);
 
         let session = check(WinHttpOpen(w!("AcademyTyper"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0), "WinHttpOpen")?;
-        WinHttpSetTimeouts(session.0, 10_000, 10_000, 15_000, 30_000).map_err(|e| e.to_string())?;
-        // Unpack gzip and deflate answers: iCloud sends calendars gzipped even to clients that don't ask.
-        let unpack = (WINHTTP_DECOMPRESSION_FLAG_GZIP | WINHTTP_DECOMPRESSION_FLAG_DEFLATE).to_ne_bytes();
-        WinHttpSetOption(Some(session.0 as *const c_void), WINHTTP_OPTION_DECOMPRESSION, Some(&unpack)).map_err(|e| e.to_string())?;
+        WinHttpSetTimeouts(session.0, 10_000, 10_000, 15_000, 30_000).map_err(|e| format!("timeouts: {e}"))?;
+        // Unpack gzip answers: iCloud sends calendars gzipped even to clients that don't ask. Only
+        // gzip is offered: Open-Meteo answers "deflate" with zlib data when that is offered too, and
+        // WinHTTP aborts reading it (0x80004004, 2026-12-15).
+        let unpack = WINHTTP_DECOMPRESSION_FLAG_GZIP.to_ne_bytes();
+        WinHttpSetOption(Some(session.0 as *const c_void), WINHTTP_OPTION_DECOMPRESSION, Some(&unpack)).map_err(|e| format!("decompression: {e}"))?;
         let connect = check(WinHttpConnect(session.0, host_name, parts.nPort, 0), "connect")?;
         if parts.nScheme != WINHTTP_INTERNET_SCHEME_HTTPS {
             return Err("only https links are supported".into());
@@ -77,7 +79,7 @@ pub fn get(url: &str) -> Result<Vec<u8>, String> {
             &mut len,
             std::ptr::null_mut(),
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("status: {e}"))?;
         if status != 200 {
             return Err(format!("the server answered {status}"));
         }
@@ -85,14 +87,14 @@ pub fn get(url: &str) -> Result<Vec<u8>, String> {
         let mut body = Vec::new();
         loop {
             let mut available = 0u32;
-            WinHttpQueryDataAvailable(request.0, &mut available).map_err(|e| e.to_string())?;
+            WinHttpQueryDataAvailable(request.0, &mut available).map_err(|e| format!("reading: {e}"))?;
             if available == 0 {
                 break;
             }
             let start = body.len();
             body.resize(start + available as usize, 0);
             let mut read = 0u32;
-            WinHttpReadData(request.0, body[start..].as_mut_ptr() as *mut c_void, available, &mut read).map_err(|e| e.to_string())?;
+            WinHttpReadData(request.0, body[start..].as_mut_ptr() as *mut c_void, available, &mut read).map_err(|e| format!("reading: {e}"))?;
             body.truncate(start + read as usize);
             if body.len() > MAX_BYTES {
                 return Err("the file is too big".into());

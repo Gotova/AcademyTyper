@@ -57,6 +57,8 @@ interface LinkStatus {
   online: boolean;
   wifi: boolean;
   updating: number | null;
+  /** The profiles kept on the display (empty until it answers; older firmware never does). */
+  profiles: { name: string; words: number }[];
 }
 
 const DE = {
@@ -75,6 +77,8 @@ const DE = {
   profile: "Profil", nickname: "Spitzname", nicknameHint: "Damit begrüßt dich das Sovereign Gate.",
   profiles: "Profile auf dem Sovereign Gate", profilesHint: "Jeder Spitzname hat dort seinen eigenen Fortschritt. Klick wählt das Profil dieses PCs.",
   newProfile: "+ Neues Profil", add: "Hinzufügen", removeProfile: "Profil entfernen",
+  areYou: "Bist du {name}?", thatsMe: "Das bin ich", someoneElse: "Jemand anderes", someoneElseHint: "Ein neues Profil mit eigenem Fortschritt.",
+  newNickname: "Neuer Spitzname",
   desk: "Sovereign Gate", showPreview: "Vorschau anzeigen", showPreviewHint: "Oben in diesem Fenster.",
   idleScreen: "Anzeige ohne Tippen", idleScreenHint: "Läuft Musik, zeigt es die. KEY wechselt jederzeit.", idleClock: "Uhr", idleCalendar: "Kalender",
   viewAuto: "Automatisch", viewClock: "Uhr", viewCalendar: "Kalender", viewMusic: "Musik",
@@ -127,6 +131,8 @@ const EN: Texts = {
   profile: "Profile", nickname: "Nickname", nicknameHint: "The Sovereign Gate greets you with it.",
   profiles: "Profiles on the Sovereign Gate", profilesHint: "Each nickname keeps its own progress there. A click picks this PC's profile.",
   newProfile: "+ New profile", add: "Add", removeProfile: "Remove profile",
+  areYou: "Are you {name}?", thatsMe: "That's me", someoneElse: "Someone else", someoneElseHint: "A new profile with its own progress.",
+  newNickname: "New nickname",
   desk: "Sovereign Gate", showPreview: "Show the preview", showPreviewHint: "At the top of this window.",
   idleScreen: "When nobody types", idleScreenHint: "Music still shows while it plays. KEY switches any time.", idleClock: "Clock", idleCalendar: "Calendar",
   viewAuto: "Automatic", viewClock: "Clock", viewCalendar: "Calendar", viewMusic: "Music",
@@ -408,10 +414,23 @@ export async function startSettings(root: HTMLElement): Promise<void> {
     ].join("")),
 
     profile: (T) => {
-      const others = desk.profiles.filter((p) => p !== desk.nickname);
+      const onBoard = link?.profiles ?? [];
+      // A new PC in the setup: the display's profiles first ("Are you Alex? 12,345 words").
+      if (setupMode && !desk.nickname && onBoard.length && !addingProfile) {
+        return section("profile", T.profile, [
+          ...onBoard.map((b, i) => row(esc(T.areYou.replace("{name}", b.name)), `${fmt(b.words)} ${T.words}`, chip(`profile:${encodeURIComponent(b.name)}`, T.thatsMe, true), i === 0 ? "first" : "")),
+          row(T.someoneElse, T.someoneElseHint, chip("profile-new", T.newNickname, false)),
+        ].join(""));
+      }
+      // This PC's list and the display's, each name once; the display's can't be removed here.
+      const known = (list: string[], p: string) => list.some((q) => q.toLowerCase() === p.toLowerCase());
+      const local = desk.profiles.filter((p) => p !== desk.nickname);
+      const boardOnly = onBoard.map((b) => b.name).filter((p) => !known([desk.nickname, ...local], p));
       const chips = [
         ...(desk.nickname ? [chip("noop", desk.nickname, true)] : []),
-        ...others.map((p) => `${chip(`profile:${encodeURIComponent(p)}`, p, false)}<button class="x" data-act="unprofile:${encodeURIComponent(p)}" title="${esc(T.removeProfile)}">x</button>`),
+        ...local.map((p) => known(onBoard.map((b) => b.name), p) ? chip(`profile:${encodeURIComponent(p)}`, p, false)
+          : `${chip(`profile:${encodeURIComponent(p)}`, p, false)}<button class="x" data-act="unprofile:${encodeURIComponent(p)}" title="${esc(T.removeProfile)}">x</button>`),
+        ...boardOnly.map((p) => chip(`profile:${encodeURIComponent(p)}`, p, false)),
         addingProfile ? `<input type="text" id="newprofile" maxlength="24" value="${draft("newprofile")}">${chip("profile-add", T.add, false)}` : chip("profile-new", T.newProfile, false),
       ].join("");
       return section("profile", T.profile, [
@@ -821,7 +840,8 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   await listen("deskLink", async () => {
     link = await invoke<LinkStatus | null>("desk_link_status");
     if (!link) sendNote = "";
-    render("wifi");
+    // The display's profiles arrive a moment after it is found.
+    render("wifi", "profile");
   });
 
   // ------------------------------------------------------------------------------- preview

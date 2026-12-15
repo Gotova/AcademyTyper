@@ -150,6 +150,9 @@ pub struct Cache {
     sprites: HashMap<String, Option<Sprite>>,
     /// The display plugged in now: its port and what it said about itself.
     pub board: Option<(String, desk_link::BoardInfo)>,
+    /// The profiles the display keeps, as it last said (empty until it answers; older firmware
+    /// never does).
+    pub board_profiles: Vec<desk_link::ProfileInfo>,
     /// A firmware update running on the display: how far, in percent.
     pub updating: Option<u8>,
     /// Room temperature (tenths of a degree) and humidity (percent) from the display's sensor.

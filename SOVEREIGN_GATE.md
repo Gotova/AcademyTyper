@@ -161,6 +161,9 @@ student asleep at night on the clock screen.
 - **Profile suggestion:** when the app is installed on another PC and the board already has profiles, the app
   suggests them directly ("Are you Alex? 12,345 words"), so the nickname doesn't have to be typed again. Choosing a
   profile joins it; "Someone else" creates a new profile. With several profiles on the board, all are listed.
+  Built 2026-12-15: the app asks once per greeting (`ToBoard::GetProfiles`), the board answers with every profile
+  and its words (`FromBoard::Profiles`). Firmware before that skips the question; the setup then asks for a nickname,
+  and typing the same one as on the other PC joins its profile too.
 - **Internally every profile has a hidden ID**, so two people who choose the same nickname never share progress.
 - **Idle screens show the last signed-in user** (the profile of the PC that was connected last).
 - A PC's profile can be changed in the settings.

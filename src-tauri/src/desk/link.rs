@@ -14,7 +14,7 @@ use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::time::{Duration, Instant};
 
-use desk_link::{BoardInfo, BoardSettings, FRAME_BYTES, FromBoard, Packet, Press, ROW_BYTES, Reader, Sender, ToBoard, Zone};
+use desk_link::{BoardInfo, BoardSettings, FRAME_BYTES, FromBoard, Packet, Press, ProfileInfo, ROW_BYTES, Reader, Sender, ToBoard, Zone};
 use progress::Progress;
 
 /// How long the board may take to answer the greeting.
@@ -42,6 +42,8 @@ pub enum Event {
     /// The board refused something it was sent (an older firmware may not know it yet).
     Refused(String),
     Log(String),
+    /// The profiles the board keeps (after [`Link::ask_profiles`]).
+    Profiles(Vec<ProfileInfo>),
 }
 
 pub struct Link<P> {
@@ -66,6 +68,8 @@ pub struct Link<P> {
     screenshot: Option<Vec<u8>>,
     /// The Wi-Fi link's secret, once the board sent it (`fetch_secret`).
     secret: Option<[u8; 32]>,
+    /// The board was asked for its profiles (asked again after it greets anew).
+    profiles_asked: bool,
 }
 
 impl<P: Read + Write> Link<P> {
@@ -87,6 +91,7 @@ impl<P: Read + Write> Link<P> {
             answers: Vec::new(),
             screenshot: None,
             secret: None,
+            profiles_asked: false,
         };
         link.send(&ToBoard::Hello { app_version: app_version.into() })?;
         let until = Instant::now() + wait;
@@ -179,6 +184,17 @@ impl<P: Read + Write> Link<P> {
                 let seq = self.send(&ToBoard::GetProgress { profile: profile.into() })?;
                 self.asked = Some((profile.into(), seq, Instant::now()));
             }
+        }
+        Ok(())
+    }
+
+    /// Asks the board which profiles it keeps, once per greeting; or again with `again` (after
+    /// a reset). The answer comes as [`Event::Profiles`]; older firmware skips the question, so
+    /// nothing waits for it.
+    pub fn ask_profiles(&mut self, again: bool) -> io::Result<()> {
+        if !self.profiles_asked || again {
+            self.send(&ToBoard::GetProfiles)?;
+            self.profiles_asked = true;
         }
         Ok(())
     }
@@ -286,6 +302,7 @@ impl<P: Read + Write> Link<P> {
                     self.time_sent = None;
                     self.synced = None;
                     self.asked = None;
+                    self.profiles_asked = false;
                 }
                 self.info = info.clone();
                 self.events.push_back(Event::Info(info));
@@ -324,6 +341,7 @@ impl<P: Read + Write> Link<P> {
                 self.events.push_back(Event::Charging(charging));
             }
             FromBoard::Log(line) => self.events.push_back(Event::Log(line)),
+            FromBoard::Profiles(list) => self.events.push_back(Event::Profiles(list)),
         }
         // Answers nobody asked for (screens, settings) are not kept.
         if self.answers.len() > 32 {

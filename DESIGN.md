@@ -384,7 +384,8 @@ Sections:
 - **Writing:** daily goal · new day starts at · counting on/paused · fullscreen apps · start with Windows (off by
   default). The hotkey (Ctrl+Alt+W, fixed) is shown as a note.
 - **Profile:** the nickname the display greets with, and the profiles on the display (each keeps its own progress
-  there, see SOVEREIGN_GATE.md 3.5): a click picks this PC's, "+ New profile" adds one.
+  there, see SOVEREIGN_GATE.md 3.5): a click picks this PC's, "+ New profile" adds one. The list is this PC's and
+  the plugged-in display's together; only profiles the display doesn't keep have an x to remove them.
 - **Sovereign Gate:** preview switch · language (Deutsch / English) · night times (default 21:00 to 07:00: sleeping
   character, moon instead of sun) · goal markers in the calendar.
 - **Wi-Fi:** a dropdown of nearby networks scanned by the PC (5 GHz-only networks are greyed out: the display can't
@@ -403,7 +404,9 @@ Sections:
   says "0.2.0 is out" with **Install**: the app downloads it, checks its signature, saves, and the installer closes
   the app, installs over it and starts it again. The app never looks by itself (decided 2026-12-08).
 - **Setup window** for a Sovereign Gate ("setup" window, the same page as the settings): five steps, all but the first
-  can be skipped: language and profile, Wi-Fi, weather place, calendars (the settings' list), done. No reset buttons;
+  can be skipped: language and profile, Wi-Fi, weather place, calendars (the settings' list), done. A PC without a
+  nickname sees the display's profiles first, one row each ("Bist du Alex?", "12,345 Wörter", **Das bin ich**), and
+  **Jemand anderes** for a new nickname; without any (or with older firmware) the usual profile section. No reset buttons;
   back / skip / next at the bottom, "Let's go" closes it. Opened by "Start setup" in the Sovereign Gate section, and
   by itself the first time a display this PC hasn't seen is plugged in (also after it was reset).
 - **Update window** (src/update.ts, 128 × 88 pixels at 2x, always on top): while the update downloads it shows the

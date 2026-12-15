@@ -7,6 +7,7 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use desk_link::ProfileInfo;
 use desk_store::{Config, Store};
 use embassy_time::{Duration, Instant};
 use log::{info, warn};
@@ -75,6 +76,32 @@ impl<'d> Keep<'d> {
     pub fn progress(&mut self, profile: &str) -> &Progress {
         let i = self.load(profile);
         &self.profiles[i].1
+    }
+
+    /// Every profile the board keeps, with its words (for the setup on a new PC). Profiles not in
+    /// RAM are read from flash for this and not kept, so asking costs no memory afterwards.
+    pub fn profiles(&mut self) -> Vec<ProfileInfo> {
+        let mut out: Vec<ProfileInfo> = Vec::new();
+        let homes: Vec<(usize, String)> = self.config.homes.iter().enumerate().filter_map(|(i, h)| Some((i, h.clone()?))).collect();
+        for (home, name) in homes {
+            let words = match self.profiles.iter().find(|(n, _, _)| *n == name) {
+                Some((_, p, _)) => p.lifetime(),
+                None => match self.store.as_mut().map(|s| s.load_progress(home)) {
+                    Some(Ok(Some((stored, p)))) if stored == name => p.lifetime(),
+                    Some(Err(e)) => {
+                        warn!("reading {name}'s progress failed: {e:?}");
+                        0
+                    }
+                    _ => 0,
+                },
+            };
+            out.push(ProfileInfo { name, words });
+        }
+        // Without a storage partition profiles only live in RAM (and have no home).
+        if self.store.is_none() {
+            out.extend(self.profiles.iter().map(|(name, p, _)| ProfileInfo { name: name.clone(), words: p.lifetime() }));
+        }
+        out
     }
 
     /// Takes in progress from the app. False if there is no room for another profile.

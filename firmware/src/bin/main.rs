@@ -442,6 +442,7 @@ impl Board<'_> {
                 if self.keep.merge(&profile, &progress) { ack } else { refuse("no room for another profile") }
             }
             ToBoard::GetProgress { profile } => return self.progress_answer(profile),
+            ToBoard::GetProfiles => FromBoard::Profiles(self.keep.profiles()),
             ToBoard::Reset => {
                 info!("reset: forgetting everything");
                 let done = self.keep.reset(new_board_id());

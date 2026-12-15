@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
 
-use desk_link::{BoardInfo, BoardSettings, Press, ToBoard};
+use desk_link::{BoardInfo, BoardSettings, Press, ProfileInfo, ToBoard};
 use desk_render::rules::Pick;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -63,6 +63,8 @@ pub struct LinkStatus {
     pub wifi: bool,
     /// A firmware update running: how far, in percent.
     pub updating: Option<u8>,
+    /// The profiles kept on the display, with their words (the setup offers them).
+    pub profiles: Vec<ProfileInfo>,
 }
 
 /// Starts looking for the display.
@@ -185,6 +187,8 @@ fn run<P: Read + Write>(app: &AppHandle, port: &str, mut link: Link<P>, commands
                     return Ok(());
                 }
             }
+            // Once per greeting: the setup offers the display's profiles to a new PC.
+            link.ask_profiles(false)?;
             for event in link.poll()? {
                 if handle(app, &cache, port, event) {
                     frame_at = long_ago;
@@ -202,6 +206,8 @@ fn run<P: Read + Write>(app: &AppHandle, port: &str, mut link: Link<P>, commands
                     Command::Reset(tx) => {
                         let answer = link.request(&ToBoard::Reset)?;
                         if answer.is_ok() {
+                            cache.lock().unwrap().board_profiles.clear();
+                            link.ask_profiles(true)?;
                             // Plugged in again, it counts as new and the setup window opens.
                             let id = link.info.board_id;
                             let _ = crate::change(app, |core| {
@@ -257,6 +263,7 @@ fn run<P: Read + Write>(app: &AppHandle, port: &str, mut link: Link<P>, commands
     }
     let mut c = cache.lock().unwrap();
     (c.board, c.climate, c.pick, c.charging, c.updating) = (None, None, None, false, None);
+    c.board_profiles.clear();
     drop(c);
     let _ = app.emit("deskLink", ());
 }
@@ -290,6 +297,10 @@ fn handle(app: &AppHandle, cache: &SharedCache, port: &str, event: Event) -> boo
         }
         Event::Info(info) => {
             cache.lock().unwrap().board = Some((port.to_string(), info));
+            let _ = app.emit("deskLink", ());
+        }
+        Event::Profiles(list) => {
+            cache.lock().unwrap().board_profiles = list;
             let _ = app.emit("deskLink", ());
         }
         Event::Refused(reason) => eprintln!("Sovereign Gate refused: {reason}"),
@@ -397,7 +408,14 @@ pub fn corner(info: Option<&BoardInfo>, wifi_set: bool) -> (Option<u8>, bool) {
 #[tauri::command]
 pub fn desk_link_status(cache: State<'_, SharedCache>) -> Option<LinkStatus> {
     let c = cache.lock().unwrap();
-    c.board.as_ref().map(|(port, info)| LinkStatus { port: port.clone(), firmware: info.firmware_version.clone(), online: info.online, wifi: port == WIFI_PORT, updating: c.updating })
+    c.board.as_ref().map(|(port, info)| LinkStatus {
+        port: port.clone(),
+        firmware: info.firmware_version.clone(),
+        online: info.online,
+        wifi: port == WIFI_PORT,
+        updating: c.updating,
+        profiles: c.board_profiles.clone(),
+    })
 }
 
 /// Asks the thread holding the port and waits for its answer.

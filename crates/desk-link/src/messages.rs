@@ -61,6 +61,9 @@ pub enum ToBoard {
     /// All parts sent: the board checks the SHA-256, switches to the new slot and restarts (it
     /// answers before restarting). Refused if the check fails; the old firmware stays.
     UpdateFinish,
+    /// Which profiles the board keeps ([`FromBoard::Profiles`]), so a new PC can offer them in
+    /// its setup instead of asking for a nickname. Older firmware skips it and never answers.
+    GetProfiles,
 }
 
 /// The screen shown when nobody types.
@@ -95,6 +98,16 @@ pub enum FromBoard {
     /// The battery level in percent and whether it charges, whenever either changes (None: the
     /// level can't be measured).
     Battery { percent: Option<u8>, charging: bool },
+    /// The profiles the board keeps (answer to [`ToBoard::GetProfiles`]).
+    Profiles(Vec<ProfileInfo>),
+}
+
+/// A profile on the board, as the setup on a new PC offers it ("Are you Alex? 12,345 words").
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ProfileInfo {
+    pub name: String,
+    /// All words of the profile, every device together (`Progress::lifetime`).
+    pub words: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

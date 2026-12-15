@@ -24,6 +24,8 @@ struct Board {
     refuses: BTreeSet<&'static str>,
     /// Doesn't answer the greeting.
     silent: bool,
+    /// Skips what it can't read without a word, as firmware older than the message does.
+    skips: BTreeSet<&'static str>,
     app_version: String,
     /// The Wi-Fi link's secret, once paired.
     secret: Option<[u8; 32]>,
@@ -51,6 +53,7 @@ fn kind(m: &ToBoard) -> &'static str {
         ToBoard::UpdateBegin { .. } => "update-begin",
         ToBoard::UpdateChunk { .. } => "update-part",
         ToBoard::UpdateFinish => "update-finish",
+        ToBoard::GetProfiles => "get-profiles",
     }
 }
 
@@ -71,7 +74,7 @@ impl Board {
     fn handle(&mut self, seq: u16, m: ToBoard) {
         let k = kind(&m);
         self.got.push(k);
-        if k == "hello" && self.silent {
+        if (k == "hello" && self.silent) || self.skips.contains(k) {
             return;
         }
         if self.refuses.contains(k) {
@@ -145,6 +148,7 @@ impl Board {
                 _ => FromBoard::Refused { seq, reason: "checksum wrong".into() },
             },
             ToBoard::IdleScreen(_) | ToBoard::Ping => FromBoard::Ack { seq },
+            ToBoard::GetProfiles => FromBoard::Profiles(self.profiles.iter().map(|(name, p)| ProfileInfo { name: name.clone(), words: p.lifetime() }).collect()),
         };
         self.say(&answer);
     }
@@ -424,6 +428,45 @@ fn the_idle_screen_goes_once_and_again_after_a_restart() {
     link.set_idle(desk_link::Idle::Calendar).unwrap();
     link.poll().unwrap();
     assert_eq!(board(&mut link).got.iter().filter(|k| **k == "idle").count(), 2, "a restarted board gets it again");
+}
+
+#[test]
+fn a_new_pc_hears_the_boards_profiles_once_per_greeting() {
+    // The laptop wrote as Alex; this PC has no nickname yet.
+    let mut alex = Progress::default();
+    write(&mut alex, "laptop", "2026-12-08", 12_345);
+    let mut b = Board::new();
+    b.profiles.insert("Alex".into(), alex);
+    b.profiles.insert("Kim".into(), Progress::default());
+    let mut link = open(&mut b);
+    link.ask_profiles(false).unwrap();
+    link.ask_profiles(false).unwrap();
+    let events = link.poll().unwrap();
+    let expected = vec![ProfileInfo { name: "Alex".into(), words: 12_345 }, ProfileInfo { name: "Kim".into(), words: 0 }];
+    assert_eq!(events, [Event::Profiles(expected.clone())]);
+    assert_eq!(board(&mut link).got.iter().filter(|k| **k == "get-profiles").count(), 1, "asked once");
+    // After a reset the app asks again on purpose; after a restart (a new greeting) by itself.
+    assert_eq!(link.request(&ToBoard::Reset).unwrap(), Ok(()));
+    link.ask_profiles(true).unwrap();
+    assert_eq!(link.poll().unwrap(), [Event::Profiles(Vec::new())]);
+    board(&mut link).profiles.insert("Alex".into(), Progress::default());
+    board(&mut link).restart();
+    link.poll().unwrap();
+    link.ask_profiles(false).unwrap();
+    assert_eq!(link.poll().unwrap(), [Event::Profiles(vec![ProfileInfo { name: "Alex".into(), words: 0 }])]);
+    assert_eq!(board(&mut link).got.iter().filter(|k| **k == "get-profiles").count(), 3);
+}
+
+#[test]
+fn older_firmware_skips_the_profile_question_and_the_link_goes_on() {
+    let mut b = Board { skips: ["get-profiles"].into(), ..Board::new() };
+    let mut link = open(&mut b);
+    link.ask_profiles(false).unwrap();
+    assert_eq!(link.poll().unwrap(), []);
+    link.set_settings(&BoardSettings::default()).unwrap();
+    link.poll().unwrap();
+    link.ask_profiles(false).unwrap();
+    assert_eq!(board(&mut link).got, ["hello", "get-profiles", "settings"], "not asked again");
 }
 
 #[test]

@@ -20,11 +20,33 @@ use crate::title::TitleFont;
 use pen::{bayer, ease, px};
 
 /// The screen before goes dark.
-pub const DISSOLVE_MS: u64 = 700;
+pub const DISSOLVE_MS: u64 = 1000;
+/// The scenes play this much slower than they are written (3 / 2: half again as long).
+const SLOW_NUM: u64 = 3;
+const SLOW_DEN: u64 = 2;
 /// One letter of the name after the other.
-const LETTER_MS: u64 = 80;
-/// How long the card stays (KEY closes it earlier).
-const CARD_STAYS_MS: u64 = 12_000;
+const LETTER_MS: u64 = 140;
+/// The first letter comes this long after the light.
+const FIRST_LETTER_MS: u64 = 600;
+
+/// Why the animation plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Occasion {
+    /// A new rank was reached: "New Rank:".
+    NewRank,
+    /// The display starts (from the second rank on): "Your Rank:", the card stays shorter.
+    Start,
+}
+
+impl Occasion {
+    /// How long the card stays (KEY closes it earlier).
+    fn card_stays(self) -> u64 {
+        match self {
+            Occasion::NewRank => 20_000,
+            Occasion::Start => 8_000,
+        }
+    }
+}
 
 const CX: i32 = WIDTH / 2;
 const CY: i32 = HEIGHT / 2;
@@ -44,32 +66,45 @@ pub struct Timing {
 }
 
 /// The timing of rank `level` (its place in the ranks: 1 is the first after the start).
-pub fn timing(level: usize) -> Timing {
-    let s = scenes::script(level);
-    let card_at = DISSOLVE_MS + s.length + s.ignite;
-    Timing { card_at, animation_ms: card_at + 2500, total_ms: card_at + CARD_STAYS_MS }
+pub fn timing(level: usize, why: Occasion) -> Timing {
+    let (length, ignite) = slowed(level);
+    let card_at = DISSOLVE_MS + length + ignite;
+    Timing { card_at, animation_ms: card_at + 4500, total_ms: card_at + why.card_stays() }
 }
 
-/// The frame `ms` after rank `level` (`rank` is its name) was reached; `before` is what the screen
-/// showed. The higher the rank, the longer and grander the way to its card.
-pub fn rank_up(before: &Frame, lang: Lang, level: usize, rank: &str, ms: u64) -> Frame {
+/// A rank's scene and ignition as they play (slower than written).
+fn slowed(level: usize) -> (u64, u64) {
     let s = scenes::script(level);
+    (s.length * SLOW_NUM / SLOW_DEN, s.ignite * SLOW_NUM / SLOW_DEN)
+}
+
+/// The frame `ms` after rank `level` (`rank` is its name) was reached or the display started;
+/// `before` is what the screen showed. The higher the rank, the longer and grander the way to its
+/// card.
+pub fn rank_up(before: &Frame, lang: Lang, level: usize, rank: &str, ms: u64, why: Occasion) -> Frame {
+    let (length, ignite_ms) = slowed(level);
     if ms < DISSOLVE_MS {
         return dissolve(before, ms as f64 / DISSOLVE_MS as f64);
     }
     let t = ms - DISSOLVE_MS;
-    if t < s.length {
-        return scenes::draw(level, t, 0.0);
+    // The scene's own clock.
+    let scene = |t: u64| t * SLOW_DEN / SLOW_NUM;
+    if t < length {
+        return scenes::draw(level, scene(t), 0.0);
     }
-    if t < s.length + s.ignite {
-        let p = (t - s.length) as f64 / s.ignite as f64;
+    if t < length + ignite_ms {
+        let p = (t - length) as f64 / ignite_ms as f64;
         // The circle turns faster as it ignites.
         let boost = p * p * 1.5;
-        let mut f = scenes::draw(level, t, boost);
-        ignite(&mut f, p, t as f64 * 0.0004 + boost, level);
+        let mut f = scenes::draw(level, scene(t), boost);
+        ignite(&mut f, p, scene(t) as f64 * 0.0004 + boost, level);
         return f;
     }
-    card(lang, level, rank, t - s.length - s.ignite)
+    let heading = match why {
+        Occasion::NewRank => lang.texts().new_rank,
+        Occasion::Start => lang.texts().your_rank,
+    };
+    card(heading, level, rank, t - length - ignite_ms)
 }
 
 /// "Logos mage" -> "Logos Mage": Cinzel's capitals start each word, its small capitals follow.
@@ -212,7 +247,7 @@ fn layout(name: &str) -> (&'static TitleFont, Vec<String>) {
 
 /// The card: "New Rank:" and the name, letter by letter, between two flourishes, with stars.
 /// Higher ranks get rosettes in the corners, more stars, and the last one a crown.
-fn card(lang: Lang, level: usize, rank: &str, ms: u64) -> Frame {
+fn card(heading_text: &str, level: usize, rank: &str, ms: u64) -> Frame {
     let mut f = Frame::new();
     let name = title_case(rank);
     let (font, lines) = layout(&name);
@@ -233,8 +268,8 @@ fn card(lang: Lang, level: usize, rank: &str, ms: u64) -> Frame {
     let block = CINZEL_S.cap() + 22 + line_h * lines.len() as i32 - 18;
     let top = (HEIGHT - block) / 2 - 6;
     let mut heading = Frame::new();
-    CINZEL_S.draw_centered(&mut heading, lang.texts().new_rank, CX, top, true);
-    let fade = ms as f64 / 500.0;
+    CINZEL_S.draw_centered(&mut heading, heading_text, CX, top, true);
+    let fade = ms as f64 / 800.0;
     for y in top - 10..top + CINZEL_S.cap() + 10 {
         for x in 0..WIDTH {
             if heading.get(x, y) && bayer(x, y, fade) {
@@ -244,7 +279,7 @@ fn card(lang: Lang, level: usize, rank: &str, ms: u64) -> Frame {
     }
 
     // A flourish grows out from the middle under the heading, and one under the name.
-    let grow = ease(ms as f64 / 600.0);
+    let grow = ease(ms as f64 / 900.0);
     let flourish = |f: &mut Frame, y: i32, grow: f64| {
         let half = (110.0 * grow) as i32;
         if half > 0 {
@@ -263,7 +298,7 @@ fn card(lang: Lang, level: usize, rank: &str, ms: u64) -> Frame {
     }
 
     // The name, one letter after the other.
-    let first = 300u64;
+    let first = FIRST_LETTER_MS;
     let mut shown = (ms.saturating_sub(first) / LETTER_MS) as usize;
     let y0 = top + CINZEL_S.cap() + 26;
     for (i, l) in lines.iter().enumerate() {
@@ -281,7 +316,7 @@ fn card(lang: Lang, level: usize, rank: &str, ms: u64) -> Frame {
     let letters: usize = lines.iter().map(|l| l.chars().count()).sum();
     let named = first + letters as u64 * LETTER_MS;
     let bottom = y0 + line_h * lines.len() as i32 - 18 + 14;
-    flourish(&mut f, bottom, ease(ms.saturating_sub(named) as f64 / 600.0));
+    flourish(&mut f, bottom, ease(ms.saturating_sub(named) as f64 / 900.0));
 
     // Stars twinkle around the name once it is there.
     if ms > named {
@@ -321,25 +356,40 @@ mod tests {
         let before = Frame::new();
         let total = (WIDTH * HEIGHT) as usize;
         for (level, name) in NAMES.iter().enumerate().skip(1) {
-            let t = timing(level);
-            assert_eq!(ink(&rank_up(&before, Lang::En, level, name, 0)), 0);
+            let t = timing(level, Occasion::NewRank);
+            assert_eq!(ink(&rank_up(&before, Lang::En, level, name, 0, Occasion::NewRank)), 0);
             // Dark with lines of light in it, just before the light comes.
-            let s = scenes::script(level);
-            let dark = ink(&rank_up(&before, Lang::En, level, name, DISSOLVE_MS + s.length - 1));
+            let (length, _) = slowed(level);
+            let dark = ink(&rank_up(&before, Lang::En, level, name, DISSOLVE_MS + length - 1, Occasion::NewRank));
             assert!(dark > total * 6 / 10 && dark < total, "{level}: {dark}");
             // The light has filled the screen when the card comes.
-            let card = rank_up(&before, Lang::En, level, name, t.card_at + 5000);
+            let card = rank_up(&before, Lang::En, level, name, t.card_at + 5000, Occasion::NewRank);
             assert!(ink(&card) < total / 10, "{level}");
-            assert!(ink(&card) > ink(&rank_up(&before, Lang::En, level, name, t.card_at)), "{level}");
+            assert!(ink(&card) > ink(&rank_up(&before, Lang::En, level, name, t.card_at, Occasion::NewRank)), "{level}");
         }
+    }
+
+    #[test]
+    fn at_the_start_the_card_says_your_rank_and_goes_sooner() {
+        let before = Frame::new();
+        let (new, start) = (timing(3, Occasion::NewRank), timing(3, Occasion::Start));
+        assert_eq!(new.card_at, start.card_at);
+        assert!(start.total_ms < new.total_ms);
+        let ms = new.card_at + 4000;
+        let a = rank_up(&before, Lang::De, 3, "Foundation mage", ms, Occasion::NewRank);
+        let b = rank_up(&before, Lang::De, 3, "Foundation mage", ms, Occasion::Start);
+        assert_ne!(a, b);
+        // The circle before the card is the same.
+        let ms = DISSOLVE_MS + 2000;
+        assert_eq!(rank_up(&before, Lang::De, 3, "x", ms, Occasion::NewRank), rank_up(&before, Lang::De, 3, "x", ms, Occasion::Start));
     }
 
     #[test]
     fn higher_ranks_take_longer() {
         for level in 2..=8 {
-            assert!(timing(level).card_at > timing(level - 1).card_at, "{level}");
+            assert!(timing(level, Occasion::NewRank).card_at > timing(level - 1, Occasion::NewRank).card_at, "{level}");
         }
-        assert!(timing(8).card_at < 20_000);
+        assert!(timing(8, Occasion::NewRank).card_at < 30_000);
     }
 
     #[test]
@@ -347,8 +397,8 @@ mod tests {
         let before = Frame::new();
         for (level, name) in NAMES.iter().enumerate().skip(1) {
             let mut ms = 0;
-            while ms < timing(level).animation_ms {
-                rank_up(&before, Lang::De, level, name, ms);
+            while ms < timing(level, Occasion::NewRank).animation_ms {
+                rank_up(&before, Lang::De, level, name, ms, Occasion::NewRank);
                 ms += 170;
             }
         }

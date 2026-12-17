@@ -34,6 +34,8 @@ pub struct Texts {
     pub ritual: &'static str,
     /// The new-rank card's heading (in Cinzel, so mixed case).
     pub new_rank: &'static str,
+    /// The rank card's heading when the display starts.
+    pub your_rank: &'static str,
     /// Status screens: title and text.
     pub hello: (&'static str, &'static str),
     pub install: (&'static str, &'static str),
@@ -85,6 +87,7 @@ static DE: Texts = Texts {
     next_rank: "NÄCHSTER RANG",
     ritual: "RITUAL",
     new_rank: "Neuer Rang:",
+    your_rank: "Dein Rang:",
     hello: ("HALLO!", "SCHLIESS MICH ZUM EINRICHTEN AN DEINEN PC AN."),
     install: ("FAST GESCHAFFT", "ÖFFNE AM PC DAS LAUFWERK ACADEMYTYPER UND STARTE SETUP."),
     setup: ("EINRICHTUNG", "WEITER GEHT ES AM PC."),
@@ -131,6 +134,7 @@ static EN: Texts = Texts {
     next_rank: "NEXT RANK",
     ritual: "RITUAL",
     new_rank: "New Rank:",
+    your_rank: "Your Rank:",
     hello: ("HELLO!", "PLUG ME INTO YOUR PC TO SET ME UP."),
     install: ("ALMOST THERE", "OPEN THE ACADEMYTYPER DRIVE ON YOUR PC AND RUN SETUP."),
     setup: ("SETTING UP", "CONTINUE ON YOUR PC."),

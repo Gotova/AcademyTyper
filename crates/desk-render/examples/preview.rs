@@ -159,18 +159,18 @@ fn main() {
     }
     // A new rank: moments of each rank's animation, and the card for a short and the longest name.
     {
-        use desk_render::rankup::{DISSOLVE_MS, rank_up, timing};
+        use desk_render::rankup::{DISSOLVE_MS, Occasion, rank_up, timing};
         let before = academy(&academy_data(Pose::Writing, None));
         let names = ["Apprentice", "Mage", "Logos mage", "Foundation mage", "Spirit manifestation mage", "Spirit unification mage", "Microcosm mage", "Oversoul mage", "Pinnacle mage"];
         for (level, name) in names.iter().enumerate().skip(1) {
-            let t = timing(level);
+            let t = timing(level, Occasion::NewRank);
             for k in 0..6 {
                 let ms = DISSOLVE_MS + (t.card_at - DISSOLVE_MS) * k / 6;
-                save(&rank_up(&before, Lang::En, level, name, ms), &out.join(format!("rankup-{level}-{k}.png")));
+                save(&rank_up(&before, Lang::En, level, name, ms, Occasion::NewRank), &out.join(format!("rankup-{level}-{k}.png")));
             }
-            save(&rank_up(&before, Lang::En, level, name, t.animation_ms), &out.join(format!("rankup-{level}-card.png")));
+            save(&rank_up(&before, Lang::En, level, name, t.animation_ms, Occasion::NewRank), &out.join(format!("rankup-{level}-card.png")));
         }
-        save(&rank_up(&before, Lang::De, 2, "Logos mage", timing(2).animation_ms), &out.join("rankup-2-card-de.png"));
+        save(&rank_up(&before, Lang::De, 2, "Logos mage", timing(2, Occasion::Start).animation_ms, Occasion::Start), &out.join("rankup-2-start-de.png"));
     }
     // Lilian with her snow, writing and on the clock.
     let lilian = SceneArt { typing: load_sprite(&sprites.join("lilian_typing.png")), idle: load_sprite(&sprites.join("lilian_idle.png")), sleeping: load_sprite(&sprites.join("lilian_sleeping.png")), snow: true, ..art.clone() };

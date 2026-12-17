@@ -171,6 +171,9 @@ pub struct Cache {
     rank_up: Option<RankUp>,
     /// Which rank's animation the preview plays (None: the current rank's).
     pub preview_rank: Option<usize>,
+    /// The display that last opened with its rank's animation, and when (a link that drops and
+    /// comes back soon after is no new start).
+    started: Option<(u64, Instant)>,
 }
 
 /// A new rank on the display.
@@ -182,6 +185,8 @@ struct RankUp {
     /// Its place in the ranks (1: the first after the start); higher ones animate longer.
     level: usize,
     lang: Lang,
+    /// Reached just now, or the display starting.
+    why: rankup::Occasion,
 }
 
 /// The end of a completed ritual on the display.
@@ -382,8 +387,8 @@ pub fn render(app: &AppHandle, view: View) -> Frame {
             // at first), then the card for 3 seconds.
             let level = cache.lock().unwrap().preview_rank.unwrap_or(crate::game::rank_index(lifetime)).clamp(1, crate::game::RANKS.len() - 1);
             let before = render(app, View::Academy);
-            let t = now_ms() % (rankup::timing(level).animation_ms + 3000);
-            return rankup::rank_up(&before, lang, level, crate::game::RANKS[level].0, t);
+            let t = now_ms() % (rankup::timing(level, rankup::Occasion::NewRank).animation_ms + 3000);
+            return rankup::rank_up(&before, lang, level, crate::game::RANKS[level].0, t, rankup::Occasion::NewRank);
         }
         View::Ritual => return focus(ritual_left.unwrap_or(42 * 60 + 13)),
         View::RitualEnd => {
@@ -520,7 +525,7 @@ fn ritual_end_frame(cache: &SharedCache) -> Option<Frame> {
 pub fn animating(cache: &SharedCache) -> bool {
     let c = cache.lock().unwrap();
     let wave = c.ritual_done.as_ref().is_some_and(|d| d.at.elapsed().as_millis() < ritual::SHOCKWAVE_MS as u128);
-    let rank = c.rank_up.as_ref().is_some_and(|r| r.at.is_none_or(|at| at.elapsed().as_millis() < rankup::timing(r.level).animation_ms as u128));
+    let rank = c.rank_up.as_ref().is_some_and(|r| r.at.is_none_or(|at| at.elapsed().as_millis() < rankup::timing(r.level, r.why).animation_ms as u128));
     wave || rank
 }
 
@@ -536,7 +541,38 @@ pub fn close_ritual_end(cache: &SharedCache) -> bool {
 pub fn rank_reached(app: &AppHandle, level: usize) {
     let before = render(app, View::Auto);
     let lang = app.state::<Shared>().lock().unwrap().data.desk.lang();
-    app.state::<SharedCache>().lock().unwrap().rank_up = Some(RankUp { at: None, before, level, lang });
+    app.state::<SharedCache>().lock().unwrap().rank_up = Some(RankUp { at: None, before, level, lang, why: rankup::Occasion::NewRank });
+}
+
+/// A display that connects again within this long did not start anew.
+const RESTART_AFTER: Duration = Duration::from_secs(120);
+
+/// The display starts (or connects to this PC): from the second rank on it opens with the current
+/// rank's animation and a "Your Rank:" card. Not before the setup, nor over a new rank's.
+pub fn display_started(app: &AppHandle, board_id: u64) {
+    let cache = app.state::<SharedCache>();
+    {
+        let mut c = cache.lock().unwrap();
+        let again = c.started.is_some_and(|(id, at)| id == board_id && at.elapsed() < RESTART_AFTER);
+        c.started = Some((board_id, Instant::now()));
+        if again {
+            return;
+        }
+    }
+    let shared = app.state::<Shared>();
+    let (level, lang, set_up) = {
+        let core = shared.lock().unwrap();
+        (crate::game::rank_index(core.data.progress.lifetime()), core.data.desk.lang(), !core.data.desk.nickname.is_empty())
+    };
+    if !set_up || level < 2 || cache.lock().unwrap().rank_up.is_some() {
+        return;
+    }
+    let level = level.min(crate::game::RANKS.len() - 1);
+    let before = render(app, View::Auto);
+    let mut c = cache.lock().unwrap();
+    if c.rank_up.is_none() {
+        c.rank_up = Some(RankUp { at: None, before, level, lang, why: rankup::Occasion::Start });
+    }
 }
 
 /// A new rank's animation or card while it is showing (and forgets it after). It starts once
@@ -545,8 +581,8 @@ fn rank_up_frame(cache: &SharedCache) -> Option<Frame> {
     let mut c = cache.lock().unwrap();
     let r = c.rank_up.as_mut()?;
     let ms = r.at.get_or_insert_with(Instant::now).elapsed().as_millis() as u64;
-    if ms < rankup::timing(r.level).total_ms {
-        return Some(rankup::rank_up(&r.before, r.lang, r.level, crate::game::RANKS[r.level].0, ms));
+    if ms < rankup::timing(r.level, r.why).total_ms {
+        return Some(rankup::rank_up(&r.before, r.lang, r.level, crate::game::RANKS[r.level].0, ms, r.why));
     }
     c.rank_up = None;
     None

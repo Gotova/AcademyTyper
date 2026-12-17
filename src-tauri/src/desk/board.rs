@@ -178,6 +178,8 @@ fn run<P: Read + Write>(app: &AppHandle, port: &str, mut link: Link<P>, commands
                 Err(reason) => eprintln!("Sovereign Gate: firmware update refused: {reason}"),
             }
         }
+        // From the second rank on the display opens with the rank's animation.
+        super::display_started(app, link.info.board_id);
         let long_ago = Instant::now() - Duration::from_secs(3600);
         let (mut frame_at, mut settings_at, mut progress_at, mut ping_at, mut usb_at) = (long_ago, long_ago, long_ago, long_ago, Instant::now());
         loop {

@@ -177,10 +177,15 @@ student asleep at night on the clock screen.
   Then rays burst out (more for higher ranks) and the light fills the screen, and a card with a double border says
   "Neuer Rang:" / "New Rank:" and the rank's name in big Cinzel letters (`tools/desk-title-font.py`), one letter
   after the other, between two flourishes, with stars twinkling; from Foundation mage on with rosettes in the
-  corners, more stars higher up, and a crown for the Pinnacle. From about 4 seconds (Mage) to 16 (Pinnacle) to the
-  card; the card stays 12 seconds or until KEY. Ranks another PC's words bring don't play it. If a ritual's numbers
-  are showing, it waits for them. The PC sends it frame by frame, like the shockwave; the settings preview plays
-  each rank's under "Aufstieg: I ... VIII".
+  corners, more stars higher up, and a crown for the Pinnacle. The scenes play half again as slow as they are
+  written (more time to see the circle), from about 6 seconds (Mage) to 24 (Pinnacle) to the card; the name comes
+  letter by letter (140 ms each) and the card stays 20 seconds or until KEY. Ranks another PC's words bring don't
+  play it. If a ritual's numbers are showing, it waits for them. The PC sends it frame by frame, like the
+  shockwave; the settings preview plays each rank's under "Aufstieg: I ... VIII".
+- **The display starts with its rank** (decided 2026-12-17): from Logos mage on, whenever the display starts or
+  connects to this PC (once the setup is done) it opens with the current rank's animation, and the card says
+  "Dein Rang:" / "Your Rank:" for 8 seconds (or until KEY). The same display connecting again within 2 minutes
+  (a dropped link, Wi-Fi giving way to the cable) does not count as a start. Not over a new rank's animation.
 - Room, furniture (by upgrades), the live sky behind the window glass (sun and moon, clouds by day, stars by night,
   dithered dawn and dusk, the same pixels as the app's window at the same time), the character's writing
   animation, the z's and Lilian's snow are drawn by the display library (`crates/desk-render/src/scene.rs`,

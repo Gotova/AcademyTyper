@@ -145,6 +145,42 @@ student asleep at night on the clock screen.
   marked), and nine details (keystrokes, corrections, best five minutes, longest flow, pauses, active writing,
   assignment, word length, room). They stay 10 seconds or until KEY. The board plays the shockwave itself once its
   firmware can; until then the PC sends it frame by frame (every 40 ms while it runs).
+- **A new rank** (decided 2026-12-17, redrawn in 2D the same day, `crates/desk-render/src/rankup/`): when the
+  typing on this PC reaches the next rank, the screen sinks into black and a mana circle draws itself in lines of
+  light, each rank its own spell of a higher order in a scene of its own, longer and grander the higher the rank.
+  The circles follow the Kreislehre ("Die Lehre der Manakreise", Fimblewood Academy): core seal and aspect rune in
+  the middle, core ring, effect circles on the diagonals, the form layer with the discipline's figure and the form
+  capsules, the storage rings (saw teeth from level 3, battlement band and inner frame from 6, pearl string from
+  9), cartouches with the band runes in the innermost ring, and the boundary around it all, which makes the
+  sketch inside a spell when it closes. The runes are the book's catalogue (`rankup/runes.rs`), the circle's
+  layers `rankup/circle.rs`, the scenes `rankup/scenes.rs`, the pen (2D, with a view that moves, turns and zooms)
+  `rankup/pen.rs`:
+  - Mage: Conjuration, level 1 (empty window, ray). The front mark is drawn first as a guide; seal, ring,
+    capsules, octagon and degree marks follow as a sketch, the boundary closes, all turns solid, the guide fades.
+  - Logos mage: Divination, level 2 (light, sphere, reveal, concentration). An eye opens big in the dark; the
+    view pulls back while a reading beam turns once round and the circle appears where it passes.
+  - Foundation mage: Alteration, level 3 (earth, wall, change). The boundary is laid in five heavy arcs (the screen
+    shakes), the saw teeth run round, the pentagon is struck in stroke by stroke, the walls slide in from the sides
+    and the seal drops into the middle.
+  - Spirit manifestation mage: Animation, level 4 (lightning, line, move, duration). The seal whirls itself into
+    being, lightning strikes its window, capsules and effect circles fly in like spirits on spirals.
+  - Spirit unification mage: Transformation, level 5 (water, touch, bind and heal). Two small circles draw
+    themselves apart, drift together until they overlap, and rise as the linked circles of a main circle that grows
+    out of where they met.
+  - Microcosm mage: Wards, level 6 (ice, cube, protect, duration). A whole small circle draws itself; the view
+    falls back and it turns out to sit in a supporting circle of a great one, which builds around it.
+  - Oversoul mage: Illusionism, level 8 (air, column, deceive and weaken, ritual). Layer by layer descends from
+    above, huge and with two false echoes, and settles; then the circle splits into illusions and joins again.
+  - Pinnacle mage: Projection, level 9 (light, aura, banish and call, concentration). The seals of all ten
+    disciplines circle in the dark; nine fade, Projection's comes to the middle and the greatest circle is built
+    around it from the pearl string out while the view pulls back, as a sketch until its boundary closes.
+  Then rays burst out (more for higher ranks) and the light fills the screen, and a card with a double border says
+  "Neuer Rang:" / "New Rank:" and the rank's name in big Cinzel letters (`tools/desk-title-font.py`), one letter
+  after the other, between two flourishes, with stars twinkling; from Foundation mage on with rosettes in the
+  corners, more stars higher up, and a crown for the Pinnacle. From about 4 seconds (Mage) to 16 (Pinnacle) to the
+  card; the card stays 12 seconds or until KEY. Ranks another PC's words bring don't play it. If a ritual's numbers
+  are showing, it waits for them. The PC sends it frame by frame, like the shockwave; the settings preview plays
+  each rank's under "Aufstieg: I ... VIII".
 - Room, furniture (by upgrades), the live sky behind the window glass (sun and moon, clouds by day, stars by night,
   dithered dawn and dusk, the same pixels as the app's window at the same time), the character's writing
   animation, the z's and Lilian's snow are drawn by the display library (`crates/desk-render/src/scene.rs`,
@@ -376,6 +412,8 @@ Focus ritual
 - [ ] Focus screen while a ritual runs (only the student and the time left) — *built on PC, waiting for the board*
 - [ ] Shockwave and the ritual's numbers when it is complete, KEY closes them — *built on PC (the PC sends the
       frames), the board playing it itself needs the firmware*
+- [ ] New rank: a mana circle per rank (Kreislehre, level 1 to 9, a scene each), light and the "New Rank:" card, KEY closes it — *built on PC (the PC sends the
+      frames)*
 - [ ] Lilian's snow on every screen that shows her — *built on PC, waiting for the board*
 
 Buttons

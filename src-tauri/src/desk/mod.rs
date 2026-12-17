@@ -24,7 +24,7 @@ use chrono::{Datelike, Local, Timelike};
 use desk_render::scene::Pose;
 use desk_render::sprite::Sprite;
 use desk_render::rules::{self, Screen};
-use desk_render::ritual;
+use desk_render::{rankup, ritual};
 use desk_render::{AcademyData, Appointment, Assignment, CalendarData, ClockData, Common, Date, DateTime, Frame, Lang, MusicData, SkyTime, Status, StatusData, WeatherNow};
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::{self, Sender};
@@ -117,12 +117,14 @@ pub enum View {
     /// ritual (shockwave and the numbers, the latest ritual's or example ones) over and over.
     Ritual,
     RitualEnd,
+    /// A new rank (the current one) over and over, to look at in the preview.
+    RankUp,
 }
 
 impl View {
     fn fixed(self) -> Option<Screen> {
         match self {
-            View::Auto | View::Hello | View::Install | View::Setup | View::Connecting | View::Update | View::Ritual | View::RitualEnd => None,
+            View::Auto | View::Hello | View::Install | View::Setup | View::Connecting | View::Update | View::Ritual | View::RitualEnd | View::RankUp => None,
             View::Clock => Some(Screen::Clock),
             View::Calendar => Some(Screen::Calendar),
             View::Academy => Some(Screen::Academy),
@@ -165,6 +167,21 @@ pub struct Cache {
     shown: Option<(Screen, Screen)>,
     /// A ritual just completed: its shockwave and numbers show until they are done (or KEY).
     ritual_done: Option<RitualDone>,
+    /// A new rank was reached: its animation and card show until they are done (or KEY).
+    rank_up: Option<RankUp>,
+    /// Which rank's animation the preview plays (None: the current rank's).
+    pub preview_rank: Option<usize>,
+}
+
+/// A new rank on the display.
+struct RankUp {
+    /// When it began to show (it waits while a ritual's end is showing).
+    at: Option<Instant>,
+    /// The screen it starts from.
+    before: Frame,
+    /// Its place in the ranks (1: the first after the start); higher ones animate longer.
+    level: usize,
+    lang: Lang,
 }
 
 /// The end of a completed ritual on the display.
@@ -356,9 +373,17 @@ pub fn render(app: &AppHandle, view: View) -> Frame {
     let focus = |left: u32| ritual::focus(&ritual::FocusData { typing: typing(), frame: (now_ms() / 140 % 1_000_000) as u32, left, snow });
     match view {
         View::Auto => {
-            if let Some(frame) = ritual_end_frame(&cache) {
+            if let Some(frame) = ritual_end_frame(&cache).or_else(|| rank_up_frame(&cache)) {
                 return frame;
             }
+        }
+        View::RankUp => {
+            // Over and over: the animation of the rank picked in the preview (the current one
+            // at first), then the card for 3 seconds.
+            let level = cache.lock().unwrap().preview_rank.unwrap_or(crate::game::rank_index(lifetime)).clamp(1, crate::game::RANKS.len() - 1);
+            let before = render(app, View::Academy);
+            let t = now_ms() % (rankup::timing(level).animation_ms + 3000);
+            return rankup::rank_up(&before, lang, level, crate::game::RANKS[level].0, t);
         }
         View::Ritual => return focus(ritual_left.unwrap_or(42 * 60 + 13)),
         View::RitualEnd => {
@@ -491,14 +516,40 @@ fn ritual_end_frame(cache: &SharedCache) -> Option<Frame> {
     Some(ritual::shockwave(&done.before, &done.after, ms))
 }
 
-/// The shockwave is running (the board then gets frames more often).
-pub fn ritual_animating(cache: &SharedCache) -> bool {
-    cache.lock().unwrap().ritual_done.as_ref().is_some_and(|d| d.at.elapsed().as_millis() < ritual::SHOCKWAVE_MS as u128)
+/// The shockwave or a new rank's animation is running (the board then gets frames more often).
+pub fn animating(cache: &SharedCache) -> bool {
+    let c = cache.lock().unwrap();
+    let wave = c.ritual_done.as_ref().is_some_and(|d| d.at.elapsed().as_millis() < ritual::SHOCKWAVE_MS as u128);
+    let rank = c.rank_up.as_ref().is_some_and(|r| r.at.is_none_or(|at| at.elapsed().as_millis() < rankup::timing(r.level).animation_ms as u128));
+    wave || rank
 }
 
-/// KEY on the display: closes a completed ritual's numbers. Returns whether they were showing.
+/// KEY on the display: closes a completed ritual's numbers, else a new rank's card. Returns
+/// whether one was showing.
 pub fn close_ritual_end(cache: &SharedCache) -> bool {
-    cache.lock().unwrap().ritual_done.take().is_some()
+    let mut c = cache.lock().unwrap();
+    c.ritual_done.take().is_some() || c.rank_up.take().is_some()
+}
+
+/// The typing reached rank `level` (its place in game::RANKS): the display plays its animation and
+/// shows its card.
+pub fn rank_reached(app: &AppHandle, level: usize) {
+    let before = render(app, View::Auto);
+    let lang = app.state::<Shared>().lock().unwrap().data.desk.lang();
+    app.state::<SharedCache>().lock().unwrap().rank_up = Some(RankUp { at: None, before, level, lang });
+}
+
+/// A new rank's animation or card while it is showing (and forgets it after). It starts once
+/// nothing else is in front of it.
+fn rank_up_frame(cache: &SharedCache) -> Option<Frame> {
+    let mut c = cache.lock().unwrap();
+    let r = c.rank_up.as_mut()?;
+    let ms = r.at.get_or_insert_with(Instant::now).elapsed().as_millis() as u64;
+    if ms < rankup::timing(r.level).total_ms {
+        return Some(rankup::rank_up(&r.before, r.lang, r.level, crate::game::RANKS[r.level].0, ms));
+    }
+    c.rank_up = None;
+    None
 }
 
 /// A recorded ritual as the display shows it.

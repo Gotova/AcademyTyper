@@ -228,6 +228,8 @@ fn flush(
 ) {
     let mut finished = None;
     let ritual_end;
+    // A new rank this typing reached (not one another PC's words brought).
+    let mut new_rank = None;
     let snapshot = {
         let mut core = shared.lock().unwrap();
         let day = day_key(core.data.settings.day_rollover_hour);
@@ -237,7 +239,12 @@ fn flush(
         }
         let paused = core.counting_paused();
         if !paused && *pending > 0 {
+            let before = crate::game::rank_index(core.data.progress.lifetime());
             finished = core.add_words(*pending);
+            let after = crate::game::rank_index(core.data.progress.lifetime());
+            if after > before {
+                new_rank = Some(after);
+            }
         }
         if !paused && !presses.is_empty() {
             let keys = &mut core.data.mine().keys;
@@ -271,6 +278,9 @@ fn flush(
     }
     if let Some(done) = finished {
         let _ = app.emit("assignmentFinished", done);
+    }
+    if let Some(level) = new_rank {
+        crate::desk::rank_reached(app, level);
     }
     if let Some(end) = ritual_end {
         if let crate::game::RitualEnd::Completed { ritual, .. } = &end {

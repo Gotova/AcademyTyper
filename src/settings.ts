@@ -11,7 +11,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type Settings, debugEnv, fmt, getSnapshot, onStats, updateSettings } from "./api";
 
-type View = "auto" | "clock" | "calendar" | "academy" | "music" | "hello" | "install" | "setup" | "connecting" | "update" | "ritual" | "ritualEnd";
+type View = "auto" | "clock" | "calendar" | "academy" | "music" | "hello" | "install" | "setup" | "connecting" | "update" | "ritual" | "ritualEnd" | "rankUp";
 type Lang = "de" | "en";
 
 interface Place {
@@ -82,7 +82,7 @@ const DE = {
   desk: "Sovereign Gate", showPreview: "Vorschau anzeigen", showPreviewHint: "Oben in diesem Fenster.",
   idleScreen: "Anzeige ohne Tippen", idleScreenHint: "Läuft Musik, zeigt es die. KEY wechselt jederzeit.", idleClock: "Uhr", idleCalendar: "Kalender",
   viewAuto: "Automatisch", viewClock: "Uhr", viewCalendar: "Kalender", viewMusic: "Musik",
-  ritualScreens: "Ritual:", rtFocus: "Fokus", rtEnd: "Ende",
+  ritualScreens: "Ritual:", rtFocus: "Fokus", rtEnd: "Ende", rankScreens: "Aufstieg:",
   statusScreens: "Status:", stHello: "Neu", stInstall: "Ohne App", stSetup: "Einrichtung", stConnecting: "Verbinde", stUpdate: "Update",
   language: "Sprache", languageHint: "Für das Sovereign Gate und diese Einstellungen.",
   night: "Nacht", nightHint: "Die Figur schläft, der Mond ersetzt die Sonne.", from: "von", to: "bis",
@@ -136,7 +136,7 @@ const EN: Texts = {
   desk: "Sovereign Gate", showPreview: "Show the preview", showPreviewHint: "At the top of this window.",
   idleScreen: "When nobody types", idleScreenHint: "Music still shows while it plays. KEY switches any time.", idleClock: "Clock", idleCalendar: "Calendar",
   viewAuto: "Automatic", viewClock: "Clock", viewCalendar: "Calendar", viewMusic: "Music",
-  ritualScreens: "Ritual:", rtFocus: "Focus", rtEnd: "End",
+  ritualScreens: "Ritual:", rtFocus: "Focus", rtEnd: "End", rankScreens: "Rank up:",
   statusScreens: "Status:", stHello: "New", stInstall: "No app", stSetup: "Setup", stConnecting: "Connecting", stUpdate: "Update",
   language: "Language", languageHint: "For the Sovereign Gate and these settings.",
   night: "Night", nightHint: "The character sleeps, the moon replaces the sun.", from: "from", to: "to",
@@ -308,6 +308,8 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   let takeNote = "";
   let otherNetwork = false;
   let view: View = "auto";
+  // Which rank's animation the rank-up preview plays (1 = Mage ... 8 = Pinnacle mage).
+  let previewRank: number | null = null;
   let service = "Google";
   let places: Place[] | null = null;
   /** Why the last place search failed (not reached, a bad answer), if it did. */
@@ -330,7 +332,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   const debugView = await debugEnv("desk");
   if (debugView) {
     desk.showPreview = true;
-    if (["clock", "calendar", "academy", "music", "hello", "install", "setup", "connecting", "update", "ritual", "ritualEnd"].includes(debugView)) view = debugView as View;
+    if (["clock", "calendar", "academy", "music", "hello", "install", "setup", "connecting", "update", "ritual", "ritualEnd", "rankUp"].includes(debugView)) view = debugView as View;
   }
 
   const t = () => (desk.language === "en" ? EN : DE);
@@ -403,7 +405,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
       const statuses: [View, string][] = [["hello", T.stHello], ["install", T.stInstall], ["setup", T.stSetup], ["connecting", T.stConnecting], ["update", T.stUpdate]];
       const rituals: [View, string][] = [["ritual", T.rtFocus], ["ritualEnd", T.rtEnd]];
       const chips = (list: [View, string][]) => list.map(([v, name]) => chip(`view:${v}`, name, v === view)).join("");
-      return `<div class="preview"><canvas width="${W}" height="${H}"></canvas><div class="ctrl" style="justify-content:center">${chips(views)}</div><div class="ctrl small" style="justify-content:center">${T.ritualScreens} ${chips(rituals)} &nbsp; ${T.statusScreens} ${chips(statuses)}</div></div>`;
+      return `<div class="preview"><canvas width="${W}" height="${H}"></canvas><div class="ctrl" style="justify-content:center">${chips(views)}</div><div class="ctrl small" style="justify-content:center">${T.ritualScreens} ${chips(rituals)} &nbsp; ${T.rankScreens} ${["I", "II", "III", "IV", "V", "VI", "VII", "VIII"].map((n, i) => chip(`rankview:${i + 1}`, n, view === "rankUp" && previewRank === i + 1)).join("")} &nbsp; ${T.statusScreens} ${chips(statuses)}</div></div>`;
     },
 
     writing: (T) => section("writing", T.writing, [
@@ -648,6 +650,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
     const T = t();
     switch (kind) {
       case "view": view = arg as View; render("preview"); void draw(); return;
+      case "rankview": view = "rankUp"; previewRank = Number(arg); render("preview"); void draw(); return;
       case "goal": return saveApp({ dailyGoal: Math.max(50, app.dailyGoal + (arg === "+" ? 100 : -100)) });
       case "day": return saveApp({ dayRolloverHour: Math.min(12, Math.max(0, app.dayRolloverHour + (arg === "+" ? 1 : -1))) });
       case "paused": return saveApp({ paused: arg === "1" });
@@ -854,7 +857,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
 
   async function draw(): Promise<void> {
     if (!canvas || !desk.showPreview) return;
-    const bits = await invoke<number[]>("desk_frame", { view });
+    const bits = await invoke<number[]>("desk_frame", { view, rank: previewRank });
     const ctx = canvas.getContext("2d")!;
     const img = ctx.createImageData(W, H);
     for (let i = 0; i < W * H; i++) {
@@ -869,11 +872,14 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   await loadNetworks(false);
   const debugSection = await debugEnv("settings");
   if (debugSection) page.querySelector(`[data-section="${debugSection}"]`)?.scrollIntoView();
-  // Often enough for the writing student and the scrolling song title (the board animates itself).
-  let busy = false;
-  setInterval(() => {
-    if (busy || !desk.showPreview || document.hidden) return;
-    busy = true;
-    draw().catch(() => {}).finally(() => (busy = false));
-  }, 140);
+  // Often enough for the writing student and the scrolling song title (the board animates itself);
+  // the ritual's shockwave and a new rank run at the board's own faster pace.
+  const tick = (): void => {
+    const fast = view === "ritualEnd" || view === "rankUp";
+    window.setTimeout(() => {
+      if (!desk.showPreview || document.hidden) return tick();
+      draw().catch(() => {}).finally(tick);
+    }, fast ? 40 : 140);
+  };
+  tick();
 }

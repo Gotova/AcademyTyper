@@ -12,6 +12,7 @@
 extern crate alloc;
 
 pub mod battery;
+pub mod cinzel;
 pub mod cover;
 pub mod date;
 pub mod dorm;
@@ -20,6 +21,7 @@ pub mod fonts;
 pub mod frame;
 pub mod ics;
 pub mod panel;
+pub mod rankup;
 pub mod icons;
 mod jsmath;
 pub mod ritual;
@@ -30,6 +32,7 @@ pub mod screens;
 pub mod sprite;
 pub mod status_icons;
 pub mod text;
+pub mod title;
 pub mod zone;
 
 pub use date::{Date, DateTime, add_days, civil_from_days, local_from_unix};

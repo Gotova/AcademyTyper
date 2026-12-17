@@ -221,7 +221,7 @@ fn run<P: Read + Write>(app: &AppHandle, port: &str, mut link: Link<P>, commands
                 }
             }
             // The shockwave at the end of a ritual needs frames more often.
-            let every = if super::ritual_animating(&cache) { WAVE_FRAME_EVERY } else { FRAME_EVERY };
+            let every = if super::animating(&cache) { WAVE_FRAME_EVERY } else { FRAME_EVERY };
             if frame_at.elapsed() >= every {
                 frame_at = Instant::now();
                 link.show(super::window::frame_bits(app, View::Auto).as_slice())?;
@@ -276,7 +276,7 @@ fn run<P: Read + Write>(app: &AppHandle, port: &str, mut link: Link<P>, commands
 fn handle(app: &AppHandle, cache: &SharedCache, port: &str, event: Event) -> bool {
     match event {
         Event::Key(Press::Short) => {
-            // Closes a completed ritual's numbers; otherwise switches clock and calendar.
+            // Closes a completed ritual's numbers or a new rank's card; otherwise switches clock and calendar.
             if !super::close_ritual_end(cache) {
                 let mut c = cache.lock().unwrap();
                 if let Some((shown, auto)) = c.shown {

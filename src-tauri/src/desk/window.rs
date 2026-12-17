@@ -7,9 +7,13 @@ use super::weather::Place;
 use super::{CalendarLink, DeskSettings, SharedCache, View};
 use crate::state::Shared;
 
-/// The current screen, packed one bit per pixel (400 x 300, rows top to bottom, 1 = ink).
+/// The current screen, packed one bit per pixel (400 x 300, rows top to bottom, 1 = ink); `rank`
+/// picks which rank's animation the rank-up preview plays.
 #[tauri::command]
-pub fn desk_frame(app: AppHandle, view: View) -> Vec<u8> {
+pub fn desk_frame(app: AppHandle, cache: State<'_, SharedCache>, view: View, rank: Option<usize>) -> Vec<u8> {
+    if rank.is_some() {
+        cache.lock().unwrap().preview_rank = rank;
+    }
     frame_bits(&app, view)
 }
 

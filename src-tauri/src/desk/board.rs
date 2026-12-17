@@ -234,8 +234,12 @@ fn run<P: Read + Write>(app: &AppHandle, port: &str, mut link: Link<P>, commands
                     let idle = if core.data.desk.idle() == desk_render::Screen::Calendar { desk_link::Idle::Calendar } else { desk_link::Idle::Clock };
                     (board_settings(&core), idle)
                 };
-                link.set_settings(&settings)?;
-                link.set_idle(idle)?;
+                // A PC without a profile yet (new, in the setup) keeps its blank settings to
+                // itself: they would wipe the name, place and calendars the board shows offline.
+                if !settings.nickname.is_empty() {
+                    link.set_settings(&settings)?;
+                    link.set_idle(idle)?;
+                }
                 if link.time_due() {
                     link.set_time(super::now_ms(), zone(super::zone::current()))?;
                 }

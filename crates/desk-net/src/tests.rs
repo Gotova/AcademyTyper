@@ -43,6 +43,30 @@ fn chunked_answers() {
 }
 
 #[test]
+fn a_huge_chunk_size_is_refused_instead_of_crashing() {
+    let raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffff\r\nab";
+    assert_eq!(parse(raw, false), Parsed::Bad("too big"));
+    let raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n500000\r\nab";
+    assert_eq!(parse(raw, false), Parsed::Bad("too big"));
+}
+
+#[test]
+fn an_answer_is_parsed_once_it_may_be_whole() {
+    let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n0\r\n\r\n";
+    assert!(!may_be_whole(&chunked[..20]));
+    assert!(!may_be_whole(&chunked[..chunked.len() - 1]));
+    assert!(may_be_whole(chunked));
+    assert!(may_be_whole(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"));
+    let sized = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello";
+    assert!(!may_be_whole(&sized[..sized.len() - 1]));
+    assert!(may_be_whole(sized));
+    assert!(may_be_whole(b"HTTP/1.1 302 Found\r\nLocation: /x\r\n\r\n"));
+    // Without a length only the server closing ends it.
+    assert!(!may_be_whole(b"HTTP/1.1 200 OK\r\n\r\nhello"));
+    assert!(may_be_whole(b"nonsense\r\n\r\n"));
+}
+
+#[test]
 fn redirects_and_closed_answers() {
     let raw = b"HTTP/1.1 302 Found\r\nLocation: https://b.example/c\r\n\r\n";
     match parse(raw, false) {

@@ -124,6 +124,11 @@ async fn attempt(stack: Stack<'static>, address: IpAddress, link: &Link) -> Resu
         if raw.len() > MAX_BODY {
             return Err(other("the answer is too big".to_string()));
         }
+        // Parsing reads (and unpacks) the whole answer, so only once it may be complete: after
+        // every piece it would take minutes for a calendar of a few MB.
+        if !closed && !desk_net::may_be_whole(&raw) {
+            continue;
+        }
         match desk_net::parse(&raw, closed) {
             Parsed::Done(answer) => return Ok(answer),
             Parsed::Bad(e) => return Err(other(format!("answer from {}: {e}", link.host))),

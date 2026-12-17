@@ -119,6 +119,19 @@ fn an_assignment_finished_on_two_devices_is_on_the_shelf_once() {
 }
 
 #[test]
+fn the_same_payout_on_two_devices_settles_on_one_record() {
+    let finished = |day: &str, at| Finished { tier: Tier::Essay, subject: Subject::Alchemy, grade: Grade::Good, crowns: 200, day: day.into(), at };
+    let mut a = Progress::default();
+    let mut b = Progress::default();
+    a.shelf.insert(7, finished("2026-12-08", 5));
+    b.shelf.insert(7, finished("2026-12-09", 9));
+    let (ab, ba) = (merged(&a, &b), merged(&b, &a));
+    assert_eq!(ab, ba);
+    // Once both hold the merged copy, neither has anything new to send.
+    assert_eq!(ab.changed_since(&ba), None);
+}
+
+#[test]
 fn saves_round_trip_through_json() {
     let mut p = Progress::default();
     write(&mut p, "pc-a", "2026-12-08", 42, 500);

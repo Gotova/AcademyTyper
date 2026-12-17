@@ -133,6 +133,14 @@ pub struct Finished {
     pub at: u64,
 }
 
+impl Finished {
+    /// Which of two records of the same assignment every copy keeps: the bigger payout, then
+    /// the better grade, then the rest of the record, so a tie is decided the same way everywhere.
+    fn rank(&self) -> (u64, Grade, u64, &str, Tier, Subject) {
+        (self.crowns, self.grade, self.at, &self.day, self.tier, self.subject)
+    }
+}
+
 /// A value where the latest change wins: by time (Unix milliseconds), then by device id, so
 /// every copy picks the same one.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -219,8 +227,9 @@ impl Progress {
         self.upgrades.extend(other.upgrades.iter().copied());
         for (id, theirs) in &other.shelf {
             match self.shelf.get(id) {
-                // Two devices finished the same assignment: every copy keeps the better payout.
-                Some(mine) if (mine.crowns, mine.grade) >= (theirs.crowns, theirs.grade) => {}
+                // Two devices finished the same assignment: every copy keeps the better payout
+                // (and on a tie the same one, so the copies agree and stop resending it).
+                Some(mine) if mine.rank() >= theirs.rank() => {}
                 _ => {
                     self.shelf.insert(*id, theirs.clone());
                 }

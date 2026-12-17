@@ -74,32 +74,13 @@ pub enum Parsed {
 /// Reads an answer from what arrived so far. `closed`: the server closed the connection (then a
 /// body without length ends there).
 pub fn parse(raw: &[u8], closed: bool) -> Parsed {
-    let Some(head_end) = find(raw, b"\r\n\r\n") else {
-        return if closed { Parsed::Bad("no header") } else { Parsed::Incomplete };
+    let head = match Head::read(raw) {
+        Ok(Some(head)) => head,
+        Ok(None) => return if closed { Parsed::Bad("no header") } else { Parsed::Incomplete },
+        Err(e) => return Parsed::Bad(e),
     };
-    let Ok(head) = core::str::from_utf8(&raw[..head_end]) else { return Parsed::Bad("header not text") };
-    let mut lines = head.split("\r\n");
-    let status_line = lines.next().unwrap_or("");
-    let mut parts = status_line.split(' ');
-    if !parts.next().is_some_and(|v| v.starts_with("HTTP/1.")) {
-        return Parsed::Bad("not HTTP/1.x");
-    }
-    let Some(status) = parts.next().and_then(|s| s.parse::<u16>().ok()) else { return Parsed::Bad("no status") };
-    let (mut length, mut chunked, mut location, mut gzipped) = (None, false, None, false);
-    for line in lines {
-        let Some((name, value)) = line.split_once(':') else { continue };
-        let value = value.trim();
-        if name.eq_ignore_ascii_case("content-length") {
-            length = value.parse::<usize>().ok();
-        } else if name.eq_ignore_ascii_case("transfer-encoding") {
-            chunked = value.to_ascii_lowercase().contains("chunked");
-        } else if name.eq_ignore_ascii_case("content-encoding") {
-            gzipped = value.to_ascii_lowercase().contains("gzip");
-        } else if name.eq_ignore_ascii_case("location") {
-            location = Some(value.to_string());
-        }
-    }
-    let body = &raw[head_end + 4..];
+    let Head { status, length, chunked, location, gzipped, body_at } = head;
+    let body = &raw[body_at..];
     let body = if chunked {
         match dechunk(body) {
             Some(Ok(b)) => b,
@@ -128,7 +109,68 @@ pub fn parse(raw: &[u8], closed: bool) -> Parsed {
     Parsed::Done(Response { status, location, body })
 }
 
-/// A chunked body: None until the last chunk arrived.
+/// The header of an answer.
+struct Head {
+    status: u16,
+    length: Option<usize>,
+    chunked: bool,
+    location: Option<String>,
+    gzipped: bool,
+    /// Where the body starts in the raw answer.
+    body_at: usize,
+}
+
+impl Head {
+    /// The header, or None while it hasn't fully arrived.
+    fn read(raw: &[u8]) -> Result<Option<Head>, &'static str> {
+        let Some(head_end) = find(raw, b"\r\n\r\n") else { return Ok(None) };
+        let head = core::str::from_utf8(&raw[..head_end]).map_err(|_| "header not text")?;
+        let mut lines = head.split("\r\n");
+        let status_line = lines.next().unwrap_or("");
+        let mut parts = status_line.split(' ');
+        if !parts.next().is_some_and(|v| v.starts_with("HTTP/1.")) {
+            return Err("not HTTP/1.x");
+        }
+        let status = parts.next().and_then(|s| s.parse::<u16>().ok()).ok_or("no status")?;
+        let (mut length, mut chunked, mut location, mut gzipped) = (None, false, None, false);
+        for line in lines {
+            let Some((name, value)) = line.split_once(':') else { continue };
+            let value = value.trim();
+            if name.eq_ignore_ascii_case("content-length") {
+                length = value.parse::<usize>().ok();
+            } else if name.eq_ignore_ascii_case("transfer-encoding") {
+                chunked = value.to_ascii_lowercase().contains("chunked");
+            } else if name.eq_ignore_ascii_case("content-encoding") {
+                gzipped = value.to_ascii_lowercase().contains("gzip");
+            } else if name.eq_ignore_ascii_case("location") {
+                location = Some(value.to_string());
+            }
+        }
+        Ok(Some(Head { status, length, chunked, location, gzipped, body_at: head_end + 4 }))
+    }
+}
+
+/// Whether the answer may have fully arrived, checked cheaply (only the header and the last
+/// bytes), so a download calls [`parse`] once at the end instead of after every piece. A body
+/// without length and a chunked body that ends with trailers only end when the server closes.
+pub fn may_be_whole(raw: &[u8]) -> bool {
+    match Head::read(raw) {
+        Ok(None) => false,
+        // parse says what is wrong.
+        Err(_) => true,
+        Ok(Some(head)) => {
+            let body = &raw[head.body_at..];
+            if head.chunked {
+                body == b"0\r\n\r\n" || body.ends_with(b"\r\n0\r\n\r\n")
+            } else if let Some(n) = head.length {
+                body.len() >= n
+            } else {
+                head.status == 204 || head.status == 304 || (300..400).contains(&head.status)
+            }
+        }
+    }
+}
+
 /// The most an unpacked answer may grow to.
 pub const MAX_UNPACKED: usize = 4 * 1024 * 1024;
 
@@ -160,6 +202,7 @@ pub fn gunzip(b: &[u8]) -> Result<Vec<u8>, &'static str> {
     Ok(out)
 }
 
+/// A chunked body: None until the last chunk arrived.
 fn dechunk(mut b: &[u8]) -> Option<Result<Vec<u8>, &'static str>> {
     let mut out = Vec::new();
     loop {
@@ -170,6 +213,10 @@ fn dechunk(mut b: &[u8]) -> Option<Result<Vec<u8>, &'static str>> {
         b = &b[line_end + 2..];
         if size == 0 {
             return Some(Ok(out));
+        }
+        // A huge size would overflow on the 32-bit board below.
+        if size > MAX_UNPACKED - out.len() {
+            return Some(Err("too big"));
         }
         if b.len() < size + 2 {
             return None;

@@ -209,6 +209,13 @@ export class PixelCanvas {
     return this.text(text, x, y, align, on, "small");
   }
 
+  /** Fills a rectangle with ink at `density` (0 = none, 1 = solid) as an ordered dither, so 64
+   * steps in between look even. */
+  shade(x: number, y: number, w: number, h: number, density: number): void {
+    for (let j = y; j < y + h; j++)
+      for (let i = x; i < x + w; i++) if (BAYER[(j & 7) * 8 + (i & 7)] < density) this.px(i, j);
+  }
+
   /** 50% checkerboard fill. */
   dither(x: number, y: number, w: number, h: number): void {
     for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if ((i + j) % 2 === 0) this.px(i, j);

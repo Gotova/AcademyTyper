@@ -153,7 +153,8 @@ meanwhile still count for the day, the rank and Crowns.
 **spellbook mode** (2026-12-22, design "Grimoire" picked from three drafts), a mode of its own beside full, small and
 tray: a 640 x 400 window at 1x (finer pixels than the other modes), text in Jersey 10 with lowercase. It opens from
 the book icon in full mode, a double click on small mode and BOOT on the Sovereign Gate; **Back** (or Escape) returns
-to the mode it came from, and it is never saved as the mode. Starting a ritual from it goes back too. An open book
+to the mode it came from, and it is never saved as the mode. A ritual starting (from the book or with BOOT) closes it
+too. The tray menu has a Spellbook entry, and a double click on the tray icon opens it (a single click: full mode). An open book
 fills the window: bookmarks along the top pick a **chapter**, links at the top of the left page pick a **page**
 inside it (only when a chapter has more than one); hovered things explain themselves in the strip at the bottom:
 

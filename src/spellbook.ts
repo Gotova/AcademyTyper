@@ -69,8 +69,8 @@ export async function startSpellbook(root: HTMLElement): Promise<void> {
     startAssignment: (tier: Parameters<typeof startAssignment>[0], subject: Parameters<typeof startAssignment>[1]) =>
       void startAssignment(tier, subject).then(refreshGame),
     buyUpgrade: (u: Parameters<typeof buyUpgrade>[0]) => void buyUpgrade(u).then(refreshGame),
-    // The ritual shows the writing student and the time left: back to the mode it came from.
-    startRitual: () => void startRitual().then(back),
+    // The book closes once the ritual runs (see onStats).
+    startRitual: () => void startRitual(),
     abandonRitual: () => void abandonRitual().then(refreshGame),
     setCharacter: (id: string) => void setCharacter(id).then(refreshGame),
     setLocation: (id: string) => void setLocation(id).then(refreshGame),
@@ -175,7 +175,11 @@ export async function startSpellbook(root: HTMLElement): Promise<void> {
   }
 
   await onStats((s) => {
+    // A ritual began (here, or with BOOT on the Sovereign Gate): it shows the writing student and
+    // the time left, so the book closes and the mode it came from comes back.
+    const began = !snap.game.ritual && !!s.game.ritual;
     snap = s;
+    if (began) return back();
     // Keep the details (shelf, prices, stats) fresh, at most once a second.
     if (performance.now() - lastGameFetch > 1000) {
       lastGameFetch = performance.now();

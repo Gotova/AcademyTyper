@@ -832,18 +832,18 @@ function keysPage(ui: Ui, s: Stats | null): void {
       const label = k?.label ?? "";
       const h = j === 4 ? 24 : KEY;
       drawn.add(code);
-      const level = count === 0 ? 0 : count >= max * 0.5 ? 3 : count >= max * 0.2 ? 2 : 1;
+      // As dense as the key is used, against the most used key (solid); any press shows a little.
+      const density = count === 0 ? 0 : Math.max(1 / 64, count / max);
+      const dark = density > 0.5;
       pc.box(x, y, w, h);
-      if (level === 3) pc.rect(x + 1, y + 1, w - 2, h - 2);
-      else if (level === 2) pc.dither(x + 1, y + 1, w - 2, h - 2);
-      else if (level === 1) for (let a = 3; a < w - 2; a += 4) for (let b = 3; b < h - 2; b += 4) pc.px(x + a, y + b);
+      pc.shade(x + 1, y + 1, w - 2, h - 2, density);
       // Label on a clear patch so it stays readable over the shading
       const text = SHORT_LABEL[label] ?? ([...label].length === 1 && (hasGlyph(label, "jersey") || hasGlyph(label)) ? label : "");
       if (text) {
         const tw = textWidth(text, "jersey");
         const tx = x + Math.floor((w - tw) / 2), ty = y + Math.floor((h - 10) / 2);
-        if (level > 0) pc.rect(tx - 2, ty - 3, tw + 4, 16, level === 3 ? 1 : 0);
-        ui.t(text, tx, ty, "left", level === 3 ? 0 : 1);
+        if (density > 0) pc.rect(tx - 2, ty - 3, tw + 4, 16, dark ? 1 : 0);
+        ui.t(text, tx, ty, "left", dark ? 0 : 1);
       }
       const id = `key-${code}`;
       if (ui.hover === id) pc.invert(x, y, w, h);

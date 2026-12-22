@@ -83,6 +83,10 @@ pub fn close_spellbook(app: &AppHandle) {
         let (target, chosen) = {
             let shared = app.state::<Shared>();
             let mut core = shared.lock().unwrap();
+            // Asked twice (Back and a ritual starting at once): the book is closed already.
+            if core.data.settings.mode != Mode::Book {
+                return;
+            }
             let target = core.book_return.take().or(core.keep_mode).unwrap_or(Mode::Full);
             // Going back to the saved mode makes it the mode on screen again; going back to one the
             // app picked by itself (tray at start because of the display) keeps the saved one.

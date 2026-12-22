@@ -88,6 +88,11 @@ struct Board<'d> {
     app_seen: Option<Instant>,
     /// When an app last sent anything over USB (USB has the screen over a Wi-Fi app).
     usb_seen: Option<Instant>,
+    /// When each Wi-Fi link's app last sent anything.
+    wifi_seen: [Option<Instant>; link::LINKS],
+    /// The Wi-Fi link whose app has the screen while none is on USB: the one typed at last
+    /// (`ToBoard::Typing`), else the first that sent a picture. The others are told yes but not shown.
+    screen_link: Option<u8>,
     app_pings: bool,
     /// The board's own screen: clock or calendar (KEY switches while no app is there; it goes back
     /// to the one in the settings when an app leaves).
@@ -171,7 +176,7 @@ async fn main(spawner: Spawner) -> ! {
     let mut dhcp = embassy_net::DhcpConfig::default();
     dhcp.hostname = "sovereign-gate".try_into().ok();
     // Sockets at once: DHCP, DNS, the time request, the search answer, the app link and a download.
-    static NET: static_cell::StaticCell<embassy_net::StackResources<8>> = static_cell::StaticCell::new();
+    static NET: static_cell::StaticCell<embassy_net::StackResources<12>> = static_cell::StaticCell::new();
     let rng = esp_hal::rng::Rng::new();
     let seed = (rng.random() as u64) << 32 | rng.random() as u64;
     let (stack, runner) = embassy_net::new(
@@ -188,10 +193,12 @@ async fn main(spawner: Spawner) -> ! {
     let links = keep.config.settings.as_ref().map_or(Vec::new(), |s| s.calendars.clone());
     spawner.spawn(calendar::task(stack, links).expect("calendar task"));
     spawner.spawn(link::discovery_task(stack).expect("search task"));
-    spawner.spawn(link::link_task(stack).expect("app link task"));
+    for id in 0..link::LINKS as u8 {
+        spawner.spawn(link::link_task(stack, id).expect("app link task"));
+    }
 
     let meter = battery::Battery::new(peripherals.ADC1, peripherals.GPIO4);
-    let mut board = Board { display, screen, i2c, keep, time, climate: None, meter, battery: None, charging: false, trend: battery::Trend::default(), app_seen: None, usb_seen: None, app_pings: false, own: Screen::Clock, app_was_here: false, appointments: None, update: None, trial: false, restart_at: None };
+    let mut board = Board { display, screen, i2c, keep, time, climate: None, meter, battery: None, charging: false, trend: battery::Trend::default(), app_seen: None, usb_seen: None, wifi_seen: [None; link::LINKS], screen_link: None, app_pings: false, own: Screen::Clock, app_was_here: false, appointments: None, update: None, trial: false, restart_at: None };
     board.trial = board.keep.flash().is_some_and(ota::on_start);
     board.own = board.idle();
 
@@ -242,14 +249,15 @@ async fn main(spawner: Spawner) -> ! {
                         board.usb_seen = board.app_seen;
                         board.app_pings |= matches!(message, ToBoard::Ping);
                     }
-                    for answer in board.handle(seq, message, false) {
+                    for answer in board.handle(seq, message, None) {
                         send(&mut tx, &mut sender, &answer).await;
                     }
                 }
             }
             Either4::Second(Err(_)) => Timer::after(Duration::from_millis(10)).await,
             Either4::Third((true, press)) => {
-                to_wifi(&FromBoard::Boot(press));
+                // Only to the app on the screen: BOOT opens the spellbook on that PC, not on all.
+                board.to_screen_app(&FromBoard::Boot(press));
                 send(&mut tx, &mut sender, &FromBoard::Boot(press)).await
             }
             Either4::Third((false, press)) => {
@@ -258,21 +266,22 @@ async fn main(spawner: Spawner) -> ! {
                     board.own = if board.own == Screen::Clock { Screen::Calendar } else { Screen::Clock };
                     board.show_own_screen();
                 }
-                to_wifi(&FromBoard::Key(press));
+                board.to_screen_app(&FromBoard::Key(press));
                 send(&mut tx, &mut sender, &FromBoard::Key(press)).await
             }
             Either4::Fourth(Either::First(line)) => {
                 to_wifi(&FromBoard::Log(line.clone()));
                 send(&mut tx, &mut sender, &FromBoard::Log(line)).await
             }
-            Either4::Fourth(Either::Second(Packet { seq, message })) => {
+            Either4::Fourth(Either::Second((id, Packet { seq, message }))) => {
                 if !matches!(message, ToBoard::Screenshot) {
                     board.app_seen = Some(Instant::now());
+                    board.wifi_seen[id as usize] = board.app_seen;
                     board.app_pings |= matches!(message, ToBoard::Ping);
                 }
                 // Never wait on a stuck Wi-Fi link here: the screen and USB would stop with it.
-                for answer in board.handle(seq, message, true) {
-                    let _ = link::OUT.try_send(answer);
+                for answer in board.handle(seq, message, Some(id)) {
+                    let _ = link::OUT[id as usize].try_send(answer);
                 }
             }
             Either4::First(()) => {
@@ -344,15 +353,22 @@ async fn main(spawner: Spawner) -> ! {
 impl Board<'_> {
     /// What to answer a message with (often just Ack).
     #[allow(clippy::large_stack_frames, reason = "called from main, whose stack is the program stack (over 300 KB)")]
-    /// `wifi`: it came over the Wi-Fi link (secrets and passwords only travel over USB).
-    fn handle(&mut self, seq: u16, message: ToBoard, wifi: bool) -> Vec<FromBoard> {
+    /// `link`: the Wi-Fi link it came over (secrets and passwords only travel over USB).
+    fn handle(&mut self, seq: u16, message: ToBoard, link: Option<u8>) -> Vec<FromBoard> {
         let ack = FromBoard::Ack { seq };
         let refuse = |reason: &str| FromBoard::Refused { seq, reason: String::from(reason) };
-        let usb_has_screen = self.usb_seen.is_some_and(|t| t.elapsed() < APP_GONE_SLOW);
+        let wifi = link.is_some();
         let answer = match message {
             ToBoard::Wifi { .. } | ToBoard::Pair { .. } | ToBoard::GetSecret if wifi => refuse("USB only"),
-            // An app on USB has the screen; a second one over Wi-Fi is told yes but not shown.
-            ToBoard::Frame(_) | ToBoard::Rows { .. } if wifi && usb_has_screen => ack,
+            // Someone types at that PC: its picture comes next (USB still goes first).
+            ToBoard::Typing => {
+                if link.is_some() {
+                    self.screen_link = link;
+                }
+                ack
+            }
+            // An app on USB has the screen, else one Wi-Fi app; the others are told yes but not shown.
+            ToBoard::Frame(_) | ToBoard::Rows { .. } if link.is_some_and(|id| !self.wifi_has_screen(id)) => ack,
             ToBoard::Hello { .. } => FromBoard::Hello(self.info()),
             ToBoard::Ping => ack,
             ToBoard::Frame(bits) if bits.len() == FRAME_BYTES => {
@@ -503,6 +519,36 @@ impl Board<'_> {
     }
 
     /// Whether an app drives the screen now.
+    /// An app on USB drives the screen.
+    fn usb_here(&self) -> bool {
+        self.usb_seen.is_some_and(|t| t.elapsed() < APP_GONE_SLOW)
+    }
+
+    /// Whether Wi-Fi link `id`'s pictures are shown: no app on USB, and it is the screen's link
+    /// (which it becomes when the screen's link is gone or none was chosen yet).
+    fn wifi_has_screen(&mut self, id: u8) -> bool {
+        if self.usb_here() {
+            return false;
+        }
+        let alive = |b: &Self, l: u8| {
+            link::LINKED[l as usize].load(Ordering::Relaxed) && b.wifi_seen[l as usize].is_some_and(|t| t.elapsed() < APP_GONE)
+        };
+        if !self.screen_link.is_some_and(|l| alive(self, l)) {
+            self.screen_link = Some(id);
+        }
+        self.screen_link == Some(id)
+    }
+
+    /// Sends a button press to the Wi-Fi app on the screen (the app on USB gets every press anyway).
+    fn to_screen_app(&self, message: &FromBoard) {
+        if self.usb_here() {
+            return;
+        }
+        if let Some(id) = self.screen_link.filter(|l| link::LINKED[*l as usize].load(Ordering::Relaxed)) {
+            let _ = link::OUT[id as usize].try_send(message.clone());
+        }
+    }
+
     fn app_here(&self) -> bool {
         let gone = if self.app_pings { APP_GONE } else { APP_GONE_SLOW };
         self.app_seen.is_some_and(|t| t.elapsed() < gone)
@@ -572,10 +618,12 @@ impl Board<'_> {
     }
 }
 
-/// Sends to the app over Wi-Fi too, if one is linked (dropped when its queue is full).
+/// Sends to every app linked over Wi-Fi (dropped where a queue is full).
 fn to_wifi(message: &FromBoard) {
-    if link::LINKED.load(Ordering::Relaxed) {
-        let _ = link::OUT.try_send(message.clone());
+    for (linked, out) in link::LINKED.iter().zip(&link::OUT) {
+        if linked.load(Ordering::Relaxed) {
+            let _ = out.try_send(message.clone());
+        }
     }
 }
 

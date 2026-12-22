@@ -21,6 +21,9 @@ use progress::Progress;
 pub const HELLO_WAIT: Duration = Duration::from_secs(3);
 /// How long a request (Wi-Fi, reset, the board's progress) may take.
 const ANSWER_WAIT: Duration = Duration::from_secs(5);
+/// The board's copy is fetched again this often, for the words other PCs of the same profile
+/// wrote meanwhile (until 2026-12-22 only once per link, so a PC that linked first never saw them).
+const PULL_EVERY: Duration = Duration::from_secs(30);
 /// A screen without an answer for this long is sent again in full.
 const FRAME_WAIT: Duration = Duration::from_secs(2);
 /// The time is sent again after this long.
@@ -65,6 +68,8 @@ pub struct Link<P> {
     synced: Option<(String, Progress)>,
     /// The board was asked for this profile's copy (packet, when).
     asked: Option<(String, u16, Instant)>,
+    /// When the board's copy was last fetched (the first time, or since).
+    pulled: Option<Instant>,
     /// Answers to requests: (packet, refusal if refused).
     answers: Vec<(u16, Result<(), String>)>,
     screenshot: Option<Vec<u8>>,
@@ -90,6 +95,7 @@ impl<P: Read + Write> Link<P> {
             time_sent: None,
             synced: None,
             asked: None,
+            pulled: None,
             answers: Vec::new(),
             screenshot: None,
             secret: None,
@@ -173,6 +179,11 @@ impl<P: Read + Write> Link<P> {
                     self.send(&ToBoard::Progress { profile: profile.into(), progress: Box::new(piece) })?;
                 }
             }
+            // Now and then the board's copy again: other PCs' words arrive as Event::Progress.
+            if self.pulled.is_none_or(|t| t.elapsed() >= PULL_EVERY) {
+                self.pulled = Some(Instant::now());
+                self.send(&ToBoard::GetProgress { profile: profile.into() })?;
+            }
             return Ok(());
         }
         match &self.asked {
@@ -185,9 +196,16 @@ impl<P: Read + Write> Link<P> {
             _ => {
                 let seq = self.send(&ToBoard::GetProgress { profile: profile.into() })?;
                 self.asked = Some((profile.into(), seq, Instant::now()));
+                self.pulled = Some(Instant::now());
             }
         }
         Ok(())
+    }
+
+    /// Tells the board that someone types at this PC: with several PCs linked over Wi-Fi, it shows
+    /// the one typed at last. No answer is waited for.
+    pub fn typing(&mut self) -> io::Result<()> {
+        self.send(&ToBoard::Typing).map(|_| ())
     }
 
     /// Asks the board which profiles it keeps, once per greeting; or again with `again` (after
@@ -304,6 +322,7 @@ impl<P: Read + Write> Link<P> {
                     self.time_sent = None;
                     self.synced = None;
                     self.asked = None;
+                    self.pulled = None;
                     self.profiles_asked = false;
                 }
                 self.info = info.clone();
@@ -330,6 +349,9 @@ impl<P: Read + Write> Link<P> {
                 if self.asked.as_ref().is_some_and(|(name, _, _)| *name == profile) {
                     self.asked = None;
                     self.synced = Some((profile.clone(), (*progress).clone()));
+                } else if let Some((_, board)) = self.synced.as_mut().filter(|(name, _)| *name == profile) {
+                    // A later fetch (or a further piece): the board has all of it.
+                    board.merge(&progress);
                 }
                 self.events.push_back(Event::Progress { profile, progress });
             }

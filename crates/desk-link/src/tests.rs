@@ -50,6 +50,7 @@ fn all_to_board() -> Vec<ToBoard> {
         ToBoard::UpdateFinish,
         ToBoard::GetProfiles,
         ToBoard::DeleteProfile("Kim".into()),
+        ToBoard::Typing,
     ]
 }
 

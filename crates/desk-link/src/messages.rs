@@ -67,6 +67,9 @@ pub enum ToBoard {
     /// Forget a profile and its progress (settings → delete profile). Older firmware skips it and
     /// never answers.
     DeleteProfile(String),
+    /// Someone types at this PC (sent every few seconds while they do): with several apps linked
+    /// over Wi-Fi, the board shows the one typed at last. Older firmware skips it.
+    Typing,
 }
 
 /// The screen shown when nobody types.

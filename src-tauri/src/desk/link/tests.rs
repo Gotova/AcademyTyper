@@ -55,6 +55,7 @@ fn kind(m: &ToBoard) -> &'static str {
         ToBoard::UpdateFinish => "update-finish",
         ToBoard::GetProfiles => "get-profiles",
         ToBoard::DeleteProfile(_) => "delete-profile",
+        ToBoard::Typing => "typing",
     }
 }
 
@@ -154,6 +155,7 @@ impl Board {
                 self.profiles.remove(&name);
                 FromBoard::Ack { seq }
             }
+            ToBoard::Typing => FromBoard::Ack { seq },
         };
         self.say(&answer);
     }
@@ -309,6 +311,37 @@ fn progress_comes_over_then_only_what_the_board_lacks_goes_back() {
     assert_eq!(b.profiles["Alex"], pc);
     let small = *b.progress_sizes.last().unwrap();
     assert!(small < whole / 3, "{small} bytes for one day, {whole} for the first sync");
+}
+
+#[test]
+fn words_another_pc_writes_later_arrive_with_the_next_fetch() {
+    // The laptop links first and syncs; the desktop PC's words reach the board afterwards.
+    let mut b = Board::new();
+    let mut link = open(&mut b);
+    let mut laptop = Progress::default();
+    write(&mut laptop, "laptop", "2026-12-22", 100);
+    link.sync_progress("Alex", &laptop).unwrap();
+    link.poll().unwrap();
+    link.sync_progress("Alex", &laptop).unwrap();
+    let mut desktop = Progress::default();
+    write(&mut desktop, "desktop", "2026-12-22", 400);
+    board(&mut link).profiles.get_mut("Alex").unwrap().merge(&desktop);
+
+    // Before the next fetch nothing comes; after it, the desktop's words do.
+    link.sync_progress("Alex", &laptop).unwrap();
+    assert!(!link.poll().unwrap().iter().any(|e| matches!(e, Event::Progress { .. })));
+    link.pulled = Some(Instant::now() - PULL_EVERY);
+    link.sync_progress("Alex", &laptop).unwrap();
+    for e in link.poll().unwrap() {
+        if let Event::Progress { progress, .. } = e {
+            laptop.merge(&progress);
+        }
+    }
+    assert_eq!(laptop.day_words("2026-12-22"), 500, "both PCs' words on the laptop");
+    // The board's copy is known in full, so nothing goes back.
+    let sent = board(&mut link).got.iter().filter(|k| **k == "progress").count();
+    link.sync_progress("Alex", &laptop).unwrap();
+    assert_eq!(board(&mut link).got.iter().filter(|k| **k == "progress").count(), sent);
 }
 
 #[test]

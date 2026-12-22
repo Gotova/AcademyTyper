@@ -29,6 +29,8 @@ const PROGRESS_EVERY: Duration = Duration::from_secs(5);
 /// A ping this often tells the display the app is still there (it draws its own screens once the
 /// app has been quiet for a while).
 const PING_EVERY: Duration = Duration::from_secs(10);
+/// While someone types, the display is told so this often (`ToBoard::Typing`).
+const TYPING_EVERY: Duration = Duration::from_secs(2);
 /// How often the ports are looked at while no display is connected.
 const SCAN_EVERY: Duration = Duration::from_secs(2);
 /// What the status calls a display linked over Wi-Fi (instead of its COM port).
@@ -184,6 +186,7 @@ fn run<P: Read + Write>(app: &AppHandle, port: &str, mut link: Link<P>, commands
         super::display_started(app, link.info.board_id);
         let long_ago = Instant::now() - Duration::from_secs(3600);
         let (mut frame_at, mut settings_at, mut progress_at, mut ping_at, mut usb_at) = (long_ago, long_ago, long_ago, long_ago, Instant::now());
+        let mut typing_at = long_ago;
         loop {
             if !usb && usb_at.elapsed() >= SCAN_EVERY {
                 usb_at = Instant::now();
@@ -254,6 +257,12 @@ fn run<P: Read + Write>(app: &AppHandle, port: &str, mut link: Link<P>, commands
                 if link.time_due() {
                     link.set_time(super::now_ms(), zone(super::zone::current()))?;
                 }
+            }
+            // Someone types here: the display shows this PC rather than another one on Wi-Fi.
+            let typed = app.state::<Shared>().lock().unwrap().last_word_at.is_some_and(|t| t.elapsed() < TYPING_EVERY);
+            if typed && typing_at.elapsed() >= TYPING_EVERY {
+                typing_at = Instant::now();
+                link.typing()?;
             }
             if ping_at.elapsed() >= PING_EVERY {
                 ping_at = Instant::now();

@@ -480,6 +480,8 @@ order or twice gives the same result, so offline PCs simply sync whenever they c
 - [x] The board keeps the merged progress of every profile — 2026-12-10, up to 10 profiles, saved at most every
       10 minutes (flash wear)
 - [ ] Every PC keeps a full copy, and can restore a new or reset board from it
+- [x] A PC fetches the board's copy again every 30 s, so words other PCs of the profile write meanwhile arrive
+      (until 2026-12-22 only once per link) — 2026-12-22, test `words_another_pc_writes_later_arrive_with_the_next_fetch`
 - [ ] PCs send only what is new since the last sync (per device, the days changed since then) — *app side built
       (`Progress::changed_since`, big copies split into pieces with `Progress::into_pieces`); the board takes
       and merges them, not yet measured with a large real profile*
@@ -667,7 +669,11 @@ example images: `cargo run --example preview` writes PNGs to `target/desk-previe
     the settings carry the private calendar links. A wrong secret ends the link at the first record.
   - The app links over Wi-Fi only while no display is on USB, and gives way to USB within 2 s once it is plugged
     in (not yet tried). With an app on USB, frames from a second app over Wi-Fi are acknowledged but not shown.
-  - Board: `firmware/src/link.rs` (search answers, one app link at a time); packets reach the same handling as USB.
+  - Board: `firmware/src/link.rs` (search answers, up to three app links at once since 2026-12-22, firmware 0.3.7:
+    with only one, a second PC that started later never got through and its words never reached the board);
+    packets reach the same handling as USB. Of several Wi-Fi apps the board shows the one typed at last (the app
+    sends `ToBoard::Typing` every 2 s while its user types), else the first that sent a picture; USB still goes
+    first. KEY and BOOT go only to the app on the screen.
     App: `src-tauri/src/desk/wifi_link.rs` (search, handshake, `Sealed` stream under the same `Link`).
   - Tried on board 1 with a debug copy of the app (ACADEMYTYPER_NO_USB_LINK=1 ignores the display on USB, debug
     builds only): paired over USB, then linked over Wi-Fi and drove the screen; a wrong secret was refused.

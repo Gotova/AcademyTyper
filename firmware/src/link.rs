@@ -1,9 +1,10 @@
-//! The app over Wi-Fi: the board answers the app's search on the network and takes one app link
-//! at a time over TCP, with the packets in encrypted records (`desk_link::sealed`).
+//! The app over Wi-Fi: the board answers the app's search on the network and takes up to
+//! [`LINKS`] app links at once over TCP (a laptop and a desktop PC of the same person, say), with
+//! the packets in encrypted records (`desk_link::sealed`).
 //!
 //! Only a paired board (one that has the secret from an app over USB) answers searches or takes
-//! links. Packets from the link go to the main task like USB packets; its answers come back
-//! through [`OUT`].
+//! links. Packets from a link go to the main task like USB packets, with the link's number; its
+//! answers come back through that link's [`OUT`].
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -25,12 +26,15 @@ use log::{info, warn};
 pub static PAIRING: Mutex<CriticalSectionRawMutex, RefCell<Option<Pairing>>> = Mutex::new(RefCell::new(None));
 /// The Wi-Fi link's secret and the board's id.
 pub type Pairing = ([u8; 32], u64);
-/// Packets that arrived over Wi-Fi, for the main task.
-pub static IN: Channel<CriticalSectionRawMutex, Packet<ToBoard>, 4> = Channel::new();
-/// What the main task sends to the app over Wi-Fi.
-pub static OUT: Channel<CriticalSectionRawMutex, FromBoard, 8> = Channel::new();
-/// An app is linked over Wi-Fi now.
-pub static LINKED: AtomicBool = AtomicBool::new(false);
+/// How many apps can be linked over Wi-Fi at once (until 2026-12-22 only one: a second PC that
+/// started later never got through, so its words never reached the board).
+pub const LINKS: usize = 3;
+/// Packets that arrived over Wi-Fi, for the main task, with the number of their link.
+pub static IN: Channel<CriticalSectionRawMutex, (u8, Packet<ToBoard>), 8> = Channel::new();
+/// What the main task sends to each link's app.
+pub static OUT: [Channel<CriticalSectionRawMutex, FromBoard, 8>; LINKS] = [const { Channel::new() }; LINKS];
+/// Which links have an app now.
+pub static LINKED: [AtomicBool; LINKS] = [const { AtomicBool::new(false) }; LINKS];
 
 /// Without anything from the app for this long the link counts as gone (apps ping every 10 s).
 const QUIET: Duration = Duration::from_secs(45);
@@ -67,9 +71,11 @@ pub async fn discovery_task(stack: Stack<'static>) {
     }
 }
 
-/// Takes app links, one at a time.
-#[embassy_executor::task]
-pub async fn link_task(stack: Stack<'static>) {
+/// Takes app links on link `id`, one after the other; [`LINKS`] of these tasks listen on the same
+/// port, so that many apps can be linked at once.
+#[embassy_executor::task(pool_size = LINKS)]
+pub async fn link_task(stack: Stack<'static>, id: u8) {
+    let link = id as usize;
     let (mut rx, mut tx) = (vec![0u8; 8192], vec![0u8; 20_480]);
     loop {
         let mut socket = TcpSocket::new(stack, &mut rx, &mut tx);
@@ -82,16 +88,16 @@ pub async fn link_task(stack: Stack<'static>) {
         let from = socket.remote_endpoint();
         match pairing() {
             Some((secret, _)) => {
-                let result = serve(&mut socket, &secret).await;
-                LINKED.store(false, Ordering::Relaxed);
-                info!("app link from {from:?} ended: {result:?}");
+                let result = serve(&mut socket, &secret, id).await;
+                LINKED[link].store(false, Ordering::Relaxed);
+                info!("app link {id} from {from:?} ended: {result:?}");
             }
             None => info!("app link from {from:?} refused: not paired"),
         }
         socket.abort();
         let _ = socket.flush().await;
         // Messages for the old link are not for the next one.
-        while OUT.try_receive().is_ok() {}
+        while OUT[link].try_receive().is_ok() {}
     }
 }
 
@@ -102,7 +108,8 @@ enum Ended {
     Io,
 }
 
-async fn serve(socket: &mut TcpSocket<'_>, secret: &[u8; 32]) -> Result<(), Ended> {
+async fn serve(socket: &mut TcpSocket<'_>, secret: &[u8; 32], id: u8) -> Result<(), Ended> {
+    let link = id as usize;
     // Handshake: the app's random bytes, then the board's.
     let mut app_nonce = [0u8; NONCE_LEN];
     read_exact(socket, &mut app_nonce).await?;
@@ -115,7 +122,7 @@ async fn serve(socket: &mut TcpSocket<'_>, secret: &[u8; 32]) -> Result<(), Ende
     let mut buf = vec![0u8; 2048];
     let mut first = true;
     loop {
-        match select(socket.read(&mut buf), OUT.receive()).await {
+        match select(socket.read(&mut buf), OUT[link].receive()).await {
             Either::First(Ok(0)) => return Err(Ended::Closed),
             Either::First(Ok(n)) => {
                 let mut packets: Vec<Packet<ToBoard>> = Vec::new();
@@ -125,11 +132,11 @@ async fn serve(socket: &mut TcpSocket<'_>, secret: &[u8; 32]) -> Result<(), Ende
                 }
                 if first && !packets.is_empty() {
                     first = false;
-                    LINKED.store(true, Ordering::Relaxed);
-                    info!("app linked over Wi-Fi");
+                    LINKED[link].store(true, Ordering::Relaxed);
+                    info!("app linked over Wi-Fi (link {id})");
                 }
                 for p in packets {
-                    IN.send(p).await;
+                    IN.send((id, p)).await;
                 }
             }
             // Reset by the app, or nothing from it for longer than the socket's timeout.

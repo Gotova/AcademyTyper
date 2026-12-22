@@ -2,7 +2,7 @@
 // resolution; `present` turns it into ink-on-parchment pixels (the app is always light). Small
 // mode's fade uses an ordered dither, so every pixel is always exactly one of the two colours.
 
-import { type FontSize, LETTER_SPACING, glyph, textWidth } from "./font";
+import { type FontSize, glyph, spacing, textWidth } from "./font";
 import { CLEAR, INK as INK_PIXEL, type Sprite } from "./sprites";
 
 export interface Rect {
@@ -184,7 +184,7 @@ export class PixelCanvas {
     for (const ch of text) {
       const g = glyph(ch, size);
       for (const [gx, gy] of g.pixels) this.rect(cx + gx * scale, y + gy * scale, scale, scale, on);
-      cx += (g.width + LETTER_SPACING) * scale;
+      cx += (g.width + spacing(size)) * scale;
     }
     return width;
   }
@@ -197,6 +197,11 @@ export class PixelCanvas {
   /** Puts back a whole picture taken with getInk(). */
   setInk(ink: Uint8Array): void {
     this.ink.set(ink);
+  }
+
+  /** Draws a picture taken with getInk() from a canvas `w` x `h`, each pixel `scale` x `scale`. */
+  blit(ink: Uint8Array, w: number, h: number, x: number, y: number, scale: number): void {
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.rect(x + i * scale, y + j * scale, scale, scale, ink[j * w + i]);
   }
 
   /** Small-font shorthand. */

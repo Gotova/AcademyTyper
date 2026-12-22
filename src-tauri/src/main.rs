@@ -64,6 +64,18 @@ fn set_mode(app: AppHandle, mode: Mode) {
     modes::request_mode(&app, mode);
 }
 
+/// Opens spellbook mode, optionally on a page.
+#[tauri::command]
+fn open_spellbook(app: AppHandle, page: Option<String>) {
+    modes::open_spellbook(&app, page);
+}
+
+/// Back from spellbook mode.
+#[tauri::command]
+fn close_spellbook(app: AppHandle) {
+    modes::close_spellbook(&app);
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TierInfo {
@@ -308,7 +320,9 @@ fn main() {
             update_settings,
             debug_env,
             start_ritual,
-            modes::take_spellbook_request,
+            modes::take_book_page,
+            open_spellbook,
+            close_spellbook,
             get_stats,
             get_rituals,
             abandon_ritual,
@@ -364,6 +378,10 @@ fn main() {
                 modes::start_in_tray(&handle);
             } else {
                 modes::request_mode(&handle, mode);
+            }
+            // Debug builds only: ACADEMYTYPER_DEBUG_PAGE opens the spellbook on that page.
+            if let Some(page) = debug_env("PAGE".into()) {
+                modes::open_spellbook(&handle, Some(page));
             }
             update::after_start(&handle, had_save);
             Ok(())

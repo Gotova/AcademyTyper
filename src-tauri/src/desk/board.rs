@@ -304,7 +304,7 @@ fn handle(app: &AppHandle, cache: &SharedCache, port: &str, event: Event) -> boo
                 return true;
             }
             match press {
-                Press::Short => crate::modes::open_spellbook(app),
+                Press::Short => crate::modes::open_spellbook(app, None),
                 Press::Long => {
                     if let Err(err) = crate::change(app, |c| Ok(c.data.game().start_ritual(crate::game::unix_now())?)) {
                         eprintln!("Sovereign Gate: BOOT could not start a ritual: {err}");

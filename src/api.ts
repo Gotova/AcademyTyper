@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-export type Mode = "full" | "mini" | "tray";
+export type Mode = "full" | "mini" | "tray" | "book";
 
 export interface Settings {
   mode: Mode;
@@ -140,6 +140,8 @@ export interface Snapshot {
 
 export const getSnapshot = () => invoke<Snapshot>("get_snapshot");
 export const setMode = (mode: Mode) => invoke<void>("set_mode", { mode });
+/** Opens spellbook mode, optionally on a page (Back returns to the mode it was opened from). */
+export const openSpellbook = (page?: string) => invoke<void>("open_spellbook", { page: page ?? null });
 /** Small mode only: hide once fully dissolved (so it can't catch clicks), or show again. */
 export const setFaded = (faded: boolean) => invoke<void>("set_faded", { faded });
 export const onStats = (cb: (s: Snapshot) => void) => listen<Snapshot>("stats", (e) => cb(e.payload));

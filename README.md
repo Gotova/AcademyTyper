@@ -140,6 +140,7 @@ PC des Entwicklers gebaut und haben keinen Nachweis.
 | `src/scene.ts` | The room scene: background, desk character, furniture, aura |
 | `src/principal.ts` | The principal NPC in her office (reads, paces, glares at typing) |
 | `src/full.ts`, `src/mini.ts` | Full mode and small mode |
+| `src/spellbook.ts`, `src/book.ts` | Spellbook mode: its window, and the book with all its pages |
 | `src/ritual.ts` | The focus ritual on screen: runes, focus view, shockwave, the ritual's numbers (full mode, small mode, spellbook) |
 | `crates/desk-render/src/ritual.rs` | The same on the Sovereign Gate |
 | `tools/status-icons.mjs` | Writes the status screens' pictures (`crates/desk-render/src/status_icons.rs`) from `art/status-icons` and the rune circle |

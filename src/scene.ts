@@ -25,15 +25,15 @@ const DORM_DESK_X = 60;
  * hides her legs). Names and unlock rules come from the core (game.rs LOCATIONS).
  */
 export const ROOMS: Record<string, { deskX: number; tip: string; about: string; front?: Rect }> = {
-  dorm: { deskX: DORM_DESK_X, tip: "THE ATTIC DORM. UPGRADES FURNISH IT", about: "YOUR ATTIC ROOM. THE UPGRADES YOU BUY FURNISH IT." },
-  library: { deskX: 60, tip: "THE LIBRARY", about: "TALL SHELVES AND A ROLLING LADDER. QUIET, MOSTLY." },
-  alchemy: { deskX: 60, tip: "THE ALCHEMY LAB", about: "SHELVES OF VIALS AND A CAULDRON THAT IS NEVER QUITE COLD." },
-  greenhouse: { deskX: 60, tip: "THE GREENHOUSE", about: "GLASS WALLS, VINES AND THE SMELL OF WET SOIL." },
-  tower: { deskX: 60, tip: "THE ASTRONOMY TOWER", about: "A BRASS TELESCOPE UNDER THE DOME. BEST AT NIGHT." },
-  hall: { deskX: 60, tip: "THE GREAT HALL", about: "HIGH ARCHES, BANNERS AND LONG TABLES." },
+  dorm: { deskX: DORM_DESK_X, tip: "THE ATTIC DORM. UPGRADES FURNISH IT", about: "Your attic room. The upgrades you buy furnish it." },
+  library: { deskX: 60, tip: "THE LIBRARY", about: "Tall shelves and a rolling ladder. Quiet, mostly." },
+  alchemy: { deskX: 60, tip: "THE ALCHEMY LAB", about: "Shelves of vials and a cauldron that is never quite cold." },
+  greenhouse: { deskX: 60, tip: "THE GREENHOUSE", about: "Glass walls, vines and the smell of wet soil." },
+  tower: { deskX: 60, tip: "THE ASTRONOMY TOWER", about: "A brass telescope under the dome. Best at night." },
+  hall: { deskX: 60, tip: "THE GREAT HALL", about: "High arches, banners and long tables." },
   office: {
     deskX: 4, tip: "THE PRINCIPAL'S OFFICE", front: { x: 194, y: 98, w: 40, h: 33 },
-    about: "PORTRAITS, A FIREPLACE AND A VERY LARGE DESK. THE PRINCIPAL WORKS HERE. SHE DOES NOT LIKE NOISE.",
+    about: "Portraits, a fireplace and a very large desk. The principal works here. She does not like noise.",
   },
 };
 

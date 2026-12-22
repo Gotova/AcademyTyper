@@ -21,12 +21,14 @@ pub enum Mode {
     Full,
     Mini,
     Tray,
+    /// The spellbook on its own (never saved: the mode it was opened from is).
+    Book,
 }
 
 impl Mode {
     pub fn next(self) -> Self {
         match self {
-            Mode::Full => Mode::Mini,
+            Mode::Full | Mode::Book => Mode::Mini,
             Mode::Mini => Mode::Tray,
             Mode::Tray => Mode::Full,
         }
@@ -65,6 +67,7 @@ impl Default for Settings {
 pub struct WindowPositions {
     pub full: Option<(i32, i32)>,
     pub mini: Option<(i32, i32)>,
+    pub book: Option<(i32, i32)>,
 }
 
 /// The save file's layout: 2 since progress is kept per device (2026-12-08).
@@ -381,13 +384,15 @@ pub struct Core {
     /// The mode to save while the app shows another one by itself (tray mode because a display
     /// was plugged in at start): the next start without a display uses the mode the user left.
     pub keep_mode: Option<Mode>,
+    /// The mode spellbook mode was opened from (Back returns there).
+    pub book_return: Option<Mode>,
 }
 
 pub type Shared = Arc<Mutex<Core>>;
 
 impl Core {
     pub fn new(data: SaveData) -> Self {
-        Self { data, dirty: false, last_save: Instant::now(), fullscreen: false, last_word_at: None, mini_faded: false, keep_mode: None }
+        Self { data, dirty: false, last_save: Instant::now(), fullscreen: false, last_word_at: None, mini_faded: false, keep_mode: None, book_return: None }
     }
 
     pub fn today(&self) -> u32 {

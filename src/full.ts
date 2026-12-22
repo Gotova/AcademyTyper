@@ -1,14 +1,11 @@
-// Full mode: the room scene, a switchable progress footer and the spellbook menu.
+// Full mode: the room scene and a switchable progress footer. The book icon opens spellbook mode.
 
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import {
-  type Finished, type GameDetails, type RitualInfo, type Snapshot, type Stats, buyUpgrade, debugEnv, fmt, getGame, getSnapshot,
-  getRituals, getStats, abandonRitual, onAssignmentFinished, onRitualEnded, onStats, setCharacter, setLocation, setMode,
-  startAssignment, startRitual,
+  type Finished, type GameDetails, type RitualInfo, type Snapshot, debugEnv, fmt, getGame, getSnapshot,
+  abandonRitual, onAssignmentFinished, onRitualEnded, onStats, openSpellbook, setMode,
 } from "./api";
 import { auraAnimated, auraNextFrameMs } from "./aura";
-import { type BookState, STATS_PAGES, drawBook, newBookState } from "./book";
 import { enableDrag } from "./drag";
 import { hasGlyph, textWidth } from "./font";
 import { CHARACTERS, GRADE_NAME, TIER_NAME } from "./names";
@@ -62,11 +59,6 @@ export async function startFull(root: HTMLElement): Promise<void> {
   let snap: Snapshot = await getSnapshot();
   /** The game's details and rules (ritual length, prices); fetched again after changes. */
   let game: GameDetails = await getGame();
-  let stats: Stats | null = null;
-  /** The ritual log (fetched while its page is open). */
-  let rituals: RitualInfo[] | null = null;
-  /** A ritual from the log shown over the whole window ("ALL NUMBERS"). */
-  let ritualView: RitualInfo | null = null;
   let art: SceneArt = emptySceneArt();
   /** The principal's state while her office is shown. */
   let principal: Principal | null = null;
@@ -77,8 +69,6 @@ export async function startFull(root: HTMLElement): Promise<void> {
   let timer: number | undefined;
   let footer: Footer = "assignment";
   let notice: { text: string; until: number } | null = null;
-  let bookOpen = false;
-  const book: BookState = newBookState();
   let regions: Region[] = [];
   let hover: string | null = null;
   /** The pointer is over the window (the ritual's give-up button only shows then). */
@@ -89,54 +79,10 @@ export async function startFull(root: HTMLElement): Promise<void> {
   let ritualEnd: { at: number; before: Uint8Array; after: Uint8Array } | null = null;
   if (snap.game.ritual) footer = "ritual";
 
-  /** Fetches what the open book shows: the game's details, and the statistics on their pages. */
+  /** The game's details again (after a ritual, which may open a place). */
   const refreshGame = async () => {
-    [game, stats, rituals] = await Promise.all([
-      getGame(),
-      STATS_PAGES.includes(book.page) ? getStats() : stats,
-      book.page === "rituals" ? getRituals() : rituals,
-    ]);
+    game = await getGame();
     render();
-  };
-  let lastGameFetch = 0;
-
-  const openBook = (page?: BookState["page"]) => {
-    bookOpen = true;
-    if (page) book.page = page;
-    book.place = -1; // the places page starts on the current room
-    // Preselect what's being worked on, so "switch" isn't the default.
-    if (snap.game.assignment) {
-      book.tier = snap.game.assignment.tier;
-      book.subject = snap.game.assignment.subject;
-    }
-    void refreshGame();
-  };
-
-  const actions = {
-    startAssignment: (tier: Parameters<typeof startAssignment>[0], subject: Parameters<typeof startAssignment>[1]) => {
-      void startAssignment(tier, subject).then(() => {
-        bookOpen = false;
-        footer = "assignment";
-        render();
-      });
-    },
-    buyUpgrade: (u: Parameters<typeof buyUpgrade>[0]) => void buyUpgrade(u).then(refreshGame),
-    startRitual: () => {
-      void startRitual().then(() => {
-        bookOpen = false;
-        footer = "ritual";
-        tick();
-      });
-    },
-    abandonRitual: () => void abandonRitual(),
-    setCharacter: (id: string) => void setCharacter(id).then(refreshGame),
-    setLocation: (id: string) => void setLocation(id).then(refreshGame),
-    showRitual: (r: RitualInfo) => {
-      ritualView = r;
-      render();
-    },
-    // Turning to a stats page or the ritual log fetches it (they are only kept fresh while open).
-    redraw: () => (STATS_PAGES.includes(book.page) || book.page === "rituals" ? void refreshGame() : render()),
   };
 
   const pose = (now: number): Pose => {
@@ -182,10 +128,10 @@ export async function startFull(root: HTMLElement): Promise<void> {
     const bookW = SPELLBOOK[0].length;
     const kx = cx - 8 - 7 - bookW;
     pc.icon(SPELLBOOK, kx, 2);
-    if (hover === "btn-book" || bookOpen) pc.invert(kx - 2, 2, bookW + 4, BTN_H);
+    if (hover === "btn-book") pc.invert(kx - 2, 2, bookW + 4, BTN_H);
     regions.push({
       id: "btn-book", x: kx - 2, y: 2, w: bookW + 4, h: BTN_H, tip: "SPELLBOOK",
-      action: () => (bookOpen ? ((bookOpen = false), render()) : openBook()),
+      action: () => void openSpellbook(),
     });
 
     // Rank name: big font if it fits, otherwise the small one
@@ -267,7 +213,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
       id: "footer",
       x: 1, y: y0 - 1, w: W - 2, h: BOTTOM_H,
       action: () => {
-        if (footer === "assignment" && !snap.game.assignment) openBook("assignments");
+        if (footer === "assignment" && !snap.game.assignment) void openSpellbook("assignments");
         else {
           const tabs = footerTabs();
           footer = tabs[(tabs.indexOf(footer) + 1) % tabs.length];
@@ -338,16 +284,6 @@ export async function startFull(root: HTMLElement): Promise<void> {
   function render(now = performance.now()): void {
     regions = [];
     pc.clear();
-    if (ritualView && !snap.game.ritual) {
-      // A ritual from the log: its numbers over the whole window, a click closes them.
-      const r = ritualView;
-      const room = game.locations.find(([id]) => id === r.location)?.[1].toUpperCase() ?? r.location.toUpperCase();
-      drawRitualStats(pc, r, room, 0, 0, W);
-      regions.push({ id: "ritual-view", x: 0, y: 0, w: W, h: H, action: () => { ritualView = null; render(); } });
-      pc.frame();
-      pc.present();
-      return;
-    }
     if (renderRitualEnd(now) || snap.game.ritual) {
       if (!ritualEnd) renderFocus(now);
       pc.frame();
@@ -365,7 +301,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
     const scene = { pose: p, frame, upgrades: snap.game.upgrades, aura, ms: now, character, location, principal };
     drawScene(pc, scene, art);
     const ritual = snap.game.ritual;
-    if (ritual && !bookOpen) drawRunes(pc, now, isWarning(ritual, game.ritualRules), deskShift(location));
+    if (ritual) drawRunes(pc, now, isWarning(ritual, game.ritualRules), deskShift(location));
     const info = CHARACTERS.find((c) => c.id === character);
     const who = !info || info.id === "apprentice" ? "THE APPRENTICE" : info.short;
     const apprentice = ritual
@@ -377,7 +313,6 @@ export async function startFull(root: HTMLElement): Promise<void> {
     regions.push(...sceneTips(scene, art, { apprentice, sigil }));
     header();
     footerBar(now);
-    if (bookOpen) drawBook(pc, book, snap, game, stats, rituals, actions, hover, regions);
     if (!(notice && now < notice.until)) drawTip();
     pc.frame();
     pc.present();
@@ -388,7 +323,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
   const at = (e: MouseEvent) => {
     const x = Math.floor(e.offsetX / SCALE);
     const y = Math.floor(e.offsetY / SCALE);
-    // Later regions are drawn on top (the book), so search from the end.
+    // Later regions are drawn on top, so search from the end.
     for (let i = regions.length - 1; i >= 0; i--) {
       const r = regions[i];
       if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return r;
@@ -440,14 +375,13 @@ export async function startFull(root: HTMLElement): Promise<void> {
       timer = window.setTimeout(tick, 140);
       return;
     }
-    if (bookOpen) delay = snap.game.ritual && book.page === "ritual" ? 1_000 : 60_000;
-    else if (snap.game.ritual) delay = 125; // rising runes
+    if (snap.game.ritual) delay = 125; // rising runes
     else if (p === "typing") delay = 125;
     else if (p === "sleeping") delay = 350;
     else delay = Math.min(lastTyped + SLEEP_MS - now, 4_000); // sky clouds drift slowly
-    if (!bookOpen && auraAnimated(snap.game.rank)) delay = Math.min(delay, auraNextFrameMs(snap.game.rank, now));
-    if (!bookOpen && principal) delay = Math.min(delay, principalDelay(principal, now));
-    if (!bookOpen && hasSnow((debugScene ?? snap.game).character)) delay = Math.min(delay, SNOW_STEP_MS);
+    if (auraAnimated(snap.game.rank)) delay = Math.min(delay, auraNextFrameMs(snap.game.rank, now));
+    if (principal) delay = Math.min(delay, principalDelay(principal, now));
+    if (hasSnow((debugScene ?? snap.game).character)) delay = Math.min(delay, SNOW_STEP_MS);
     if (snap.game.ritual && footer === "ritual") delay = Math.min(delay, 1_000); // countdown
     if (notice && now < notice.until) delay = Math.min(delay, notice.until - now + 10);
     timer = window.setTimeout(tick, Math.max(16, delay));
@@ -456,11 +390,6 @@ export async function startFull(root: HTMLElement): Promise<void> {
   await onStats((s) => {
     snap = s;
     if (s.typed) lastTyped = performance.now();
-    // Keep the open book's details (shelf, prices) fresh, at most once a second.
-    if (bookOpen && performance.now() - lastGameFetch > 1000) {
-      lastGameFetch = performance.now();
-      void refreshGame();
-    }
     tick();
   });
   await onAssignmentFinished((f: Finished) => {
@@ -490,16 +419,7 @@ export async function startFull(root: HTMLElement): Promise<void> {
     ritualEnd = { at: performance.now(), before, after };
   }
 
-  // BOOT on the Sovereign Gate asks for the spellbook (this window may have opened for it).
-  const takeSpellbookRequest = () =>
-    void invoke<boolean>("take_spellbook_request").then((wanted) => {
-      if (wanted && !bookOpen) openBook();
-    });
-  await listen("openSpellbook", takeSpellbookRequest);
-  takeSpellbookRequest();
-
   tick();
-  void debugEnv("page").then((p) => p && openBook(p as BookState["page"]));
   void debugEnv("time").then((t) => {
     if (!t) return;
     const [h, m] = t.split(":").map(Number);

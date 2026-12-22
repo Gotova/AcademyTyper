@@ -149,9 +149,13 @@ You pick an assignment (tier and subject) in the spellbook and fill it with real
 based on its grade, puts it on the shelf, and the student then waits for you to pick the next one. Words typed
 meanwhile still count for the day, the rank and Crowns.
 
-**UI (decided):** full mode has a switchable footer (click to flip between assignment and today) and a spellbook
-menu: an open book over the scene. Bookmarks on the right pick a **section**, bookmarks on the left pick a **page**
-inside it (shown only when a section has more than one):
+**UI (decided):** full mode has a switchable footer (click to flip between assignment and today). The spellbook is
+**spellbook mode** (2026-12-22, design "Grimoire" picked from three drafts), a mode of its own beside full, small and
+tray: a 640 x 400 window at 1x (finer pixels than the other modes), text in Jersey 10 with lowercase. It opens from
+the book icon in full mode, a double click on small mode and BOOT on the Sovereign Gate; **Back** (or Escape) returns
+to the mode it came from, and it is never saved as the mode. Starting a ritual from it goes back too. An open book
+fills the window: bookmarks along the top pick a **chapter**, links at the top of the left page pick a **page**
+inside it (only when a chapter has more than one); hovered things explain themselves in the strip at the bottom:
 
 | Section | Pages |
 |---|---|
@@ -219,9 +223,9 @@ More upgrades may come later.
 - The day rolls over at a configurable hour (default 04:00, so late-night writing still counts as "today").
 
 ### 5.7 Local stats
-The spellbook's **Stats** section has four pages (left bookmarks):
+The spellbook's **Stats** chapter has four pages (links on the left page):
 - **Overview** ("streak first"): left page the streak as a big number with the best streak, today against the goal ("240 TO GO" / "GOAL MET") with a bar, and this week as seven bars (solid = goal met, dithered = not), a dotted goal line and weekday letters (past days dimmed). Right page: this week (last 7 days), all time, best day, days written, speed today and overall.
-- **Calendar:** all 12 months of a year on the left page like a wall calendar (4 x 3 small months, weeks start on Monday, arrows for other years back to the first day written). Each day is 2x2 pixels: solid = goal met, 3 dots = at least half the goal, 2 dots = some words, 1 dot = nothing. Click a month to see it on the right page: words, days written, goal days, best day, average per writing day, change against the month before. Hovering a day shows its date and words.
+- **Calendar:** all 12 months of a year on the left page like a wall calendar (4 x 3 small months, weeks start on Monday, arrows for other years back to the first day written). Each day is 7x7 pixels: solid = goal met, checkered = at least half the goal, a frame = some words, a dot = nothing. Click a month to see it on the right page: words, days written, goal days, best day, average per writing day, change against the month before. Hovering a day shows its date and words.
 - **Streaks:** current and best streak, the six longest streaks with their dates, and how often the goal was met on each weekday (since the first day written; today only counts once its goal is met).
 - **Keys:** a keyboard heatmap across both pages (ISO main block; labels come from the current Windows keyboard layout, so QWERTZ shows Ä, Ö, Ü and ß). Shading: solid >= 50% of the busiest key, dithered >= 20%, dots = some. Hover a key for its presses and share. Keys outside the drawn block (arrows, delete…) are summed as "other keys".
 - **Speed** = words per minute of active writing: only gaps under 10 s between words count as time (active time per day), so breaks don't drag it down. Days from before time was measured don't count. Shown after one active minute.
@@ -276,7 +280,7 @@ Only these characters and the principal (§7.2) come from the D&D campaign. No o
   best five minutes, longest flow (the longest stretch without a break of 30 s or more), pauses (breaks of 30 s or
   more, and the longest), active writing time, words that went to an assignment, average word length, and the room.
   Keys and letters only count in text fields, like words.
-- **Ritual log** (spellbook, Focus ritual section): every completed ritual, newest first, eleven per page; the
+- **Ritual log** (spellbook, Focus ritual section): every completed ritual, newest first, twelve per page; the
   selected one's main numbers and minutes on the right, "ALL NUMBERS" shows the full screen. Completed rituals are
   kept in the shared progress (`ritualLog` per device, so other PCs and the display have them too). Broken or
   abandoned rituals are not kept anywhere (no negativity). Rituals from before 2026-12-09 only count.

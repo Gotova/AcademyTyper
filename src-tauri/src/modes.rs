@@ -1,9 +1,8 @@
-//! Full, small and tray mode. Only one window exists at a time; tray mode has none, so the
+//! Full, small, spellbook and tray mode. Only one window exists at a time; tray mode has none, so the
 //! web view (the heavy part) is fully released while the app sits in the tray.
 
 use crate::state::{Mode, Shared};
 use crate::winutil;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::Duration;
@@ -11,10 +10,13 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWi
 
 pub const FULL: &str = "full";
 pub const MINI: &str = "mini";
+pub const BOOK: &str = "book";
 
 /// Logical window sizes (native pixel art size x 2).
 const FULL_SIZE: (f64, f64) = (512.0, 288.0);
 const MINI_SIZE: (f64, f64) = (168.0, 40.0);
+/// Spellbook mode: native pixel art at 1x, finer than the other modes (decided 2026-12-22).
+const BOOK_SIZE: (f64, f64) = (640.0, 400.0);
 /// Distance (logical px) at which a window snaps to a screen edge.
 const SNAP: f64 = 20.0;
 /// Gap (logical px) to the screen edge for the default position.
@@ -50,24 +52,50 @@ pub fn request_mode(app: &AppHandle, mode: Mode) {
     on_window_thread(app, move |app| apply_mode(app, mode, true));
 }
 
-/// The spellbook was asked for (BOOT on the Sovereign Gate) and the full window hasn't taken it
-/// yet: a window that is still starting picks it up with `take_spellbook_request`.
-static SPELLBOOK_WANTED: AtomicBool = AtomicBool::new(false);
+/// The page the spellbook was asked to open on, until its window takes it (`take_book_page`).
+static BOOK_PAGE: Mutex<Option<String>> = Mutex::new(None);
 
-/// Opens the spellbook: full mode (which keeps it) with the book open.
-pub fn open_spellbook(app: &AppHandle) {
-    SPELLBOOK_WANTED.store(true, Ordering::Relaxed);
+/// Opens spellbook mode (the full-mode icon, a double click on small mode, BOOT on the Sovereign
+/// Gate), optionally on a page. It is a mode of its own that is never saved: Back returns to the
+/// mode it was opened from, and a restart opens that one.
+pub fn open_spellbook(app: &AppHandle, page: Option<String>) {
+    *BOOK_PAGE.lock().unwrap_or_else(|e| e.into_inner()) = page;
     on_window_thread(app, |app| {
-        apply_mode(app, Mode::Full, true);
-        // An open full window hears it now; a new one asks when it starts.
-        let _ = app.emit_to(FULL, "openSpellbook", ());
+        {
+            let shared = app.state::<Shared>();
+            let mut core = shared.lock().unwrap();
+            if core.data.settings.mode != Mode::Book {
+                core.book_return = Some(core.data.settings.mode);
+            }
+        }
+        apply_mode(app, Mode::Book, false);
+        // An open book hears it now; a new one asks when it starts.
+        let _ = app.emit_to(BOOK, "bookPage", ());
+        if let Some(w) = app.get_webview_window(BOOK) {
+            let _ = w.set_focus();
+        }
     });
 }
 
-/// Whether the spellbook was asked for since the full window last looked (and forgets it).
+/// Back from the spellbook to the mode it was opened from.
+pub fn close_spellbook(app: &AppHandle) {
+    on_window_thread(app, |app| {
+        let (target, chosen) = {
+            let shared = app.state::<Shared>();
+            let mut core = shared.lock().unwrap();
+            let target = core.book_return.take().or(core.keep_mode).unwrap_or(Mode::Full);
+            // Going back to the saved mode makes it the mode on screen again; going back to one the
+            // app picked by itself (tray at start because of the display) keeps the saved one.
+            (target, core.keep_mode.is_none_or(|k| k == target))
+        };
+        apply_mode(app, target, chosen);
+    });
+}
+
+/// The page the spellbook was asked to open on (and forgets it).
 #[tauri::command]
-pub fn take_spellbook_request() -> bool {
-    SPELLBOOK_WANTED.swap(false, Ordering::Relaxed)
+pub fn take_book_page() -> Option<String> {
+    BOOK_PAGE.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 /// Tray mode because a Sovereign Gate is plugged in at start: the saved mode stays what the user
@@ -87,7 +115,7 @@ pub fn cycle_mode(app: &AppHandle) {
 /// Shows or hides the companion windows as the state says (fullscreen apps, faded small mode),
 /// always without taking focus from the app the user is typing in.
 pub fn apply_visibility(app: &AppHandle) {
-    for label in [FULL, MINI] {
+    for label in [FULL, MINI, BOOK] {
         if let Some(window) = app.get_webview_window(label) {
             if app.state::<Shared>().lock().unwrap().window_visible(label) {
                 winutil::show_no_activate(&window);
@@ -116,8 +144,8 @@ fn apply_mode(app: &AppHandle, mode: Mode, chosen: bool) {
             core.dirty = true;
         }
     }
-    for label in [FULL, MINI] {
-        let wanted = matches!((label, mode), (FULL, Mode::Full) | (MINI, Mode::Mini));
+    for label in [FULL, MINI, BOOK] {
+        let wanted = matches!((label, mode), (FULL, Mode::Full) | (MINI, Mode::Mini) | (BOOK, Mode::Book));
         match app.get_webview_window(label) {
             Some(window) if !wanted => {
                 remember_position(app, &window);
@@ -151,13 +179,13 @@ fn browser_args() -> String {
 }
 
 fn build(app: &AppHandle, label: &str) -> tauri::Result<()> {
-    let (w, h) = if label == FULL { FULL_SIZE } else { MINI_SIZE };
+    let (w, h) = match label { FULL => FULL_SIZE, BOOK => BOOK_SIZE, _ => MINI_SIZE };
     let (x, y) = initial_position(app, label, (w, h));
     if label == MINI {
         app.state::<Shared>().lock().unwrap().mini_faded = false;
     }
     let window = window_builder(app, label)
-        .title("AcademyTyper")
+        .title(if label == BOOK { "AcademyTyper – Spellbook" } else { "AcademyTyper" })
         .inner_size(w, h)
         .position(x, y)
         .resizable(false)
@@ -173,7 +201,7 @@ fn build(app: &AppHandle, label: &str) -> tauri::Result<()> {
         // draws, so there is no flash.
         .focused(false)
         // Small mode never takes focus, even when clicked or dragged.
-        .focusable(label == FULL)
+        .focusable(label != MINI)
         .visible(true)
         .build()?;
 
@@ -189,7 +217,7 @@ fn initial_position(app: &AppHandle, label: &str, (w, h): (f64, f64)) -> (f64, f
     let saved = {
         let shared = app.state::<Shared>();
         let core = shared.lock().unwrap();
-        if label == FULL { core.data.windows.full } else { core.data.windows.mini }
+        match label { FULL => core.data.windows.full, BOOK => core.data.windows.book, _ => core.data.windows.mini }
     };
     let monitors = app.available_monitors().unwrap_or_default();
     if let Some((x, y)) = saved {
@@ -223,7 +251,7 @@ fn remember_position(app: &AppHandle, window: &WebviewWindow) {
     let Ok(pos) = window.outer_position() else { return };
     let shared = app.state::<Shared>();
     let mut core = shared.lock().unwrap();
-    let slot = if window.label() == FULL { &mut core.data.windows.full } else { &mut core.data.windows.mini };
+    let slot = match window.label() { FULL => &mut core.data.windows.full, BOOK => &mut core.data.windows.book, _ => &mut core.data.windows.mini };
     if *slot != Some((pos.x, pos.y)) {
         *slot = Some((pos.x, pos.y));
         core.dirty = true;

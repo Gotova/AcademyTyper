@@ -3,7 +3,7 @@
 // word brings it straight back. During a focus ritual it shows the time left instead (and stays),
 // and a small shockwave turns it back into the counter when the ritual is complete.
 
-import { fmt, getGame, getSnapshot, onRitualEnded, onStats, setFaded, setMode, type Snapshot } from "./api";
+import { fmt, getGame, getSnapshot, onRitualEnded, onStats, openSpellbook, setFaded, type Snapshot } from "./api";
 import { enableDrag } from "./drag";
 import { glyph, LETTER_SPACING, textWidth } from "./font";
 import { PixelCanvas } from "./pixel";
@@ -34,7 +34,8 @@ export async function startMini(root: HTMLElement): Promise<void> {
   hit.title = "Double-click for full mode";
   root.appendChild(hit);
   enableDrag(hit);
-  hit.addEventListener("dblclick", () => void setMode("full"));
+  // A double click opens the spellbook (decided 2026-12-22; Back returns to small mode).
+  hit.addEventListener("dblclick", () => void openSpellbook());
 
   let snap: Snapshot = await getSnapshot();
   /** How long a ritual runs (seconds), from the core. */

@@ -1,11 +1,12 @@
-// The spellbook menu: an open book over the scene. Bookmarks on the right edge pick a
-// section, bookmarks on the left edge pick a page inside it (only when a section has more
-// than one). Everything is drawn on the pixel canvas; clickable and hoverable areas are
-// returned as regions, and every region's tip is shown in the bottom strip while hovered.
+// The spellbook (spellbook mode, design "Grimoire" picked 2026-12-22): an open book filling a
+// 640 x 400 window at 1x, finer than the other modes. Chapters are bookmarks along the top, a
+// chapter's pages are links at the top of the left page. Text is Jersey 10 (the Sovereign Gate's
+// font, with lowercase). Everything is drawn on the pixel canvas; clickable and hoverable areas
+// are returned as regions, and every region's tip is shown in the strip at the bottom.
 
 import { type GameDetails, type RitualInfo, type Snapshot, type Stats, type Subject, type Tier, type Upgrade, fmt } from "./api";
 import { formatClock, ritualWhen, secondsLeft } from "./ritual";
-import { glyph, hasGlyph, LETTER_SPACING, textWidth, wrap } from "./font";
+import { hasGlyph, textWidth, wrap } from "./font";
 import { CHARACTERS, GRADE_NAME, SUBJECTS, SUBJECT_NAME, TIER_NAME, UPGRADES, UPGRADE_INFO } from "./names";
 import type { PixelCanvas, Region } from "./pixel";
 import { ROOMS } from "./scene";
@@ -17,40 +18,53 @@ export type Page =
   | "upgrades"
   | "characters";
 
-/** A section of the book (a bookmark on the right); its first page names it. */
+export const PAGES: Page[] = ["assignments", "shelf", "ritual", "rituals", "places", "stats", "calendar", "streaks", "keys", "upgrades", "characters"];
+
+/** Icons, 11 x 11. */
+export const ICON = {
+  back: ["...........", "....#......", "...##......", "..#########", ".##########", "..#########", "...##......", "....#......", "...........", "...........", "..........."],
+  crown: ["...........", "...........", "#....#....#", "##..###..##", "###########", "###########", "###########", "...........", "###########", "...........", "..........."],
+  assignments: ["#########..", "#.......#..", "#.#####.#..", "#.......#..", "#.#####.#..", "#.......#..", "#.###...#.#", "#.......##.", "#########..", "...........", "..........."],
+  ritual: ["....###....", "..##...##..", ".#...#...#.", ".#..###..#.", "#..#####..#", "#...###...#", ".#...#...#.", ".#.......#.", "..##...##..", "....###....", "..........."],
+  stats: ["..........#", "........#.#", "........#.#", ".....#..#.#", ".....#..#.#", "..#..#..#.#", "..#..#..#.#", "..#..#..#.#", "###########", "...........", "..........."],
+  upgrades: [".....#.....", "....###....", "...#####...", "..##.#.##..", ".##..#..##.", ".....#.....", ".....#.....", ".....#.....", "...#####...", "...........", "..........."],
+  characters: ["...#####...", "..#.....#..", "..#.#.#.#..", "..#.....#..", "..#.###.#..", "...#####...", "..#######..", ".#.......#.", "#.........#", "###########", "..........."],
+};
+
+/** A chapter of the book (a bookmark along the top); its first page names it. */
 interface Section {
   name: string;
-  icon: string;
+  icon: keyof typeof ICON;
   pages: Page[];
 }
 
 const SECTIONS: Section[] = [
-  { name: "ASSIGNMENTS", icon: "....#|...#.|..#..|.#...|#....", pages: ["assignments", "shelf"] },
-  { name: "FOCUS RITUAL", icon: "..#..|.#.#.|#####|.#.#.|..#..", pages: ["ritual", "rituals", "places"] },
-  { name: "STATS", icon: "....#|..#.#|..#.#|#.#.#|#####", pages: ["stats", "calendar", "streaks", "keys"] },
-  { name: "UPGRADES", icon: "..#..|.###.|#.#.#|..#..|..#..", pages: ["upgrades"] },
-  { name: "CHARACTERS", icon: ".###.|#.#.#|#####|#...#|.###.", pages: ["characters"] },
+  { name: "Assignments", icon: "assignments", pages: ["assignments", "shelf"] },
+  { name: "Focus ritual", icon: "ritual", pages: ["ritual", "rituals", "places"] },
+  { name: "Stats", icon: "stats", pages: ["stats", "calendar", "streaks", "keys"] },
+  { name: "Upgrades", icon: "upgrades", pages: ["upgrades"] },
+  { name: "Characters", icon: "characters", pages: ["characters"] },
 ];
 
 /** Pages that show statistics (the window fetches those only while one is open). */
 export const STATS_PAGES: Page[] = SECTIONS[2].pages;
 
-/** Bookmarks on the left, for sections with more than one page. */
-const PAGE_TABS: Partial<Record<Page, { name: string; icon: string }>> = {
-  assignments: { name: "PICK AN ASSIGNMENT", icon: "#.###|.....|#.###|.....|#.###" },
-  shelf: { name: "SHELF OF FINISHED WORK", icon: "##.##|##.##|##.##|##.##|#####" },
-  ritual: { name: "FOCUS RITUAL", icon: "#####|.#.#.|..#..|.#.#.|#####" },
-  rituals: { name: "RITUAL LOG", icon: "#.###|.....|#.###|.....|#.###" },
-  places: { name: "PLACES TO STUDY", icon: "..#..|.#.#.|#...#|#.#.#|#.#.#" },
-  stats: { name: "OVERVIEW", icon: "....#|..#.#|..#.#|#.#.#|#####" },
-  calendar: { name: "CALENDAR", icon: "#####|#.#.#|#####|#.#.#|#####" },
-  streaks: { name: "STREAKS", icon: "..#..|.##..|.###.|#####|.###." },
-  keys: { name: "KEYS", icon: "#####|#.#.#|#####|#...#|#####" },
+/** The page links at the top of the left page, for chapters with more than one page. */
+const PAGE_LINKS: Partial<Record<Page, { name: string; tip: string }>> = {
+  assignments: { name: "Assignments", tip: "Pick an assignment" },
+  shelf: { name: "Shelf", tip: "Shelf of finished work" },
+  ritual: { name: "Ritual", tip: "The focus ritual" },
+  rituals: { name: "Log", tip: "Ritual log" },
+  places: { name: "Places", tip: "Places to study" },
+  stats: { name: "Overview", tip: "Your writing at a glance" },
+  calendar: { name: "Calendar", tip: "Every day you wrote" },
+  streaks: { name: "Streaks", tip: "Days in a row with the goal met" },
+  keys: { name: "Keys", tip: "How often you press each key" },
 };
 
 const sectionOf = (p: Page) => SECTIONS.find((s) => s.pages.includes(p))!;
 
-const PADLOCK = [".##.", "#..#", "####", "#.##", "####"];
+const PADLOCK = [".####.", "#....#", "#....#", "######", "###.##", "##..##", "###.##", "######"];
 
 export interface BookState {
   page: Page;
@@ -99,19 +113,25 @@ export interface BookActions {
   redraw(): void;
 }
 
-// Geometry (native pixels inside the 256 x 144 window)
-const BX = 10, BY = 14, BW = 226, BH = 116;
-const SPINE = BX + 113;
-const LX = BX + 6, RX = SPINE + 6, PW = 100;
-const TAB_W = 8, TAB_H = 13;
-const TAB_RX = BX + BW, TAB_LX = BX - TAB_W;
+// Geometry (pixels in the 640 x 400 window; the window draws the header above y 22 and the tip
+// strip below y 378)
+const RIB_Y = 26, RIB_H = 21, RIB_W = 124;
+const BX = 4, BY = 46, BW = 632, BH = 330;
+const SPINE = 320;
+const LX = 20, RX = 336, PW = 284;
+/** The page links (or the chapter's name), the left page's heading, its content. */
+const LINKS_Y = 58, LT = 84, C = 108;
+/** The right page's heading and content. */
+const RT = 58, RC = 82;
+const BTN_Y = 350, BTN_H = 18;
+const ROW = 16;
 
 const pct = (part: number, whole: number) => {
   if (whole <= 0) return "0%";
   const p = (part / whole) * 100;
   return `${p.toFixed(p < 1 ? 2 : p < 10 ? 1 : 0)}%`;
 };
-const plural = (n: number, one: string, many = `${one}S`) => `${fmt(n)} ${n === 1 ? one : many}`;
+const plural = (n: number, one: string, many = `${one}s`) => `${fmt(n)} ${n === 1 ? one : many}`;
 
 export function drawBook(
   pc: PixelCanvas,
@@ -124,52 +144,53 @@ export function drawBook(
   hover: string | null,
   regions: Region[],
 ): void {
-  // Cover and pages
-  pc.rect(BX, BY, BW, BH, 1);
-  pc.rect(BX + 2, BY + 2, BW - 4, BH - 4, 0);
-  pc.rect(SPINE, BY + 2, 1, BH - 4, 1);
-  pc.dither(SPINE - 2, BY + 2, 2, BH - 4);
-  pc.dither(SPINE + 1, BY + 2, 2, BH - 4);
-  regions.push({ id: "book", x: BX, y: BY, w: BW, h: BH }); // blank paper: no tip from the scene behind
-
   const section = sectionOf(st.page);
   const goTo = (p: Page) => {
     st.page = p;
     st.lastPage[sectionOf(p).pages[0]] = p;
     act.redraw();
   };
+  const ui = new Ui(pc, hover, regions);
 
-  // Section bookmarks on the right (blank the strip first so nothing behind peeks through)
-  pc.rect(TAB_RX, BY, TAB_W, BH, 0);
+  // Chapter bookmarks along the top; the open one joins the page below it.
   SECTIONS.forEach((s, i) => {
-    const y = BY + 5 + i * (TAB_H + 2);
-    const active = s === section;
-    pc.rect(TAB_RX, y, TAB_W, TAB_H, 1);
-    if (!active) pc.rect(TAB_RX, y + 1, TAB_W - 1, TAB_H - 2, 0);
-    else pc.rect(TAB_RX - 2, y + 1, 2, TAB_H - 2, 1);
-    pc.icon(s.icon, TAB_RX + 1, y + 4, active ? 0 : 1);
+    const x = 8 + i * RIB_W, active = s === section;
     const id = `tab-${s.pages[0]}`;
-    if (hover === id && !active) pc.dither(TAB_RX + 1, y + 1, TAB_W - 2, TAB_H - 2);
-    regions.push({ id, x: TAB_RX - 1, y, w: TAB_W + 1, h: TAB_H, tip: s.name, action: () => goTo(st.lastPage[s.pages[0]] ?? s.pages[0]) });
+    pc.icon(ICON[s.icon], x + 8, RIB_Y + 5);
+    ui.t(s.name, x + 24, RIB_Y + 6);
+    if (active) pc.box(x, RIB_Y, RIB_W - 4, RIB_H + 2);
+    else if (hover === id) pc.dither(x + 2, RIB_Y + RIB_H - 2, RIB_W - 8, 1);
+    regions.push({ id, x, y: RIB_Y, w: RIB_W - 4, h: RIB_H, tip: s.name, action: active ? undefined : () => goTo(st.lastPage[s.pages[0]] ?? s.pages[0]) });
   });
 
-  // Page bookmarks on the left
-  if (section.pages.length > 1) {
-    pc.rect(TAB_LX, BY, TAB_W, BH, 0);
-    section.pages.forEach((p, i) => {
-      const y = BY + 5 + i * (TAB_H + 2);
-      const active = p === st.page;
-      pc.rect(TAB_LX, y, TAB_W, TAB_H, 1);
-      if (!active) pc.rect(TAB_LX + 1, y + 1, TAB_W - 1, TAB_H - 2, 0);
-      else pc.rect(TAB_LX + TAB_W, y + 1, 2, TAB_H - 2, 1);
-      const tab = PAGE_TABS[p]!;
-      pc.icon(tab.icon, TAB_LX + 2, y + 4, active ? 0 : 1);
-      if (hover === `page-${p}` && !active) pc.dither(TAB_LX + 1, y + 1, TAB_W - 2, TAB_H - 2);
-      regions.push({ id: `page-${p}`, x: TAB_LX, y, w: TAB_W + 1, h: TAB_H, tip: tab.name, action: () => goTo(p) });
-    });
+  // The book: a double frame, two pages and the spine.
+  pc.box(BX, BY, BW, BH);
+  pc.box(BX + 2, BY + 2, BW - 4, BH - 4);
+  const open = SECTIONS.indexOf(section);
+  pc.rect(8 + open * RIB_W + 1, BY, RIB_W - 6, 3, 0);
+  for (let y = BY + 4; y < BY + BH - 4; y += 2) {
+    pc.px(SPINE - 1, y);
+    pc.px(SPINE + 1, y);
   }
+  regions.push({ id: "book", x: BX, y: BY, w: BW, h: BH });
 
-  const ui = new Ui(pc, hover, regions);
+  // The chapter's pages as links, or its name when it has one page.
+  if (section.pages.length > 1) {
+    let x = LX;
+    section.pages.forEach((p) => {
+      const link = PAGE_LINKS[p]!;
+      const w = ui.t(link.name, x, LINKS_Y);
+      const id = `page-${p}`;
+      if (p === st.page) pc.rect(x, LINKS_Y + 13, w, 2);
+      else if (hover === id) pc.dither(x, LINKS_Y + 13, w, 1);
+      regions.push({ id, x: x - 2, y: LINKS_Y - 3, w: w + 4, h: 18, tip: link.tip, action: p === st.page ? undefined : () => goTo(p) });
+      x += w + 16;
+    });
+  } else {
+    ui.t(section.name, LX, LINKS_Y - 2, "left", 1, 2);
+  }
+  for (let x = LX; x < LX + PW; x += 2) pc.px(x, LINKS_Y + 19);
+
   switch (st.page) {
     case "assignments": return assignmentsPage(ui, st, snap, game, act);
     case "shelf": return shelfPage(ui, game);
@@ -190,93 +211,90 @@ export function drawBook(
 class Ui {
   constructor(readonly pc: PixelCanvas, readonly hover: string | null, readonly regions: Region[]) {}
 
+  /** Jersey 10 text (`scale` x the pixel); returns its width. */
+  t(text: string, x: number, y: number, align: "left" | "center" | "right" = "left", on = 1, scale = 1): number {
+    return this.pc.text(text, x, y, align, on, "jersey", scale);
+  }
+
   /** A hover-only area (no click). */
   tip(id: string, x: number, y: number, w: number, h: number, tip: string): void {
     this.regions.push({ id, x, y, w, h, tip });
   }
 
-  title(text: string, tip?: string): void {
-    this.pc.text(text, LX, BY + 5);
-    this.pc.rect(LX, BY + 13, PW, 1);
-    if (tip) this.tip(`title-${text}`, LX, BY + 4, textWidth(text) + 2, 9, tip);
+  /** The left page's heading (wrapped when long) with a rule; returns where the content starts. */
+  title(text: string, y = LT): number {
+    y = this.para(text, LX, y, PW, 14);
+    this.pc.rect(LX, y - 1, PW, 1);
+    return Math.max(C, y + 10);
   }
 
-  /** Small heading with a rule under it (right page). */
+  /** A heading with a rule under it. */
   heading(text: string, x: number, y: number, tip?: string): void {
-    this.pc.small(text, x, y);
-    this.pc.rect(x, y + 6, PW - 2, 1);
-    if (tip) this.tip(`heading-${text}`, x, y - 1, PW - 2, 7, tip);
+    this.t(text, x, y);
+    this.pc.rect(x, y + 14, PW, 1);
+    if (tip) this.tip(`heading-${text}`, x - 1, y - 3, PW, 18, tip);
   }
 
   /** A list row: label left, value right (a padlock when locked); selected rows are inverted. */
   row(id: string, x: number, y: number, label: string, value: string, selected: boolean, locked: boolean, action: () => void, tip?: string): void {
     const pc = this.pc;
-    if (selected) pc.rect(x - 1, y - 1, PW + 1, 7, 1);
+    if (selected) pc.rect(x - 3, y - 3, PW + 6, ROW, 1);
     const on = selected ? 0 : 1;
-    pc.small(label, x, y, "left", on);
-    if (locked) pc.icon(PADLOCK, x + PW - 6, y, on);
-    else if (value) pc.small(value, x + PW - 2, y, "right", on);
-    if (this.hover === id && !selected) pc.dither(x - 1, y + 6, PW + 1, 1);
-    this.regions.push({ id, x: x - 1, y: y - 1, w: PW + 1, h: 7, action, tip });
+    this.t(label, x, y, "left", on);
+    if (locked) pc.icon(PADLOCK, x + PW - 7, y + 1, on);
+    else if (value) this.t(value, x + PW, y, "right", on);
+    if (this.hover === id && !selected) pc.dither(x - 3, y + 12, PW + 6, 1);
+    this.regions.push({ id, x: x - 3, y: y - 3, w: PW + 6, h: ROW, action, tip });
   }
 
-  /** An information line: label left, value right, a tip on hover. */
-  line(id: string, x: number, y: number, label: string, value: string, tip: string, w = PW - 2): void {
+  /** An information line: label left, value right, dots between, a tip on hover. */
+  line(id: string, x: number, y: number, label: string, value: string, tip: string, w = PW): void {
     const pc = this.pc;
-    pc.small(label, x, y);
-    pc.small(value, x + w, y, "right");
-    if (this.hover === id) pc.dither(x, y + 6, w, 1);
-    this.tip(id, x - 1, y - 1, w + 2, 8, tip);
+    const a = x + this.t(label, x, y) + 4;
+    const b = x + w - this.t(value, x + w, y, "right") - 4;
+    for (let i = a; i < b; i += 2) pc.px(i, y + 9);
+    if (this.hover === id) pc.rect(x, y + 12, w, 1);
+    this.tip(id, x - 2, y - 3, w + 4, ROW, tip);
   }
 
   button(id: string, x: number, y: number, w: number, label: string, enabled: boolean, action: () => void, tip?: string): void {
     const pc = this.pc;
     const hovered = this.hover === id && enabled;
-    pc.rect(x, y, w, 11, 1);
-    if (!hovered) pc.rect(x + 1, y + 1, w - 2, 9, 0);
-    pc.small(label, x + Math.floor(w / 2), y + 3, "center", hovered ? 0 : 1);
-    this.regions.push({ id, x, y, w, h: 11, action: enabled ? action : undefined, tip });
+    pc.box(x, y, w, BTN_H);
+    pc.box(x + 1, y + 1, w - 2, BTN_H - 2);
+    this.t(label, x + Math.floor(w / 2), y + 5, "center");
+    if (hovered) pc.invert(x + 2, y + 2, w - 4, BTN_H - 4);
+    this.regions.push({ id, x, y, w, h: BTN_H, action: enabled ? action : undefined, tip });
   }
 
-  /** Small clickable value like "- 500 +" pieces. */
+  /** A small framed link such as "< Newer". Returns its width. */
   chip(id: string, x: number, y: number, label: string, action: () => void, tip?: string): number {
     const pc = this.pc;
-    const w = pc.small(label, x + 2, y, "left", 1) + 4;
-    pc.rect(x, y - 2, w, 1);
-    pc.rect(x, y + 6, w, 1);
-    pc.rect(x - 1, y - 1, 1, 7);
-    pc.rect(x + w, y - 1, 1, 7);
-    if (this.hover === id) pc.dither(x, y - 1, w, 7);
-    this.regions.push({ id, x: x - 1, y: y - 2, w: w + 2, h: 9, action, tip });
-    return w + 3;
+    const w = this.t(label, x + 4, y) + 8;
+    pc.box(x, y - 4, w, 17);
+    if (this.hover === id) pc.invert(x + 1, y - 3, w - 2, 15);
+    this.regions.push({ id, x, y: y - 4, w, h: 17, action, tip });
+    return w;
   }
 
-  para(text: string, x: number, y: number, width = PW - 2): number {
-    for (const line of wrap(text, width)) {
-      this.pc.small(line, x, y);
-      y += 7;
+  para(text: string, x: number, y: number, width = PW, lead = 14): number {
+    for (const line of wrap(text, width, "jersey")) {
+      this.t(line, x, y);
+      y += lead;
     }
     return y;
   }
 }
 
-/** Big-font text at double size (for the streak). Returns the width. */
-function bigText(pc: PixelCanvas, text: string, x: number, y: number): number {
-  let cx = x;
-  for (const c of text) {
-    const g = glyph(c);
-    for (const [i, j] of g.pixels) pc.rect(cx + i * 2, y + j * 2, 2, 2, 1);
-    cx += (g.width + LETTER_SPACING) * 2;
-  }
-  return cx - x - LETTER_SPACING * 2;
-}
+/** Jersey 10 at three times its size (the streak and other big numbers). Returns the width. */
+const bigNumber = (ui: Ui, text: string, x: number, y: number) => ui.t(text, x, y, "left", 1, 3);
 
 // ------------------------------------------------------------------------------------- dates
 
-const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
-const MONTH_NAMES = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
-const DOW = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
-const DOW_LONG = ["SUNDAYS", "MONDAYS", "TUESDAYS", "WEDNESDAYS", "THURSDAYS", "FRIDAYS", "SATURDAYS"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DOW_LONG = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"];
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const keyOf = (y: number, m: number, d: number) => `${y}-${pad(m)}-${pad(d)}`;
@@ -304,16 +322,17 @@ const shortDate = (k: string) => {
 };
 const daysInMonth = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
-/** How a day looks in the calendar: 2x2 pixels, fuller = more words, solid = goal met. */
+/** How a day looks in the calendar (7 x 7): solid = goal met, checkered = at least half the
+ * goal, a frame = some words, a dot = nothing. */
 function dayCell(pc: PixelCanvas, x: number, y: number, words: number, goal: number, met: boolean): void {
-  if (met) pc.rect(x, y, 2, 2);
-  else if (words >= goal / 2) { pc.px(x, y); pc.px(x, y + 1); pc.px(x + 1, y + 1); }
-  else if (words > 0) { pc.px(x + 1, y); pc.px(x, y + 1); }
-  else pc.px(x, y + 1);
+  if (met) pc.rect(x, y, 7, 7);
+  else if (words >= goal / 2) { pc.box(x, y, 7, 7); pc.dither(x + 1, y + 1, 5, 5); }
+  else if (words > 0) pc.box(x, y, 7, 7);
+  else pc.px(x + 3, y + 3);
 }
 
 const dayTip = (k: string, words: number, met: boolean) =>
-  `${longDate(k)}: ${words ? plural(words, "WORD") : "NOTHING WRITTEN"}${met ? ", GOAL MET" : ""}`;
+  `${longDate(k)}: ${words ? plural(words, "word") : "nothing written"}${met ? ", goal met" : ""}`;
 
 // ------------------------------------------------------------------------------- assignments
 
@@ -321,66 +340,60 @@ function assignmentsPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetail
   const pc = ui.pc;
   const capacity = snap.game.upgrades.capacity;
   const needs = (t: Tier) => game.tiers.find((x) => x.id === t)?.capacity ?? 0;
-  ui.title("ASSIGNMENTS", "PICK A SIZE, THEN A SUBJECT");
+  const top = ui.title("Pick a size, then a subject");
   game.tiers.forEach(({ id: t, words, capacity: need }, i) => {
     const locked = capacity < need;
-    const value = locked ? `CAP ${need}` : words >= 1000 ? `${words / 1000}K` : String(words);
-    const tip = locked ? `${TIER_NAME[t]}: ${fmt(words)} WORDS. NEEDS ARCANE CAPACITY ${need}` : `${TIER_NAME[t]}: ${fmt(words)} WORDS`;
-    ui.row(`tier-${t}`, LX, BY + 18 + i * 8, TIER_NAME[t], value, st.tier === t, locked, () => { st.tier = t; act.redraw(); }, tip);
+    const value = locked ? `Capacity ${need}` : `${fmt(words)} words`;
+    const tip = locked ? `${TIER_NAME[t]}: ${fmt(words)} words. Needs arcane capacity ${need}` : `${TIER_NAME[t]}: ${fmt(words)} words`;
+    ui.row(`tier-${t}`, LX, top + i * ROW, TIER_NAME[t], locked ? "" : value, st.tier === t, locked, () => { st.tier = t; act.redraw(); }, tip);
   });
 
   const cur = snap.game.assignment;
-  pc.small("WORKING ON", LX, BY + 80);
-  ui.tip("working-on", LX - 1, BY + 79, 45, 7, "THE ASSIGNMENT YOUR WORDS GO INTO");
-  pc.rect(LX, BY + 86, PW - 2, 1);
+  ui.heading("Working on", LX, 262, "The assignment your words go into");
   if (cur) {
-    pc.small(TIER_NAME[cur.tier], LX, BY + 89);
-    pc.small(SUBJECT_NAME(cur.subject), LX, BY + 96);
-    pc.small(`${fmt(cur.words)} / ${fmt(cur.target)}`, LX, BY + 103);
-    ui.tip("current", LX - 1, BY + 88, PW, 21,
-      `${TIER_NAME[cur.tier]} ON ${SUBJECT_NAME(cur.subject)}: ${fmt(cur.target - cur.words)} WORDS TO GO`);
+    ui.t(`${TIER_NAME[cur.tier]} - ${SUBJECT_NAME(cur.subject)}`, LX, 284);
+    ui.t(`${fmt(cur.words)} / ${fmt(cur.target)}`, LX + PW, 284, "right");
+    bar(pc, LX, 302, PW, 8, cur.words / Math.max(1, cur.target));
+    ui.tip("current", LX - 2, 281, PW + 4, 32, `${TIER_NAME[cur.tier]} on ${SUBJECT_NAME(cur.subject)}: ${fmt(cur.target - cur.words)} words to go`);
   } else {
-    ui.para("NOTHING. PICK THE NEXT ONE.", LX, BY + 89);
+    ui.para("Nothing. Pick the next one.", LX, 284);
   }
 
-  pc.small("SUBJECT", RX, BY + 4);
-  ui.tip("subject-heading", RX - 1, BY + 3, 30, 7, "WHAT THE ASSIGNMENT IS ABOUT. SOME SUBJECTS UNLOCK CHARACTERS");
-  pc.rect(RX, BY + 10, PW - 2, 1);
+  ui.heading("Subject", RX, RT, "What the assignment is about. Some subjects unlock characters");
   SUBJECTS.forEach((s, i) => {
     const ch = CHARACTERS.find((c) => c.subject === s);
     const tip = ch
-      ? `${SUBJECT_NAME(s)}: ${game.masteryForCharacter} ESSAYS OR BIGGER UNLOCK ${ch.short}`
-      : `${SUBJECT_NAME(s)}: WILL UNLOCK ITEMS`;
-    ui.row(`subject-${s}`, RX, BY + 14 + i * 8, SUBJECT_NAME(s), "", st.subject === s, false, () => { st.subject = s; act.redraw(); }, tip);
+      ? `${SUBJECT_NAME(s)}: ${game.masteryForCharacter} essays or bigger unlock ${ch.short}`
+      : `${SUBJECT_NAME(s)}: will unlock items`;
+    ui.row(`subject-${s}`, RX, RC + 4 + i * ROW, SUBJECT_NAME(s), ch ? ch.short : "", st.subject === s, false, () => { st.subject = s; act.redraw(); }, tip);
   });
   const locked = capacity < needs(st.tier);
   const same = !!cur && cur.tier === st.tier && cur.subject === st.subject;
-  const label = locked ? `NEEDS CAPACITY ${needs(st.tier)}` : same ? "WORKING ON THIS" : cur ? "SWITCH TO THIS" : "BEGIN";
+  const label = locked ? `Needs capacity ${needs(st.tier)}` : same ? "Working on this" : cur ? "Switch to this" : "Begin";
   const tip = locked
-    ? "BUY ARCANE CAPACITY IN UPGRADES FIRST"
-    : same ? "YOU ARE ALREADY WRITING THIS"
-    : cur ? "SWITCH: THE CURRENT ASSIGNMENT'S WORDS ARE LOST"
-    : `START ${TIER_NAME[st.tier]} ON ${SUBJECT_NAME(st.subject)}`;
-  ui.button("begin", RX - 1, BY + 96, PW + 1, label, !locked && !same, () => act.startAssignment(st.tier, st.subject), tip);
+    ? "Buy arcane capacity in Upgrades first"
+    : same ? "You are already writing this"
+    : cur ? "Switch: the current assignment's words are lost"
+    : `Start ${TIER_NAME[st.tier]} on ${SUBJECT_NAME(st.subject)}`;
+  ui.button("begin", RX, BTN_Y, PW, label, !locked && !same, () => act.startAssignment(st.tier, st.subject), tip);
 }
 
 function shelfPage(ui: Ui, game: GameDetails): void {
-  const pc = ui.pc;
-  ui.title("SHELF", "EVERY ASSIGNMENT YOU FINISHED");
+  const top = ui.title("Every assignment you finished");
   const shelf = game.shelf;
   SUBJECTS.forEach((s, i) => {
     const n = shelf.filter((f) => f.subject === s).length;
-    ui.line(`shelf-${s}`, LX, BY + 18 + i * 8, SUBJECT_NAME(s), String(n), `${SUBJECT_NAME(s)}: ${plural(n, "FINISHED ASSIGNMENT")}`);
+    ui.line(`shelf-${s}`, LX, top + i * ROW, SUBJECT_NAME(s), String(n), `${SUBJECT_NAME(s)}: ${plural(n, "finished assignment")}`);
   });
 
-  pc.small("RECENTLY FINISHED", RX, BY + 5);
+  ui.heading("Recently finished", RX, RT);
   if (shelf.length === 0) {
-    ui.para("NOTHING YET. FINISH AN ASSIGNMENT TO FILL THE SHELF.", RX, BY + 15);
+    ui.para("Nothing yet. Finish an assignment to fill the shelf.", RX, RC + 4);
     return;
   }
-  shelf.slice(-11).reverse().forEach((f, i) => {
-    ui.line(`finished-${i}`, RX, BY + 15 + i * 8, TIER_NAME[f.tier].split(" ").pop()!, GRADE_NAME[f.grade],
-      `${TIER_NAME[f.tier]} ON ${SUBJECT_NAME(f.subject)}, ${shortDate(f.day)}: +${fmt(f.crowns)} CROWNS`);
+  shelf.slice(-16).reverse().forEach((f, i) => {
+    ui.line(`finished-${i}`, RX, RC + 4 + i * ROW, `${TIER_NAME[f.tier]}, ${shortDate(f.day)}`, GRADE_NAME[f.grade],
+      `${TIER_NAME[f.tier]} on ${SUBJECT_NAME(f.subject)}, ${shortDate(f.day)}: +${fmt(f.crowns)} crowns`);
   });
 }
 
@@ -389,33 +402,35 @@ function shelfPage(ui: Ui, game: GameDetails): void {
 function ritualPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails, act: BookActions): void {
   const rules = game.ritualRules;
   const [secs, , brk, bonus] = rules;
-  ui.title("FOCUS RITUAL", "ONE HOUR OF WRITING WITHOUT LONG BREAKS");
-  let y = ui.para(
-    `WRITE FOR ${secs / 60} MINUTES WITHOUT STOPPING. AFTER ${brk / 60} MINUTES WITHOUT A WORD THE RITUAL ` +
-      "BREAKS. WHILE IT RUNS ONLY YOUR STUDENT AND THE TIME LEFT ARE SHOWN.",
+  let y = ui.title("One hour of writing without long breaks");
+  y = ui.para(
+    `Write for ${secs / 60} minutes without stopping. After ${brk / 60} minutes without a word the ritual ` +
+      "breaks. While it runs, only your student and the time left are shown.",
     LX,
-    BY + 18,
+    y,
   );
-  y = ui.para(`A COMPLETED RITUAL EARNS ${bonus} CROWNS AND COUNTS TOWARD NEW PLACES TO STUDY.`, LX, y + 4);
-  ui.para("IT DOES NOT CHANGE YOUR STREAK.", LX, y + 4);
+  y = ui.para(`A completed ritual earns ${bonus} crowns and counts toward new places to study.`, LX, y + 8);
+  ui.para("It does not change your streak.", LX, y + 8);
 
   const done = snap.game.ritualsCompleted;
   const next = game.locations.find(([, , need]) => done < need);
-  ui.heading("YOUR RITUALS", RX, BY + 4);
-  ui.line("ritual-done", RX, BY + 15, "COMPLETED", String(done), `YOU HAVE COMPLETED ${plural(done, "RITUAL")}`);
-  ui.line("ritual-bonus", RX, BY + 24, "CROWNS EARNED", fmt(done * bonus), `${fmt(bonus)} CROWNS FOR EACH COMPLETED RITUAL`);
-  if (next) ui.line("ritual-next", RX, BY + 33, "NEXT PLACE", `${next[2] - done} MORE`, `${next[1].toUpperCase()} OPENS AFTER ${plural(next[2], "RITUAL")}`);
+  ui.heading("Your rituals", RX, RT);
+  ui.line("ritual-done", RX, RC + 4, "Completed", String(done), `You have completed ${plural(done, "ritual")}`);
+  ui.line("ritual-bonus", RX, RC + 4 + ROW, "Crowns earned", fmt(done * bonus), `${fmt(bonus)} crowns for each completed ritual`);
+  if (next) ui.line("ritual-next", RX, RC + 4 + 2 * ROW, "Next place", `${next[2] - done} more`, `${next[1]} opens after ${plural(next[2], "ritual")}`);
 
   const r = snap.game.ritual;
   if (!r) {
     st.confirmAbandon = false;
-    ui.button("ritual-start", RX - 1, BY + 96, PW + 1, "BEGIN RITUAL", true, () => act.startRitual(), "START THE ONE-HOUR TIMER NOW");
+    ui.button("ritual-start", RX, BTN_Y, PW, "Begin ritual", true, () => act.startRitual(), "Start the one-hour timer now");
     return;
   }
-  ui.line("ritual-left", RX, BY + 51, "TIME LEFT", formatClock(secondsLeft(r, rules)), "KEEP WRITING UNTIL THE TIMER RUNS OUT");
-  ui.line("ritual-words", RX, BY + 60, "WORDS SO FAR", fmt(r.words), "WORDS WRITTEN DURING THIS RITUAL");
-  const label = st.confirmAbandon ? "CLICK AGAIN TO ABANDON" : "ABANDON";
-  ui.button("ritual-abandon", RX - 1, BY + 96, PW + 1, label, true, () => {
+  ui.heading("Running now", RX, RC + 4 + 4 * ROW);
+  ui.t(formatClock(secondsLeft(r, rules)), RX, RC + 4 + 6 * ROW, "left", 1, 3);
+  ui.tip("ritual-left", RX - 2, RC + 4 + 6 * ROW - 3, PW, 36, "Time left. Keep writing until the timer runs out");
+  ui.line("ritual-words", RX, RC + 4 + 9 * ROW, "Words so far", fmt(r.words), "Words written during this ritual");
+  const label = st.confirmAbandon ? "Click again to abandon" : "Abandon";
+  ui.button("ritual-abandon", RX, BTN_Y, PW, label, true, () => {
     if (st.confirmAbandon) {
       st.confirmAbandon = false;
       act.abandonRitual();
@@ -423,21 +438,21 @@ function ritualPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails, ac
       st.confirmAbandon = true;
       act.redraw();
     }
-  }, "END THE RITUAL WITHOUT A REWARD");
+  }, "End the ritual without a reward");
 }
 
 /** Rows of the ritual list on one page. */
-const RITUAL_ROWS = 11;
+const RITUAL_ROWS = 12;
 
 /** Every completed ritual on the left; the selected one's main numbers and minutes on the right. */
 function ritualLogPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails, rituals: RitualInfo[] | null, act: BookActions): void {
   const pc = ui.pc;
-  ui.title("RITUAL LOG", "EVERY COMPLETED FOCUS RITUAL WITH ITS NUMBERS");
+  const top = ui.title("Every completed focus ritual with its numbers");
   const list = rituals ?? [];
   const unrecorded = snap.game.ritualsCompleted - list.length;
   if (!list.length) {
-    let y = ui.para("NO RITUAL IN THE LOG YET. COMPLETE ONE AND ITS NUMBERS LAND HERE.", LX, BY + 18);
-    if (unrecorded > 0) ui.para(`${plural(unrecorded, "EARLIER RITUAL")} FROM BEFORE THE LOG ONLY COUNT.`, LX, y + 4);
+    const y = ui.para("No ritual in the log yet. Complete one and its numbers land here.", LX, top);
+    if (unrecorded > 0) ui.para(`${plural(unrecorded, "earlier ritual")} from before the log only count.`, LX, y + 8);
     return;
   }
   st.ritual = Math.min(st.ritual, list.length - 1);
@@ -447,34 +462,38 @@ function ritualLogPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails,
   list.slice(first, first + RITUAL_ROWS).forEach((r, k) => {
     const i = first + k;
     const d = new Date(r.started * 1000);
-    const label = `NO. ${r.number}  ${d.getDate()} ${MONTHS[d.getMonth()]}`;
-    ui.row(`ritual-${i}`, LX, BY + 18 + k * 8, label, `${fmt(r.words)} WORDS`, i === st.ritual, false, () => { st.ritual = i; act.redraw(); }, `${ritualWhen(r)}: ${plural(r.words, "WORD")}`);
+    const label = `No. ${r.number}   ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+    ui.row(`ritual-${i}`, LX, top + k * ROW, label, `${fmt(r.words)} words`, i === st.ritual, false, () => { st.ritual = i; act.redraw(); }, `${ritualWhen(r)}: ${plural(r.words, "word")}`);
   });
   if (pages > 1) {
-    const y = BY + 18 + RITUAL_ROWS * 8 + 2;
-    if (st.ritualListPage > 0) ui.chip("ritual-newer", LX, y, "< NEWER", () => { st.ritualListPage--; act.redraw(); }, "NEWER RITUALS");
-    pc.small(`${st.ritualListPage + 1} / ${pages}`, LX + PW / 2, y, "center");
-    if (st.ritualListPage < pages - 1) ui.chip("ritual-older", LX + PW - 36, y, "OLDER >", () => { st.ritualListPage++; act.redraw(); }, "OLDER RITUALS");
+    const y = BTN_Y + 4;
+    if (st.ritualListPage > 0) ui.chip("ritual-newer", LX, y, "< Newer", () => { st.ritualListPage--; act.redraw(); }, "Newer rituals");
+    ui.t(`${st.ritualListPage + 1} / ${pages}`, LX + PW / 2, y, "center");
+    if (st.ritualListPage < pages - 1) {
+      const w = textWidth("Older >", "jersey") + 8;
+      ui.chip("ritual-older", LX + PW - w, y, "Older >", () => { st.ritualListPage++; act.redraw(); }, "Older rituals");
+    }
   }
 
   // The selected ritual.
   const r = list[st.ritual];
-  ui.heading(`RITUAL NO. ${r.number}`, RX, BY + 4, ritualWhen(r));
-  pc.small(ritualWhen(r), RX, BY + 14);
-  ui.line("rl-words", RX, BY + 23, "WORDS", fmt(r.words), "WORDS WRITTEN DURING THE RITUAL");
-  ui.line("rl-wpm", RX, BY + 31, "WORDS / MIN", String(r.wpm), "WORDS PER MINUTE OVER THE WHOLE RITUAL");
-  ui.line("rl-crowns", RX, BY + 39, "CROWNS", `+${fmt(r.crowns)}`, "CROWNS FROM ITS WORDS AND THE RITUAL BONUS");
-  ui.line("rl-best", RX, BY + 47, "BEST MINUTE", String(r.bestMinute), "THE MOST WORDS IN ONE MINUTE");
-  ui.line("rl-flow", RX, BY + 55, "LONGEST FLOW", `${Math.round(r.longestFlow / 60)} MIN`, "THE LONGEST STRETCH WITHOUT A BREAK OF HALF A MINUTE");
+  ui.heading(`Ritual no. ${r.number}`, RX, RT, ritualWhen(r));
+  ui.t(ritualWhen(r), RX, RC + 4);
+  ui.line("rl-words", RX, RC + 4 + ROW + 4, "Words", fmt(r.words), "Words written during the ritual");
+  ui.line("rl-wpm", RX, RC + 4 + 2 * ROW + 4, "Words / min", String(r.wpm), "Words per minute over the whole ritual");
+  ui.line("rl-crowns", RX, RC + 4 + 3 * ROW + 4, "Crowns", `+${fmt(r.crowns)}`, "Crowns from its words and the ritual bonus");
+  ui.line("rl-best", RX, RC + 4 + 4 * ROW + 4, "Best minute", String(r.bestMinute), "The most words in one minute");
+  ui.line("rl-flow", RX, RC + 4 + 5 * ROW + 4, "Longest flow", `${Math.round(r.longestFlow / 60)} min`, "The longest stretch without a break of half a minute");
   if (r.best) {
-    // The record it set, as a small inverted badge (as after the ritual).
-    const text = `RECORD: ${{ words: "WORDS", bestMinute: "BEST MINUTE", longestFlow: "LONGEST FLOW" }[r.best]}`;
-    const tw = textWidth(text, "small") + 6;
-    pc.rect(RX + Math.floor((PW - 2 - tw) / 2), BY + 63, tw, 7);
-    pc.small(text, RX + Math.floor((PW - 2) / 2), BY + 64, "center", 0);
+    // The record it set, as an inverted badge (as after the ritual).
+    const text = `Record: ${{ words: "words", bestMinute: "best minute", longestFlow: "longest flow" }[r.best]}`;
+    const tw = textWidth(text, "jersey") + 12;
+    const bx = RX + Math.floor((PW - tw) / 2), by = RC + 4 + 7 * ROW;
+    pc.rect(bx, by - 3, tw, 16);
+    ui.t(text, RX + Math.floor(PW / 2), by, "center", 0);
   }
   // Minute by minute.
-  const n = Math.max(1, r.perMinute.length), gw = PW - 2, gh = 14, base = BY + 87;
+  const n = Math.max(1, r.perMinute.length), gw = PW, gh = 70, base = 336;
   const step = Math.max(1, Math.floor(gw / n));
   const gx = RX + Math.floor((gw - n * step) / 2);
   const max = Math.max(1, ...r.perMinute);
@@ -483,43 +502,41 @@ function ritualLogPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails,
     pc.rect(gx + i * step, base - h, step > 2 ? step - 1 : step, h);
   });
   pc.rect(gx, base + 1, n * step, 1);
-  ui.tip("rl-graph", RX, base - gh, gw, gh + 2, "WORDS IN EACH MINUTE OF THE RITUAL");
-  const room = game.locations.find(([id]) => id === r.location)?.[1].toUpperCase() ?? r.location.toUpperCase();
-  ui.button("rl-show", RX - 1, BY + 96, PW + 1, "ALL NUMBERS", true, () => act.showRitual(r), `EVERYTHING THIS RITUAL COLLECTED, IN THE ${room}`);
+  ui.tip("rl-graph", RX, base - gh, gw, gh + 2, "Words in each minute of the ritual");
+  const room = game.locations.find(([id]) => id === r.location)?.[1] ?? r.location;
+  ui.button("rl-show", RX, BTN_Y, PW, "All numbers", true, () => act.showRitual(r), `Everything this ritual collected, in the ${room}`);
 }
 
 function placesPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails, act: BookActions): void {
-  const pc = ui.pc;
   const done = snap.game.ritualsCompleted;
   const locations = game.locations;
   const here = snap.game.location;
   if (locations.length && (st.place < 0 || st.place >= locations.length)) {
     st.place = Math.max(0, locations.findIndex(([id]) => id === here));
   }
-  ui.title("PLACES", "PLACES TO STUDY, OPENED BY COMPLETED RITUALS");
+  const top = ui.title("Places to study, opened by completed rituals");
   locations.forEach(([id, name, need], i) => {
     const open = done >= need;
-    ui.row(`place-${id}`, LX, BY + 18 + i * 8, name.toUpperCase(), id === here ? "HERE" : "", st.place === i, !open,
+    ui.row(`place-${id}`, LX, top + i * ROW, name, id === here ? "Here" : "", st.place === i, !open,
       () => { st.place = i; act.redraw(); },
-      open ? `${name.toUpperCase()}: OPEN${id === here ? ", YOU STUDY HERE" : ""}` : `${name.toUpperCase()}: OPENS AFTER ${plural(need, "RITUAL")} (${need - done} MORE)`);
+      open ? `${name}: open${id === here ? ", you study here" : ""}` : `${name}: opens after ${plural(need, "ritual")} (${need - done} more)`);
   });
-  ui.line("places-done", LX, BY + 18 + locations.length * 8 + 6, "RITUALS DONE", fmt(done), `YOU HAVE COMPLETED ${plural(done, "RITUAL")}`);
+  ui.line("places-done", LX, top + locations.length * ROW + 12, "Rituals done", fmt(done), `You have completed ${plural(done, "ritual")}`);
 
   const sel = locations[st.place];
   if (!sel) return;
   const [id, name, need] = sel;
   const open = done >= need;
-  let y = ui.para(name.toUpperCase(), RX, BY + 5);
-  pc.rect(RX, y, PW - 2, 1);
-  y += 4;
-  y = ui.para(ROOMS[id]?.about ?? "", RX, y);
+  ui.t(name, RX, RT - 2, "left", 1, 2);
+  ui.pc.rect(RX, RT + 22, PW, 1);
+  const y = ui.para(ROOMS[id]?.about ?? "", RX, RT + 32);
   if (!open) {
-    ui.para(`OPENS AFTER ${plural(need, "COMPLETED RITUAL")}. ${fmt(need - done)} MORE TO GO.`, RX, y + 4);
-    ui.button("place-go", RX - 1, BY + 95, PW + 1, "LOCKED", false, () => {}, `COMPLETE ${plural(need - done, "MORE RITUAL")} FIRST`);
+    ui.para(`Opens after ${plural(need, "completed ritual")}. ${fmt(need - done)} more to go.`, RX, y + 8);
+    ui.button("place-go", RX, BTN_Y, PW, "Locked", false, () => {}, `Complete ${plural(need - done, "more ritual")} first`);
   } else if (id === here) {
-    ui.button("place-go", RX - 1, BY + 95, PW + 1, "YOU STUDY HERE", false, () => {}, `${name.toUpperCase()} IS SHOWN NOW`);
+    ui.button("place-go", RX, BTN_Y, PW, "You study here", false, () => {}, `The ${name} is shown now`);
   } else {
-    ui.button("place-go", RX - 1, BY + 95, PW + 1, "STUDY HERE", true, () => act.setLocation(id), `MOVE YOUR DESK TO THE ${name.toUpperCase()}`);
+    ui.button("place-go", RX, BTN_Y, PW, "Study here", true, () => act.setLocation(id), `Move your desk to the ${name}`);
   }
 }
 
@@ -527,68 +544,80 @@ function placesPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails, ac
 
 const goalSet = (s: Stats | null) => new Set(s?.goalDays ?? []);
 
+/** A progress bar: a frame, checkered where empty, solid where done. */
+function bar(pc: PixelCanvas, x: number, y: number, w: number, h: number, part: number): void {
+  pc.box(x, y, w, h);
+  pc.dither(x + 1, y + 1, w - 2, h - 2);
+  pc.rect(x + 1, y + 1, Math.round((w - 2) * Math.max(0, Math.min(1, part))), h - 2);
+}
+
+/** "4 days": a big number and a word beside it, with a tip. */
+function bigCount(ui: Ui, id: string, x: number, y: number, n: number, one: string, tip: string): void {
+  const w = bigNumber(ui, fmt(n), x, y);
+  ui.t(n === 1 ? one : `${one}s`, x + w + 8, y + 20);
+  ui.tip(id, x - 2, y - 3, w + 60, 36, tip);
+}
+
 function overviewPage(ui: Ui, snap: Snapshot, s: Stats | null): void {
   const pc = ui.pc;
-  ui.title("STATS", "YOUR WRITING AT A GLANCE");
+  const top = ui.title("Your writing at a glance");
   const today = snap.today;
   const goal = snap.settings.dailyGoal;
   const goals = goalSet(s);
 
-  // Streak, big
-  pc.small("STREAK", LX, BY + 18);
+  // Streak, big, and the best one beside it
   const streak = s?.streak ?? 0;
-  const w = bigText(pc, String(streak), LX, BY + 25);
-  pc.small(streak === 1 ? "DAY" : "DAYS", LX + w + 4, BY + 34);
-  ui.tip("streak", LX - 1, BY + 17, w + 24, 24, `${plural(streak, "DAY")} IN A ROW WITH THE GOAL MET`);
-  ui.line("best-streak", LX + 60, BY + 34, "BEST", String(s?.bestStreak ?? 0), `LONGEST STREAK EVER: ${plural(s?.bestStreak ?? 0, "DAY")}`, PW - 62);
+  ui.t("Streak", LX, top);
+  bigCount(ui, "streak", LX, top + 18, streak, "day", `${plural(streak, "day")} in a row with the goal met`);
+  ui.line("best-streak", LX + 160, top + 38, "Best", plural(s?.bestStreak ?? 0, "day"), `Longest streak ever: ${plural(s?.bestStreak ?? 0, "day")}`, PW - 160);
 
   // Today against the goal
-  ui.line("today", LX, BY + 45, "TODAY", today >= goal ? "GOAL MET" : `${fmt(goal - today)} TO GO`,
-    `TODAY: ${fmt(today)} OF ${fmt(goal)} WORDS (${pct(today, goal)})`);
-  pc.rect(LX, BY + 53, PW - 2, 4);
-  pc.rect(LX + 1, BY + 54, PW - 4, 2, 0);
-  pc.rect(LX + 1, BY + 54, Math.round((PW - 4) * Math.min(1, today / Math.max(1, goal))), 2);
+  const ty = top + 64;
+  ui.line("today", LX, ty, "Today", today >= goal ? "Goal met" : `${fmt(today)} / ${fmt(goal)}`,
+    `Today: ${fmt(today)} of ${fmt(goal)} words (${pct(today, goal)})`);
+  bar(pc, LX, ty + 16, PW, 8, today / Math.max(1, goal));
 
   // This week: seven bars, solid when the goal was met; the dotted line is the goal.
-  pc.small("THIS WEEK", LX, BY + 62);
-  ui.tip("week-label", LX - 1, BY + 61, 40, 7, "THE LAST 7 DAYS. SOLID BARS MET THE GOAL");
+  const wy = ty + 36;
+  ui.t("This week", LX, wy);
+  ui.tip("week-label", LX - 2, wy - 3, 70, 16, "The last 7 days. Solid bars met the goal");
   const todayKey = s?.todayKey;
   const keys = todayKey ? Array.from({ length: 7 }, (_, i) => addDays(todayKey, i - 6)) : [];
   const words = keys.map((k) => s?.days[k] ?? 0);
-  const top = BY + 70, bottom = BY + 101, maxH = bottom - top;
+  const barTop = wy + 18, bottom = 330, maxH = bottom - barTop;
   const scale = Math.max(goal, ...words, 1);
   const goalY = bottom - Math.round((goal / scale) * maxH);
-  for (let x = LX; x < LX + PW - 2; x += 2) pc.px(x, goalY);
+  for (let x = LX; x < LX + PW; x += 2) pc.px(x, goalY);
   keys.forEach((k, i) => {
-    const bx = LX + 2 + i * 14;
+    const bx = LX + 6 + i * 40;
     const n = words[i];
     const met = goals.has(k);
     const h = n > 0 ? Math.max(1, Math.round((n / scale) * maxH)) : 0;
     if (h > 0) {
-      pc.rect(bx, bottom - h, 10, h);
-      if (!met) pc.rect(bx + 1, bottom - h + 1, 8, h - 1, 0), pc.dither(bx + 1, bottom - h + 1, 8, h - 1);
+      pc.rect(bx, bottom - h, 30, h);
+      if (!met) pc.rect(bx + 1, bottom - h + 1, 28, h - 1, 0), pc.dither(bx + 1, bottom - h + 1, 28, h - 1);
     }
-    pc.rect(bx - 1, bottom, 12, 1);
-    pc.small(DOW[weekday(k)][0], bx + 5, bottom + 3, "center");
-    if (ui.hover === `week-${i}`) pc.dither(bx - 1, bottom + 9, 12, 1);
-    ui.tip(`week-${i}`, bx - 2, top, 14, maxH + 10, dayTip(k, n, met));
+    pc.rect(bx - 2, bottom, 34, 1);
+    ui.t(DOW[weekday(k)], bx + 15, bottom + 6, "center");
+    if (ui.hover === `week-${i}`) pc.rect(bx - 2, bottom + 19, 34, 1);
+    ui.tip(`week-${i}`, bx - 4, barTop, 38, maxH + 22, dayTip(k, n, met));
   });
   // The goal line's tip only where no bar is hovered (bars were pushed first, so this is on top: keep it thin)
-  ui.tip("goal-line", LX, goalY, PW - 2, 1, `DOTTED LINE: YOUR DAILY GOAL OF ${fmt(goal)} WORDS`);
+  ui.tip("goal-line", LX, goalY, PW, 1, `Dotted line: your daily goal of ${fmt(goal)} words`);
 
   // Right page: the numbers
-  ui.heading("NUMBERS", RX, BY + 4);
+  ui.heading("Numbers", RX, RT);
   const best = s?.bestDay;
   const rows: [string, string, string][] = [
-    ["THIS WEEK", fmt(s?.week ?? 0), "WORDS IN THE LAST 7 DAYS, TODAY INCLUDED"],
-    ["ALL TIME", fmt(s?.total ?? snap.lifetime), "EVERY WORD SINCE YOU STARTED"],
-    ["BEST DAY", best ? fmt(best[1]) : "-", best ? `BEST DAY: ${longDate(best[0])}` : "NO WRITING YET"],
-    ["DAYS WRITTEN", fmt(s?.daysWritten ?? 0), "DAYS WITH AT LEAST ONE WORD"],
-    ["SPEED TODAY", s?.wpmToday ? `${s.wpmToday} WPM` : "-", "WORDS PER MINUTE WHILE WRITING TODAY"],
-    ["SPEED OVERALL", s?.wpmAll ? `${s.wpmAll} WPM` : "-", "WORDS PER MINUTE WHILE WRITING, ALL TIME"],
+    ["This week", fmt(s?.week ?? 0), "Words in the last 7 days, today included"],
+    ["All time", fmt(s?.total ?? snap.lifetime), "Every word since you started"],
+    ["Best day", best ? fmt(best[1]) : "-", best ? `Best day: ${longDate(best[0])}` : "No writing yet"],
+    ["Days written", fmt(s?.daysWritten ?? 0), "Days with at least one word"],
+    ["Speed today", s?.wpmToday ? `${s.wpmToday} wpm` : "-", "Words per minute while writing today"],
+    ["Speed overall", s?.wpmAll ? `${s.wpmAll} wpm` : "-", "Words per minute while writing, all time"],
   ];
-  rows.forEach(([label, value, tip], i) => ui.line(`num-${i}`, RX, BY + 15 + i * 9, label, value, tip));
-  ui.para("SPEED ONLY COUNTS TIME SPENT WRITING. SET THE GOAL IN SETTINGS.", RX, BY + 84);
+  rows.forEach(([label, value, tip], i) => ui.line(`num-${i}`, RX, RC + 4 + i * 20, label, value, tip));
+  ui.para("Speed only counts time spent writing. Set the daily goal in the settings.", RX, RC + 4 + 6 * 20 + 12);
 }
 
 function calendarPage(ui: Ui, st: BookState, snap: Snapshot, s: Stats | null, act: BookActions): void {
@@ -604,23 +633,22 @@ function calendarPage(ui: Ui, st: BookState, snap: Snapshot, s: Stats | null, ac
   const firstYear = Math.min(now.y, ...Object.keys(days).map((k) => parseKey(k).y));
   const year = st.calYear;
 
-  // Title with the year and arrows
-  pc.text("CALENDAR", LX, BY + 5);
-  pc.rect(LX, BY + 13, PW, 1);
+  // Heading with the year and arrows
+  const top = ui.title("Every day you wrote");
   const arrow = (id: string, x: number, dir: -1 | 1, enabled: boolean) => {
-    pc.small(dir < 0 ? "<" : ">", x, BY + 6);
-    if (!enabled) pc.dither(x, BY + 6, 3, 5);
-    if (ui.hover === id && enabled) pc.dither(x - 1, BY + 12, 5, 1);
+    const w = ui.t(dir < 0 ? "<" : ">", x, LT);
+    if (!enabled) pc.dither(x, LT - 1, w, 12);
+    if (ui.hover === id && enabled) pc.rect(x - 1, LT + 12, w + 2, 1);
     ui.regions.push({
-      id, x: x - 2, y: BY + 4, w: 7, h: 9,
-      tip: enabled ? `SHOW ${year + dir}` : dir < 0 ? `NO WRITING BEFORE ${year}` : "THE FUTURE ISN'T WRITTEN YET",
+      id, x: x - 4, y: LT - 4, w: w + 8, h: 18,
+      tip: enabled ? `Show ${year + dir}` : dir < 0 ? `No writing before ${year}` : "The future isn't written yet",
       action: enabled ? () => { st.calYear += dir; act.redraw(); } : undefined,
     });
   };
-  arrow("cal-prev", LX + 72, -1, year > firstYear);
-  pc.small(String(year), LX + 85, BY + 6, "center");
-  ui.tip("cal-year", LX + 76, BY + 4, 18, 9, `${year}: ${plural(Object.entries(days).filter(([k]) => k.startsWith(`${year}-`)).reduce((a, [, n]) => a + n, 0), "WORD")}`);
-  arrow("cal-next", LX + 95, 1, year < now.y);
+  arrow("cal-prev", LX + PW - 64, -1, year > firstYear);
+  ui.t(String(year), LX + PW - 32, LT, "center");
+  ui.tip("cal-year", LX + PW - 50, LT - 3, 36, 16, `${year}: ${plural(Object.entries(days).filter(([k]) => k.startsWith(`${year}-`)).reduce((a, [, n]) => a + n, 0), "word")}`);
+  arrow("cal-next", LX + PW - 8, 1, year < now.y);
 
   // Twelve months, 4 across, 3 down. Weeks start on Monday.
   const monthWords = (y: number, m: number) => {
@@ -629,29 +657,30 @@ function calendarPage(ui: Ui, st: BookState, snap: Snapshot, s: Stats | null, ac
     return sum;
   };
   for (let m = 1; m <= 12; m++) {
-    const mx = LX + ((m - 1) % 4) * 26;
-    const my = BY + 18 + Math.floor((m - 1) / 4) * 29;
+    const mx = LX + ((m - 1) % 4) * 73;
+    const my = top + Math.floor((m - 1) / 4) * 80;
     const selected = m === st.calMonth;
-    if (selected) pc.rect(mx - 1, my - 1, 21, 7, 1);
-    pc.small(MONTHS[m - 1], mx, my, "left", selected ? 0 : 1);
+    const lw = textWidth(MONTHS[m - 1], "jersey");
+    if (selected) pc.rect(mx - 2, my - 3, lw + 4, 16);
+    ui.t(MONTHS[m - 1], mx, my, "left", selected ? 0 : 1);
     const select = () => { st.calMonth = m; act.redraw(); };
     ui.regions.push({
-      id: `month-${m}`, x: mx - 2, y: my - 2, w: 24, h: 27, action: select,
-      tip: `${MONTH_NAMES[m - 1]} ${year}: ${plural(monthWords(year, m), "WORD")}`,
+      id: `month-${m}`, x: mx - 3, y: my - 3, w: 68, h: 76, action: select,
+      tip: `${MONTH_NAMES[m - 1]} ${year}: ${plural(monthWords(year, m), "word")}`,
     });
-    if (ui.hover === `month-${m}` && !selected) pc.dither(mx - 1, my + 6, 21, 1);
+    if (ui.hover === `month-${m}` && !selected) pc.rect(mx - 2, my + 13, lw + 4, 1);
     const firstCol = (weekday(keyOf(year, m, 1)) + 6) % 7;
     for (let d = 1; d <= daysInMonth(year, m); d++) {
       const k = keyOf(year, m, d);
       if (k > todayKey) break;
       const slot = firstCol + d - 1;
-      const cx = mx + (slot % 7) * 3;
-      const cy = my + 8 + Math.floor(slot / 7) * 3;
+      const cx = mx + (slot % 7) * 9;
+      const cy = my + 18 + Math.floor(slot / 7) * 9;
       const words = days[k] ?? 0;
       dayCell(pc, cx, cy, words, goal, goals.has(k));
       const id = `day-${k}`;
-      if (ui.hover === id) pc.box(cx - 1, cy - 1, 4, 4);
-      ui.regions.push({ id, x: cx - 1, y: cy - 1, w: 3, h: 3, action: select, tip: dayTip(k, words, goals.has(k)) });
+      if (ui.hover === id) pc.box(cx - 1, cy - 1, 9, 9);
+      ui.regions.push({ id, x: cx - 1, y: cy - 1, w: 9, h: 9, action: select, tip: dayTip(k, words, goals.has(k)) });
     }
   }
 
@@ -665,34 +694,37 @@ function calendarPage(ui: Ui, st: BookState, snap: Snapshot, s: Stats | null, ac
   const [py, pm] = m === 1 ? [year - 1, 12] : [year, m - 1];
   const prevTotal = monthWords(py, pm);
 
-  ui.heading(`${MONTH_NAMES[m - 1]} ${year}`, RX, BY + 4);
+  ui.heading(`${MONTH_NAMES[m - 1]} ${year}`, RX, RT);
   if (keys.length === 0) {
-    ui.para("THIS MONTH HASN'T STARTED YET.", RX, BY + 15);
+    ui.para("This month hasn't started yet.", RX, RC + 4);
   } else {
-    ui.line("cal-words", RX, BY + 15, "WORDS", fmt(total), `WORDS WRITTEN IN ${MONTH_NAMES[m - 1]}`);
-    ui.line("cal-written", RX, BY + 24, "DAYS WRITTEN", `${written.length} OF ${keys.length}`, "DAYS WITH AT LEAST ONE WORD");
-    ui.line("cal-goal", RX, BY + 33, "GOAL MET", plural(met, "DAY"), `GOAL MET ON ${pct(met, keys.length)} OF THE DAYS`);
-    ui.line("cal-best", RX, BY + 42, "BEST DAY", best ? fmt(days[best]) : "-", best ? `BEST DAY: ${longDate(best)}` : "NO WRITING THIS MONTH");
-    ui.line("cal-avg", RX, BY + 51, "AVERAGE", written.length ? fmt(Math.round(total / written.length)) : "-", "AVERAGE WORDS ON THE DAYS YOU WROTE");
+    const rows: [string, string, string, string][] = [
+      ["cal-words", "Words", fmt(total), `Words written in ${MONTH_NAMES[m - 1]}`],
+      ["cal-written", "Days written", `${written.length} of ${keys.length}`, "Days with at least one word"],
+      ["cal-goal", "Goal met", plural(met, "day"), `Goal met on ${pct(met, keys.length)} of the days`],
+      ["cal-best", "Best day", best ? fmt(days[best]) : "-", best ? `Best day: ${longDate(best)}` : "No writing this month"],
+      ["cal-avg", "Average", written.length ? fmt(Math.round(total / written.length)) : "-", "Average words on the days you wrote"],
+    ];
+    rows.forEach(([id, label, value, tip], i) => ui.line(id, RX, RC + 4 + i * 20, label, value, tip));
     const diff = prevTotal ? Math.round(((total - prevTotal) / prevTotal) * 100) : null;
-    ui.line("cal-prev-month", RX, BY + 60, `VS ${MONTHS[pm - 1]}`, diff === null ? "-" : `${diff >= 0 ? "+" : ""}${diff}%`,
-      `${MONTH_NAMES[pm - 1]} ${py}: ${plural(prevTotal, "WORD")}`);
+    ui.line("cal-prev-month", RX, RC + 4 + 5 * 20, `Compared with ${MONTH_NAMES[pm - 1]}`, diff === null ? "-" : `${diff >= 0 ? "+" : ""}${diff}%`,
+      `${MONTH_NAMES[pm - 1]} ${py}: ${plural(prevTotal, "word")}`);
   }
-  ui.para("HOVER A DAY FOR DETAILS.", RX, BY + 80);
+  ui.para("Hover a day for details. Click a month to see it here.", RX, RC + 4 + 6 * 20 + 12);
 
   // Legend
   const legend: [string, number, boolean, string][] = [
-    ["GOAL", goal, true, "SOLID: GOAL MET"],
-    ["HALF", goal / 2, false, "THREE DOTS: AT LEAST HALF THE GOAL"],
-    ["SOME", 1, false, "TWO DOTS: SOME WORDS"],
-    ["NONE", 0, false, "ONE DOT: NOTHING WRITTEN"],
+    ["Goal", goal, true, "Solid: goal met"],
+    ["Half", goal / 2, false, "Checkered: at least half the goal"],
+    ["Some", 1, false, "A frame: some words"],
+    ["None", 0, false, "A dot: nothing written"],
   ];
   legend.forEach(([label, words, isMet, tip], i) => {
-    const x = RX + i * 25;
-    dayCell(pc, x, BY + 99, words, goal, isMet);
-    pc.small(label, x + 4, BY + 98);
-    if (ui.hover === `legend-${i}`) pc.dither(x, BY + 104, 22, 1);
-    ui.tip(`legend-${i}`, x - 1, BY + 96, 24, 9, tip);
+    const x = RX + i * 71, y = 324;
+    dayCell(pc, x, y + 1, words, goal, isMet);
+    const w = ui.t(label, x + 12, y);
+    if (ui.hover === `legend-${i}`) pc.rect(x, y + 13, w + 12, 1);
+    ui.tip(`legend-${i}`, x - 2, y - 3, w + 16, 16, tip);
   });
 }
 
@@ -716,29 +748,26 @@ function streakRuns(goalDays: string[]): Run[] {
 
 function streaksPage(ui: Ui, s: Stats | null): void {
   const pc = ui.pc;
-  ui.title("STREAKS", "DAYS IN A ROW WITH THE DAILY GOAL MET");
+  const top = ui.title("Days in a row with the daily goal met");
   const streak = s?.streak ?? 0;
-  pc.small("CURRENT", LX, BY + 18);
-  const w = bigText(pc, String(streak), LX, BY + 25);
-  pc.small(streak === 1 ? "DAY" : "DAYS", LX + w + 4, BY + 34);
-  ui.tip("streak-now", LX - 1, BY + 17, w + 24, 24, `${plural(streak, "DAY")} IN A ROW. MEET TODAY'S GOAL TO ADD ONE`);
-  ui.line("streak-best", LX + 60, BY + 34, "BEST", String(s?.bestStreak ?? 0), `LONGEST STREAK EVER: ${plural(s?.bestStreak ?? 0, "DAY")}`, PW - 62);
+  ui.t("Current", LX, top);
+  bigCount(ui, "streak-now", LX, top + 18, streak, "day", `${plural(streak, "day")} in a row. Meet today's goal to add one`);
+  ui.line("streak-best", LX + 160, top + 38, "Best", plural(s?.bestStreak ?? 0, "day"), `Longest streak ever: ${plural(s?.bestStreak ?? 0, "day")}`, PW - 160);
 
-  pc.small("LONGEST STREAKS", LX, BY + 47);
-  pc.rect(LX, BY + 53, PW - 2, 1);
+  ui.heading("Longest streaks", LX, top + 66);
   const todayKey = s?.todayKey ?? "";
   const runs = streakRuns(s?.goalDays ?? []);
-  const top = [...runs].sort((a, b) => b.len - a.len || (a.end < b.end ? 1 : -1)).slice(0, 6);
-  if (top.length === 0) ui.para("NONE YET. MEET YOUR DAILY GOAL TO START ONE.", LX, BY + 57);
-  top.forEach((r, i) => {
+  const best = [...runs].sort((a, b) => b.len - a.len || (a.end < b.end ? 1 : -1)).slice(0, 8);
+  if (best.length === 0) ui.para("None yet. Meet your daily goal to start one.", LX, top + 90);
+  best.forEach((r, i) => {
     const running = !!todayKey && (r.end === todayKey || r.end === addDays(todayKey, -1));
     const span = r.len === 1 ? shortDate(r.start) : `${shortDate(r.start)} - ${shortDate(r.end)}`;
-    ui.line(`run-${i}`, LX, BY + 57 + i * 8, span, plural(r.len, "DAY"),
-      `${longDate(r.start)} TO ${longDate(r.end)}${running ? ", STILL GOING" : ""}`);
+    ui.line(`run-${i}`, LX, top + 90 + i * ROW, span, plural(r.len, "day"),
+      `${longDate(r.start)} to ${longDate(r.end)}${running ? ", still going" : ""}`);
   });
 
   // Right page: how often the goal is met on each weekday (since the first day you wrote)
-  ui.heading("GOAL BY WEEKDAY", RX, BY + 4, "HOW OFTEN YOU MEET THE GOAL ON EACH DAY OF THE WEEK");
+  ui.heading("Goal by weekday", RX, RT, "How often you meet the goal on each day of the week");
   const dayKeys = Object.keys(s?.days ?? {}).sort();
   const goals = goalSet(s);
   const seen = Array(7).fill(0), hit = Array(7).fill(0);
@@ -752,33 +781,31 @@ function streaksPage(ui: Ui, s: Stats | null): void {
     }
   }
   [1, 2, 3, 4, 5, 6, 0].forEach((d, i) => {
-    const y = BY + 15 + i * 9;
+    const y = RC + 4 + i * 22;
     const rate = seen[d] ? hit[d] / seen[d] : 0;
-    pc.small(DOW[d], RX, y);
-    pc.rect(RX + 16, y, 60, 5);
-    pc.rect(RX + 17, y + 1, 58, 3, 0);
-    pc.rect(RX + 17, y + 1, Math.round(58 * rate), 3);
-    pc.small(seen[d] ? `${Math.round(rate * 100)}%` : "-", RX + PW - 2, y, "right");
-    if (ui.hover === `wd-${d}`) pc.dither(RX, y + 6, PW - 2, 1);
-    ui.tip(`wd-${d}`, RX - 1, y - 1, PW, 8, `${DOW_LONG[d]}: GOAL MET ${hit[d]} OF ${seen[d]} TIMES`);
+    ui.t(DOW[d], RX, y);
+    bar(pc, RX + 44, y, 180, 10, rate);
+    ui.t(seen[d] ? `${Math.round(rate * 100)}%` : "-", RX + PW, y, "right");
+    if (ui.hover === `wd-${d}`) pc.rect(RX, y + 14, PW, 1);
+    ui.tip(`wd-${d}`, RX - 2, y - 4, PW + 4, 20, `${DOW_LONG[d]}: goal met ${hit[d]} of ${seen[d]} times`);
   });
   const allSeen = seen.reduce((a, b) => a + b, 0), allHit = hit.reduce((a, b) => a + b, 0);
-  ui.line("goal-days", RX, BY + 82, "GOAL DAYS", fmt(goals.size), "DAYS THE GOAL WAS MET, EVER");
-  ui.line("goal-rate", RX, BY + 91, "GOAL RATE", allSeen ? pct(allHit, allSeen) : "-", "SHARE OF DAYS WITH THE GOAL MET SINCE YOU STARTED");
+  ui.line("goal-days", RX, RC + 4 + 7 * 22 + 12, "Goal days", fmt(goals.size), "Days the goal was met, ever");
+  ui.line("goal-rate", RX, RC + 4 + 7 * 22 + 12 + 20, "Goal rate", allSeen ? pct(allHit, allSeen) : "-", "Share of days with the goal met since you started");
 }
 
 // One row per keyboard row: [x offset, [scan code, width]...]. ISO layout, main block only.
 const span = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
-const KEY = 13, GAP = 1;
+const KEY = 34, GAP = 2;
 const keyRow = (codes: number[]) => codes.map((c): [number, number] => [c, KEY]);
 const KEY_ROWS: [number, [number, number][]][] = [
-  [0, [...keyRow([0x29, ...span(0x02, 0x0d)]), [0x0e, 27]]],
-  [0, [[0x0f, 20], ...keyRow(span(0x10, 0x1b)), [0x1c, 20]]],
-  [24, keyRow([...span(0x1e, 0x28), 0x2b])],
-  [17, keyRow([0x56, ...span(0x2c, 0x35)])],
-  [56, [[0x39, 97]]],
+  [0, [...keyRow([0x29, ...span(0x02, 0x0d)]), [0x0e, 70]]],
+  [0, [[0x0f, 52], ...keyRow(span(0x10, 0x1b)), [0x1c, 52]]],
+  [62, keyRow([...span(0x1e, 0x28), 0x2b])],
+  [44, keyRow([0x56, ...span(0x2c, 0x35)])],
+  [146, [[0x39, 252]]],
 ];
-const SHORT_LABEL: Record<string, string> = { BACKSPACE: "<", TAB: "TAB", ENTER: "ENT", SPACE: "SPACE" };
+const SHORT_LABEL: Record<string, string> = { BACKSPACE: "Back", TAB: "Tab", ENTER: "Enter", SPACE: "Space" };
 
 function keysPage(ui: Ui, s: Stats | null): void {
   const pc = ui.pc;
@@ -787,14 +814,14 @@ function keysPage(ui: Ui, s: Stats | null): void {
   const total = keys.reduce((a, k) => a + k.count, 0);
   const max = Math.max(1, ...keys.map((k) => k.count));
 
-  pc.text("KEYS", LX, BY + 5);
-  pc.rect(LX, BY + 13, 2 * PW + 8, 1);
-  pc.small(`${fmt(total)} PRESSES`, LX + 2 * PW + 8, BY + 6, "right");
-  ui.tip("keys-total", LX + 2 * PW - 50, BY + 4, 58, 8, "EVERY COUNTED KEY PRESS. SHORTCUTS AND HELD KEYS DON'T COUNT");
+  // The keyboard crosses the spine: one heading over both pages.
+  ui.t("How often you press each key", LX, LT);
+  ui.t(`${fmt(total)} presses`, RX + PW, LT, "right");
+  pc.rect(LX, LT + 14, RX + PW - LX, 1);
+  ui.tip("keys-total", RX + PW - 110, LT - 3, 112, 16, "Every counted key press. Shortcuts and held keys don't count");
 
-  // The keyboard crosses the spine: blank the paper behind it.
-  const x0 = LX + 1, y0 = BY + 19;
-  pc.rect(x0 - 2, y0 - 2, 213, 4 * (KEY + GAP) + 13, 0);
+  const x0 = LX + 14, y0 = C + 4;
+  pc.rect(x0 - 6, y0 - 4, 590, 4 * (KEY + GAP) + 24 + 8, 0);
   const drawn = new Set<number>();
   KEY_ROWS.forEach(([off, row], j) => {
     let x = x0 + off;
@@ -803,25 +830,25 @@ function keysPage(ui: Ui, s: Stats | null): void {
       const k = byCode.get(code);
       const count = k?.count ?? 0;
       const label = k?.label ?? "";
-      const h = j === 4 ? 9 : KEY;
+      const h = j === 4 ? 24 : KEY;
       drawn.add(code);
       const level = count === 0 ? 0 : count >= max * 0.5 ? 3 : count >= max * 0.2 ? 2 : 1;
       pc.box(x, y, w, h);
       if (level === 3) pc.rect(x + 1, y + 1, w - 2, h - 2);
       else if (level === 2) pc.dither(x + 1, y + 1, w - 2, h - 2);
-      else if (level === 1) for (let a = 2; a < w - 1; a += 3) for (let b = 2; b < h - 1; b += 3) pc.px(x + a, y + b);
+      else if (level === 1) for (let a = 3; a < w - 2; a += 4) for (let b = 3; b < h - 2; b += 4) pc.px(x + a, y + b);
       // Label on a clear patch so it stays readable over the shading
-      const text = SHORT_LABEL[label] ?? ([...label].length === 1 && hasGlyph(label, "small") ? label : "");
+      const text = SHORT_LABEL[label] ?? ([...label].length === 1 && (hasGlyph(label, "jersey") || hasGlyph(label)) ? label : "");
       if (text) {
-        const tw = textWidth(text, "small");
-        const tx = x + Math.floor((w - tw) / 2), ty = y + Math.floor((h - 5) / 2);
-        if (level > 0) pc.rect(tx - 1, ty - 1, tw + 2, 7, level === 3 ? 1 : 0);
-        pc.small(text, tx, ty, "left", level === 3 ? 0 : 1);
+        const tw = textWidth(text, "jersey");
+        const tx = x + Math.floor((w - tw) / 2), ty = y + Math.floor((h - 10) / 2);
+        if (level > 0) pc.rect(tx - 2, ty - 3, tw + 4, 16, level === 3 ? 1 : 0);
+        ui.t(text, tx, ty, "left", level === 3 ? 0 : 1);
       }
       const id = `key-${code}`;
       if (ui.hover === id) pc.invert(x, y, w, h);
-      const name = label || "THIS KEY";
-      ui.tip(id, x, y, w, h, count ? `${name}: ${plural(count, "PRESS", "PRESSES")}, ${pct(count, total)}` : `${name}: NOT PRESSED YET`);
+      const name = label || "This key";
+      ui.tip(id, x, y, w, h, count ? `${name}: ${plural(count, "press", "presses")}, ${pct(count, total)}` : `${name}: not pressed yet`);
       x += w + GAP;
     }
   });
@@ -830,16 +857,16 @@ function keysPage(ui: Ui, s: Stats | null): void {
   const top = [...keys].sort((a, b) => b.count - a.count)[0];
   const others = keys.filter((k) => !drawn.has(k.code) && k.count > 0).sort((a, b) => b.count - a.count);
   const otherTotal = others.reduce((a, k) => a + k.count, 0);
-  const y1 = BY + 92;
+  const y1 = 306;
   if (top && top.count) {
-    const shown = hasGlyph(top.label, "small") || top.label.length > 1 ? top.label : "?";
-    ui.line("keys-top", LX, y1, "MOST USED", `${shown} ${pct(top.count, total)}`, `${top.label}: ${plural(top.count, "PRESS", "PRESSES")}`);
+    const shown = hasGlyph(top.label, "jersey") || top.label.length > 1 ? top.label : "?";
+    ui.line("keys-top", LX, y1, "Most used", `${shown} ${pct(top.count, total)}`, `${top.label}: ${plural(top.count, "press", "presses")}`);
   }
-  ui.line("keys-other", RX, y1, "OTHER KEYS", fmt(otherTotal),
-    others.length ? `MOST USED: ${others.slice(0, 4).map((k) => `${k.label} ${fmt(k.count)}`).join(", ")}` : "ARROWS, DELETE AND OTHER KEYS NOT DRAWN ABOVE");
-  pc.small("ONLY TOTALS ARE KEPT.", LX, BY + 101);
-  ui.tip("keys-privacy", LX - 1, BY + 100, 90, 7, "ONLY A TOTAL PER KEY IS SAVED, NEVER WHAT YOU TYPE OR IN WHICH ORDER");
-  pc.small("HOVER A KEY FOR DETAILS.", RX, BY + 101);
+  ui.line("keys-other", RX, y1, "Other keys", fmt(otherTotal),
+    others.length ? `Most used: ${others.slice(0, 4).map((k) => `${k.label} ${fmt(k.count)}`).join(", ")}` : "Arrows, Delete and other keys not drawn above");
+  ui.t("Only totals are kept.", LX, 330);
+  ui.tip("keys-privacy", LX - 2, 327, 150, 16, "Only a total per key is saved, never what you type or in which order");
+  ui.t("Hover a key for details.", RX, 330);
 }
 
 // ---------------------------------------------------------------------------------- upgrades
@@ -848,78 +875,88 @@ function upgradesPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails, 
   const pc = ui.pc;
   const levels = snap.game.upgrades;
   const max = (u: Upgrade) => game.upgradeMax[UPGRADES.indexOf(u)];
-  ui.title("UPGRADES", "SPEND CROWNS ON BETTER TOOLS. EACH ONE ALSO FURNISHES THE ROOM");
+  const top = ui.title("Spend crowns on better tools. Each one also furnishes the room.");
   UPGRADES.forEach((u, i) => {
-    ui.row(`upgrade-${u}`, LX, BY + 18 + i * 8, UPGRADE_INFO[u].short, `LV ${levels[u]}`, st.upgrade === u, false,
-      () => { st.upgrade = u; act.redraw(); }, `${UPGRADE_INFO[u].name}: LEVEL ${levels[u]} OF ${max(u)}`);
+    ui.row(`upgrade-${u}`, LX, top + i * ROW, UPGRADE_INFO[u].name, `Lv ${levels[u]}`, st.upgrade === u, false,
+      () => { st.upgrade = u; act.redraw(); }, `${UPGRADE_INFO[u].name}: level ${levels[u]} of ${max(u)}`);
   });
-  pc.small("YOU HAVE", LX, BY + 80);
-  pc.crown(LX, BY + 88);
-  pc.text(fmt(snap.game.crowns), LX + 8, BY + 87);
-  ui.tip("have-crowns", LX - 1, BY + 79, PW, 18, `${fmt(snap.game.crowns)} CROWNS, EARNED BY WRITING`);
+  ui.t("You have", LX, 300);
+  pc.icon(ICON.crown, LX, 320);
+  ui.t(fmt(snap.game.crowns), LX + 16, 318, "left", 1, 2);
+  ui.tip("have-crowns", LX - 2, 297, PW, 46, `${fmt(snap.game.crowns)} crowns, earned by writing`);
 
   const u = st.upgrade;
   const info = UPGRADE_INFO[u];
   const level = levels[u];
-  let y = ui.para(info.name, RX, BY + 5);
-  pc.rect(RX, y, PW - 2, 1);
-  y = ui.para(info.text, RX, y + 4);
-  y += 3;
+  ui.t(info.name, RX, RT - 2, "left", 1, 2);
+  pc.rect(RX, RT + 22, PW, 1);
+  let y = ui.para(info.text, RX, RT + 32);
+  y += 8;
+  // One box per level, filled up to the current one.
+  ui.t("Level", RX, y);
+  const m = max(u);
+  const box = Math.min(14, Math.floor((PW - 56) / Math.max(1, m)));
+  for (let i = 0; i < m; i++) {
+    pc.box(RX + 56 + i * box, y, box - 3, box - 3);
+    if (i < level) pc.rect(RX + 58 + i * box, y + 2, box - 7, box - 7);
+  }
+  ui.tip("level-boxes", RX - 2, y - 3, PW, 18, `Level ${level} of ${m}`);
+  y += 28;
   if (u === "quill") {
     const [now, next] = game.crownsPerWord;
-    ui.line("quill-now", RX, y, "NOW", `${now.toFixed(3)} / WORD`, "CROWNS PER WORD AT THIS LEVEL");
-    if (level < max(u)) ui.line("quill-next", RX, y + 8, "NEXT", next.toFixed(3), "CROWNS PER WORD AFTER THE NEXT LEVEL");
+    ui.line("quill-now", RX, y, "Now", `${now.toFixed(3)} / word`, "Crowns per word at this level");
+    if (level < m) ui.line("quill-next", RX, y + 20, "Next", `${next.toFixed(3)} / word`, "Crowns per word after the next level");
   } else if (u === "insight") {
-    ui.line("insight-level", RX, y, "LEVEL", `${level} OF ${max(u)}`, "HIGHER INSIGHT MAKES BETTER GRADES MORE LIKELY");
+    ui.line("insight-level", RX, y, "Level", `${level} of ${m}`, "Higher insight makes better grades more likely");
   } else {
     const next = game.tiers.find((t) => t.capacity === level + 1);
-    ui.line("capacity-level", RX, y, "LEVEL", `${level} OF ${max(u)}`, "EACH LEVEL OPENS A BIGGER ASSIGNMENT");
-    if (next) ui.para(`NEXT: ${TIER_NAME[next.id]}`, RX, y + 8);
+    ui.line("capacity-level", RX, y, "Level", `${level} of ${m}`, "Each level opens a bigger assignment");
+    if (next) ui.line("capacity-next", RX, y + 20, "Opens next", TIER_NAME[next.id], `The next level opens ${TIER_NAME[next.id]}`);
   }
 
   const cost = game.upgradeCosts[UPGRADES.indexOf(u)];
   if (cost === null) {
-    ui.button("buy", RX - 1, BY + 95, PW + 1, "MAX LEVEL", false, () => {}, `${info.name} IS FULLY UPGRADED`);
+    ui.button("buy", RX, BTN_Y, PW, "Max level", false, () => {}, `${info.name} is fully upgraded`);
   } else {
-    pc.small("COST", RX, BY + 84);
-    pc.crown(RX + 20, BY + 83);
-    pc.small(fmt(cost), RX + 27, BY + 84);
+    pc.icon(ICON.crown, RX, 326);
+    ui.t(`Cost ${fmt(cost)}`, RX + 16, 326);
     const can = snap.game.crowns >= cost;
-    ui.button("buy", RX - 1, BY + 95, PW + 1, can ? "BUY" : "NOT ENOUGH CROWNS", can, () => act.buyUpgrade(u),
-      can ? `BUY LEVEL ${level + 1} FOR ${fmt(cost)} CROWNS` : `${fmt(cost - snap.game.crowns)} MORE CROWNS NEEDED`);
+    ui.button("buy", RX, BTN_Y, PW, can ? "Buy" : "Not enough crowns", can, () => act.buyUpgrade(u),
+      can ? `Buy level ${level + 1} for ${fmt(cost)} crowns` : `${fmt(cost - snap.game.crowns)} more crowns needed`);
   }
 }
 
 function charactersPage(ui: Ui, st: BookState, snap: Snapshot, game: GameDetails, act: BookActions): void {
-  const pc = ui.pc;
   const unlocked = game.unlockedCharacters;
   const need = game.masteryForCharacter;
   const atDesk = snap.game.character;
-  ui.title("CHARACTERS", "STUDENTS WHO CAN JOIN YOU");
+  const top = ui.title("Students who can join you");
   CHARACTERS.forEach((c, i) => {
     const open = unlocked.includes(c.id);
-    ui.row(`char-${c.id}`, LX, BY + 18 + i * 8, c.short, c.id === atDesk ? "AT DESK" : "", st.character === i, !open,
+    ui.row(`char-${c.id}`, LX, top + i * ROW, c.short, c.id === atDesk ? "At the desk" : "", st.character === i, !open,
       () => { st.character = i; act.redraw(); },
-      open ? `${c.name}: UNLOCKED` : `${c.name}: ${need} ESSAYS OR BIGGER IN ${SUBJECT_NAME(c.subject!)}`);
+      open ? `${c.name}: unlocked` : `${c.name}: ${need} essays or bigger in ${SUBJECT_NAME(c.subject!)}`);
   });
 
   const c = CHARACTERS[st.character];
-  let y = ui.para(c.name, RX, BY + 5);
-  pc.rect(RX, y, PW - 2, 1);
-  y += 4;
+  // The full name, big when it fits.
+  const big = textWidth(c.name, "jersey") * 2 <= PW;
+  ui.t(c.name, RX, big ? RT - 2 : RT + 6, "left", 1, big ? 2 : 1);
+  ui.pc.rect(RX, RT + 22, PW, 1);
+  let y = RT + 34;
   if (c.id === atDesk) {
-    ui.button("char-use", RX - 1, BY + 95, PW + 1, "AT THE DESK", false, () => {}, `${c.short} IS WRITING WITH YOU NOW`);
+    ui.button("char-use", RX, BTN_Y, PW, "At the desk", false, () => {}, `${c.short} is writing with you now`);
   } else if (unlocked.includes(c.id)) {
-    ui.button("char-use", RX - 1, BY + 95, PW + 1, "SIT AT THE DESK", true, () => act.setCharacter(c.id), `LET ${c.short} WRITE WITH YOU`);
+    ui.button("char-use", RX, BTN_Y, PW, "Sit at the desk", true, () => act.setCharacter(c.id), `Let ${c.short} write with you`);
   }
   if (!c.subject) {
-    ui.para("THE STUDENT YOU START WITH.", RX, y);
+    ui.para("The student you start with.", RX, y);
     return;
   }
   const mastery = game.mastery.find(([subject]) => subject === c.subject)?.[1] ?? 0;
-  pc.small(SUBJECT_NAME(c.subject), RX, y);
-  y = ui.para(`FINISH ${need} ESSAYS OR BIGGER IN THIS SUBJECT.`, RX, y + 9);
-  pc.text(`${Math.min(mastery, need)} / ${need}`, RX, y + 3);
-  ui.tip("mastery", RX - 1, y + 2, 40, 9, `${plural(mastery, "ESSAY")} OR BIGGER FINISHED IN ${SUBJECT_NAME(c.subject)}`);
-  pc.small(unlocked.includes(c.id) ? "UNLOCKED" : "LOCKED", RX, y + 14);
+  ui.line("char-subject", RX, y, "Subject", SUBJECT_NAME(c.subject), `${c.short} studies ${SUBJECT_NAME(c.subject)}`);
+  y = ui.para(`Finish ${need} essays or bigger in this subject.`, RX, y + 24);
+  ui.t(`${Math.min(mastery, need)} / ${need}`, RX, y + 6, "left", 1, 3);
+  ui.tip("mastery", RX - 2, y + 3, 120, 36, `${plural(mastery, "essay")} or bigger finished in ${SUBJECT_NAME(c.subject)}`);
+  ui.t(unlocked.includes(c.id) ? "Unlocked" : "Locked", RX, y + 46);
 }

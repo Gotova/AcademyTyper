@@ -6,13 +6,13 @@ import type { Grade, Subject, Tier, Upgrade } from "./api";
 export const TIERS: Tier[] = ["lessonNotes", "homeworkScroll", "essay", "spellTreatise", "spellbook", "grimoire", "magnumOpus"];
 
 export const TIER_NAME: Record<Tier, string> = {
-  lessonNotes: "LESSON NOTES",
-  homeworkScroll: "HOMEWORK SCROLL",
-  essay: "ESSAY",
-  spellTreatise: "SPELL TREATISE",
-  spellbook: "SPELLBOOK",
-  grimoire: "GRIMOIRE",
-  magnumOpus: "MAGNUM OPUS",
+  lessonNotes: "Lesson notes",
+  homeworkScroll: "Homework scroll",
+  essay: "Essay",
+  spellTreatise: "Spell treatise",
+  spellbook: "Spellbook",
+  grimoire: "Grimoire",
+  magnumOpus: "Magnum opus",
 };
 
 export const SUBJECTS: Subject[] = [
@@ -20,21 +20,21 @@ export const SUBJECTS: Subject[] = [
   "evocation", "illusion", "necromancy", "sorcery", "transmutation",
 ];
 
-export const SUBJECT_NAME = (s: Subject) => s.toUpperCase();
+export const SUBJECT_NAME = (s: Subject) => s[0].toUpperCase() + s.slice(1);
 
 export const GRADE_NAME: Record<Grade, string> = {
-  passable: "PASSABLE",
-  good: "GOOD",
-  excellent: "EXCELLENT",
-  outstanding: "OUTSTANDING",
+  passable: "Passable",
+  good: "Good",
+  excellent: "Excellent",
+  outstanding: "Outstanding",
 };
 
 export const UPGRADES: Upgrade[] = ["quill", "insight", "capacity"];
 
 export const UPGRADE_INFO: Record<Upgrade, { short: string; name: string; text: string }> = {
-  quill: { short: "QUILL", name: "ENCHANTED QUILL", text: "MORE CROWNS FOR EVERY WORD YOU WRITE." },
-  insight: { short: "INSIGHT", name: "INSIGHT", text: "BETTER GRADES, SO BIGGER PAYOUTS." },
-  capacity: { short: "CAPACITY", name: "ARCANE CAPACITY", text: "UNLOCKS BIGGER ASSIGNMENTS." },
+  quill: { short: "Quill", name: "Enchanted quill", text: "More crowns for every word you write." },
+  insight: { short: "Insight", name: "Insight", text: "Better grades, so bigger payouts." },
+  capacity: { short: "Capacity", name: "Arcane capacity", text: "Unlocks bigger assignments." },
 };
 
 export interface CharacterInfo {
@@ -45,10 +45,10 @@ export interface CharacterInfo {
 }
 
 export const CHARACTERS: CharacterInfo[] = [
-  { id: "apprentice", short: "APPRENTICE", name: "THE APPRENTICE", subject: null },
-  { id: "aster", short: "ASTER", name: "ASTER LYSANDER VAELORIAN", subject: "sorcery" },
-  { id: "lilian", short: "LILIAN", name: "LILIAN VANCE", subject: "conjuration" },
-  { id: "oliv", short: "OLIV", name: "OLIV", subject: "evocation" },
-  { id: "bela", short: "BELA", name: "BELA GAN'KIBBREDA", subject: "alchemy" },
-  { id: "aman", short: "AMAN", name: "AMAN GAN'KIBBREDA", subject: "transmutation" },
+  { id: "apprentice", short: "Apprentice", name: "The Apprentice", subject: null },
+  { id: "aster", short: "Aster", name: "Aster Lysander Vaelorian", subject: "sorcery" },
+  { id: "lilian", short: "Lilian", name: "Lilian Vance", subject: "conjuration" },
+  { id: "oliv", short: "Oliv", name: "Oliv", subject: "evocation" },
+  { id: "bela", short: "Bela", name: "Bela Gan'Kibbreda", subject: "alchemy" },
+  { id: "aman", short: "Aman", name: "Aman Gan'Kibbreda", subject: "transmutation" },
 ];

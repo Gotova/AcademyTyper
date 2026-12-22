@@ -372,10 +372,8 @@ The settings have their own window (since 2026-12-07; too much for the small pix
 **sliders** button in full mode's top bar (draft B2) or the tray's "Settings…". The whole window is in **Jersey 10**
 (draft P) and follows the Sovereign Gate's language (German by default, English), unlike the rest of AcademyTyper.
 
-- **Sovereign Gate preview** at the top, behind a switch (off by default): exactly what the board would show, with
-  buttons for Automatic, Clock, Calendar, AcademyTyper and Music, and a smaller row for the board's status screens
-  (new, no app, setup, connecting, update). Music on the PC is only followed while this window is open with the
-  preview on (only the preview uses it until the board exists).
+- **Sovereign Gate preview** at the top, always on (2026-12-22: no switch and no view buttons): exactly what the
+  board shows now. Music on the PC is followed while this window is open or a display is connected.
 - Every section has a **red reset button with a bin icon** right of its heading; it resets that section. Resets and
   deletes share one "click twice" rule: the first click arms the button for 4 s and says so, a second click does it.
 - Each section redraws on its own, so nothing typed in another section is lost.
@@ -385,8 +383,10 @@ Sections:
   default). The hotkey (Ctrl+Alt+W, fixed) is shown as a note.
 - **Profile:** the nickname the display greets with, and the profiles on the display (each keeps its own progress
   there, see SOVEREIGN_GATE.md 3.5): a click picks this PC's, "+ New profile" adds one. The list is this PC's and
-  the plugged-in display's together; only profiles the display doesn't keep have an x to remove them.
-- **Sovereign Gate:** preview switch · language (Deutsch / English) · night times (default 21:00 to 07:00: sleeping
+  the plugged-in display's together. Every profile but this PC's own has a bin (click twice): it leaves this
+  PC's list and, with its progress, the display (2026-12-22, `ToBoard::DeleteProfile`). A PC still using that
+  nickname would bring it back with its next sync.
+- **Sovereign Gate:** language (Deutsch / English) · night times (default 21:00 to 07:00: sleeping
   character, moon instead of sun) · goal markers in the calendar.
 - **Wi-Fi:** a dropdown of nearby networks scanned by the PC (5 GHz-only networks are greyed out: the display can't
   use them), "Other network" to type a name, a password field, and a button that takes over this PC's network

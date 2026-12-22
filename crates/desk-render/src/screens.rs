@@ -750,3 +750,20 @@ mod view_tests {
         assert!((383..400).all(|x| (170..200).all(|y| !f.get(x, y))));
     }
 }
+
+/// A short note over the current screen (two lines in a framed box in the middle), e.g. BOOT
+/// pressed while a ritual runs.
+pub fn notice(before: &Frame, lines: (&str, &str)) -> Frame {
+    let mut f = before.clone();
+    let gap = 8;
+    let text_w = TITLE.width(lines.0).max(TITLE.width(lines.1));
+    let (w, h) = (text_w + 40, TITLE.cap() * 2 + gap + TITLE.above() * 2 + 32);
+    let (x, y) = ((WIDTH - w) / 2, (crate::frame::HEIGHT - h) / 2);
+    f.rect(x - 4, y - 4, w + 8, h + 8, false);
+    f.frame(x, y, w, h);
+    f.frame(x + 2, y + 2, w - 4, h - 4);
+    let top = y + 16 + TITLE.above();
+    TITLE.draw_centered(&mut f, lines.0, WIDTH / 2, top, true);
+    TITLE.draw_centered(&mut f, lines.1, WIDTH / 2, top + TITLE.cap() + gap + TITLE.above(), true);
+    f
+}

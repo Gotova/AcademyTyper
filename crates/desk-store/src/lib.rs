@@ -122,6 +122,13 @@ impl Config {
         self.homes[i] = Some(profile.into());
         Some(i)
     }
+
+    /// Gives up `profile`'s home; returns which one it was (None: it had none).
+    pub fn free_home(&mut self, profile: &str) -> Option<usize> {
+        let i = self.home_of(profile)?;
+        self.homes[i] = None;
+        Some(i)
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -193,6 +200,15 @@ impl<F: Flash> Store<F> {
             self.flash.erase(base, SECTOR)?;
             self.flash.erase(base + slot, SECTOR)?;
         }
+        Ok(())
+    }
+
+    /// Forgets the progress in home `home` (a deleted profile), like [`Store::erase_all`] does:
+    /// only the slot headers are erased.
+    pub fn erase_home(&mut self, home: usize) -> Result<(), Error<F::Error>> {
+        let base = self.home_base(home)?;
+        self.flash.erase(base, SECTOR)?;
+        self.flash.erase(base + HOME_SLOT, SECTOR)?;
         Ok(())
     }
 

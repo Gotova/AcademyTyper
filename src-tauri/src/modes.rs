@@ -3,10 +3,11 @@
 
 use crate::state::{Mode, Shared};
 use crate::winutil;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::Duration;
-use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
 
 pub const FULL: &str = "full";
 pub const MINI: &str = "mini";
@@ -47,6 +48,26 @@ pub fn window_builder<'a>(app: &'a AppHandle, label: &str) -> WebviewWindowBuild
 
 pub fn request_mode(app: &AppHandle, mode: Mode) {
     on_window_thread(app, move |app| apply_mode(app, mode, true));
+}
+
+/// The spellbook was asked for (BOOT on the Sovereign Gate) and the full window hasn't taken it
+/// yet: a window that is still starting picks it up with `take_spellbook_request`.
+static SPELLBOOK_WANTED: AtomicBool = AtomicBool::new(false);
+
+/// Opens the spellbook: full mode (which keeps it) with the book open.
+pub fn open_spellbook(app: &AppHandle) {
+    SPELLBOOK_WANTED.store(true, Ordering::Relaxed);
+    on_window_thread(app, |app| {
+        apply_mode(app, Mode::Full, true);
+        // An open full window hears it now; a new one asks when it starts.
+        let _ = app.emit_to(FULL, "openSpellbook", ());
+    });
+}
+
+/// Whether the spellbook was asked for since the full window last looked (and forgets it).
+#[tauri::command]
+pub fn take_spellbook_request() -> bool {
+    SPELLBOOK_WANTED.swap(false, Ordering::Relaxed)
 }
 
 /// Tray mode because a Sovereign Gate is plugged in at start: the saved mode stays what the user

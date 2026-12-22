@@ -135,6 +135,22 @@ impl<'d> Keep<'d> {
         }
     }
 
+    /// Forgets a profile and its progress (settings → delete profile). False if the flash
+    /// couldn't be changed.
+    pub fn forget(&mut self, profile: &str) -> bool {
+        self.profiles.retain(|(name, _, _)| name != profile);
+        let Some(home) = self.config.free_home(profile) else { return true };
+        info!("forgetting profile {profile}");
+        let erased = match self.store.as_mut().map(|s| s.erase_home(home)) {
+            Some(Err(e)) => {
+                warn!("erasing {profile}'s progress failed: {e:?}");
+                false
+            }
+            _ => true,
+        };
+        self.save_config() && erased
+    }
+
     /// Forgets everything and becomes a new board with `new_id`.
     pub fn reset(&mut self, new_id: u64) -> bool {
         self.profiles.clear();

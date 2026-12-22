@@ -54,6 +54,7 @@ fn kind(m: &ToBoard) -> &'static str {
         ToBoard::UpdateChunk { .. } => "update-part",
         ToBoard::UpdateFinish => "update-finish",
         ToBoard::GetProfiles => "get-profiles",
+        ToBoard::DeleteProfile(_) => "delete-profile",
     }
 }
 
@@ -149,6 +150,10 @@ impl Board {
             },
             ToBoard::IdleScreen(_) | ToBoard::Ping => FromBoard::Ack { seq },
             ToBoard::GetProfiles => FromBoard::Profiles(self.profiles.iter().map(|(name, p)| ProfileInfo { name: name.clone(), words: p.lifetime() }).collect()),
+            ToBoard::DeleteProfile(name) => {
+                self.profiles.remove(&name);
+                FromBoard::Ack { seq }
+            }
         };
         self.say(&answer);
     }
@@ -361,9 +366,10 @@ fn key_presses_and_room_climate_arrive() {
     let mut b = Board::new();
     let mut link = open(&mut b);
     board(&mut link).say(&FromBoard::Key(Press::Short));
+    board(&mut link).say(&FromBoard::Boot(Press::Long));
     board(&mut link).say(&FromBoard::Climate { centi_celsius: 2150, permille_humidity: 455 });
     let events = link.poll().unwrap();
-    assert_eq!(events, [Event::Key(Press::Short), Event::Climate { centi_celsius: 2150, permille_humidity: 455 }]);
+    assert_eq!(events, [Event::Key(Press::Short), Event::Boot(Press::Long), Event::Climate { centi_celsius: 2150, permille_humidity: 455 }]);
 }
 
 #[test]

@@ -64,6 +64,9 @@ pub enum ToBoard {
     /// Which profiles the board keeps ([`FromBoard::Profiles`]), so a new PC can offer them in
     /// its setup instead of asking for a nickname. Older firmware skips it and never answers.
     GetProfiles,
+    /// Forget a profile and its progress (settings → delete profile). Older firmware skips it and
+    /// never answers.
+    DeleteProfile(String),
 }
 
 /// The screen shown when nobody types.
@@ -100,6 +103,8 @@ pub enum FromBoard {
     Battery { percent: Option<u8>, charging: bool },
     /// The profiles the board keeps (answer to [`ToBoard::GetProfiles`]).
     Profiles(Vec<ProfileInfo>),
+    /// The BOOT button (after start-up a free button). Last, so older apps skip it as an unknown packet.
+    Boot(Press),
 }
 
 /// A profile on the board, as the setup on a new PC offers it ("Are you Alex? 12,345 words").

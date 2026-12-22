@@ -75,7 +75,6 @@ pub fn reset_settings(app: AppHandle, section: String) -> Result<(), String> {
             "writing" => crate::SettingsPatch::defaults().apply(&mut core.data.settings)?,
             "profile" => (d.nickname, d.profiles) = (fresh.nickname, fresh.profiles),
             "desk" => {
-                d.show_preview = fresh.show_preview;
                 d.language = fresh.language;
                 d.night_from = fresh.night_from;
                 d.night_to = fresh.night_to;

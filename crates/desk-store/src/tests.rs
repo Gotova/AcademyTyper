@@ -199,6 +199,21 @@ fn homes_are_claimed_once_per_profile() {
     assert_eq!(c.claim_home("Lilian", 2), Some(0));
     assert_eq!(c.claim_home("Third", 2), None);
     assert_eq!(c.home_of("Mara"), Some(1));
+    assert_eq!(c.free_home("Lilian"), Some(0));
+    assert_eq!(c.free_home("Lilian"), None);
+    assert_eq!(c.claim_home("Third", 2), Some(0), "a freed home is taken again");
+}
+
+#[test]
+fn a_deleted_home_forgets_only_its_profile() {
+    let mut flash = RamFlash::new();
+    let mut store = Store::new(&mut flash, AREA);
+    store.save_progress(0, "Lilian", &progress(300)).unwrap();
+    store.save_progress(0, "Lilian", &progress(400)).unwrap();
+    store.save_progress(1, "Mara", &progress(50)).unwrap();
+    store.erase_home(0).unwrap();
+    assert_eq!(store.load_progress(0), Ok(None));
+    assert_eq!(store.load_progress(1), Ok(Some(("Mara".into(), progress(50)))));
 }
 
 #[test]

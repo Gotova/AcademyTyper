@@ -53,8 +53,6 @@ pub struct DeskSettings {
     /// Every nickname known on the display (each keeps its own progress there); the nickname
     /// above is this PC's.
     pub profiles: Vec<String>,
-    /// Show the display preview at the top of the settings window.
-    pub show_preview: bool,
     /// What the display shows when nobody types: "clock" (default) or "calendar".
     pub idle_screen: String,
 }
@@ -85,7 +83,6 @@ impl Default for DeskSettings {
             night_from: rules::NIGHT_FROM.into(),
             night_to: rules::NIGHT_TO.into(),
             profiles: Vec::new(),
-            show_preview: false,
             idle_screen: "clock".into(),
         }
     }
@@ -167,6 +164,8 @@ pub struct Cache {
     shown: Option<(Screen, Screen)>,
     /// A ritual just completed: its shockwave and numbers show until they are done (or KEY).
     ritual_done: Option<RitualDone>,
+    /// BOOT was pressed during a ritual: "not possible" shows over the screen since then.
+    busy_note: Option<Instant>,
     /// A new rank was reached: its animation and card show until they are done (or KEY).
     rank_up: Option<RankUp>,
     /// Which rank's animation the preview plays (None: the current rank's).
@@ -235,7 +234,7 @@ pub fn start(app: &AppHandle) {
         loop {
             std::thread::sleep(Duration::from_secs(2));
             // Followed only while something shows it: the preview or a plugged-in display.
-            let preview = handle.state::<Shared>().lock().unwrap().data.desk.show_preview && handle.get_webview_window(crate::settings::LABEL).is_some();
+            let preview = handle.get_webview_window(crate::settings::LABEL).is_some();
             let wanted = preview || cache.lock().unwrap().board.is_some();
             let now = if wanted { music::now_playing() } else { None };
             let key = |m: &music::NowPlaying| (m.title.clone(), m.artist.clone());
@@ -380,6 +379,10 @@ pub fn render(app: &AppHandle, view: View) -> Frame {
         View::Auto => {
             if let Some(frame) = ritual_end_frame(&cache).or_else(|| rank_up_frame(&cache)) {
                 return frame;
+            }
+            if busy_note_on(&cache) {
+                // The academy view is the ritual's focus screen while one runs.
+                return desk_render::screens::notice(&render(app, View::Academy), lang.texts().ritual_busy);
             }
         }
         View::RankUp => {
@@ -527,6 +530,24 @@ pub fn animating(cache: &SharedCache) -> bool {
     let wave = c.ritual_done.as_ref().is_some_and(|d| d.at.elapsed().as_millis() < ritual::SHOCKWAVE_MS as u128);
     let rank = c.rank_up.as_ref().is_some_and(|r| r.at.is_none_or(|at| at.elapsed().as_millis() < rankup::timing(r.level, r.why).animation_ms as u128));
     wave || rank
+}
+
+/// How long the "not possible during a ritual" note stays.
+const BUSY_NOTE: Duration = Duration::from_secs(3);
+
+/// BOOT was pressed during a ritual: the display says it can't start another one.
+pub fn show_busy_note(cache: &SharedCache) {
+    cache.lock().unwrap().busy_note = Some(Instant::now());
+}
+
+/// Whether the "not possible" note shows now (and forgets it after).
+fn busy_note_on(cache: &SharedCache) -> bool {
+    let mut c = cache.lock().unwrap();
+    let on = c.busy_note.is_some_and(|at| at.elapsed() < BUSY_NOTE);
+    if !on {
+        c.busy_note = None;
+    }
+    on
 }
 
 /// KEY on the display: closes a completed ritual's numbers, else a new rank's card. Returns

@@ -40,11 +40,13 @@ enum Command {
     Wifi(SyncSender<Result<(), String>>),
     /// Make the display forget Wi-Fi, calendars and profiles.
     Reset(SyncSender<Result<(), String>>),
+    /// Make the display forget one profile and its progress.
+    DeleteProfile(String, SyncSender<Result<(), String>>),
 }
 
 impl Command {
     fn reply(self, answer: Result<(), String>) {
-        let (Command::Wifi(tx) | Command::Reset(tx)) = self;
+        let (Command::Wifi(tx) | Command::Reset(tx) | Command::DeleteProfile(_, tx)) = self;
         let _ = tx.send(answer);
     }
 }
@@ -220,6 +222,13 @@ fn run<P: Read + Write>(app: &AppHandle, port: &str, mut link: Link<P>, commands
                         }
                         let _ = tx.send(answer);
                     }
+                    Command::DeleteProfile(name, tx) => {
+                        let answer = link.request(&ToBoard::DeleteProfile(name))?;
+                        if answer.is_ok() {
+                            link.ask_profiles(true)?;
+                        }
+                        let _ = tx.send(answer);
+                    }
                 }
             }
             // The shockwave at the end of a ritual needs frames more often.
@@ -288,6 +297,22 @@ fn handle(app: &AppHandle, cache: &SharedCache, port: &str, event: Event) -> boo
             return true;
         }
         Event::Key(Press::Long) => {}
+        Event::Boot(press) => {
+            // During a ritual BOOT does nothing; the display says so for a moment.
+            if app.state::<Shared>().lock().unwrap().data.ritual.is_some() {
+                super::show_busy_note(cache);
+                return true;
+            }
+            match press {
+                Press::Short => crate::modes::open_spellbook(app),
+                Press::Long => {
+                    if let Err(err) = crate::change(app, |c| Ok(c.data.game().start_ritual(crate::game::unix_now())?)) {
+                        eprintln!("Sovereign Gate: BOOT could not start a ritual: {err}");
+                    }
+                }
+            }
+            return true;
+        }
         Event::Charging(charging) => cache.lock().unwrap().charging = charging,
         Event::Climate { centi_celsius, permille_humidity } => {
             cache.lock().unwrap().climate = Some(((centi_celsius as i32 + 5) / 10, (permille_humidity / 10).min(100) as u8));
@@ -425,7 +450,7 @@ pub fn desk_link_status(cache: State<'_, SharedCache>) -> Option<LinkStatus> {
 }
 
 /// Asks the thread holding the port and waits for its answer.
-async fn ask(app: AppHandle, make: fn(SyncSender<Result<(), String>>) -> Command) -> Result<(), String> {
+async fn ask(app: AppHandle, make: impl FnOnce(SyncSender<Result<(), String>>) -> Command) -> Result<(), String> {
     let (tx, rx) = mpsc::sync_channel(1);
     app.state::<Commands>().0.lock().unwrap().send(make(tx)).map_err(|_| "not-connected")?;
     crate::blocking(move || rx.recv_timeout(Duration::from_secs(15)).unwrap_or_else(|_| Err("no-answer".into()))).await?
@@ -441,6 +466,12 @@ pub async fn desk_send_wifi(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub async fn desk_reset_board(app: AppHandle) -> Result<(), String> {
     ask(app, Command::Reset).await
+}
+
+/// Deletes a profile and its progress on the display (this PC's list is the settings' business).
+#[tauri::command]
+pub async fn desk_delete_profile(app: AppHandle, name: String) -> Result<(), String> {
+    ask(app, |tx| Command::DeleteProfile(name, tx)).await
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 // Full mode: the room scene, a switchable progress footer and the spellbook menu.
 
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
   type Finished, type GameDetails, type RitualInfo, type Snapshot, type Stats, buyUpgrade, debugEnv, fmt, getGame, getSnapshot,
   getRituals, getStats, abandonRitual, onAssignmentFinished, onRitualEnded, onStats, setCharacter, setLocation, setMode,
@@ -488,6 +489,14 @@ export async function startFull(root: HTMLElement): Promise<void> {
     const after = pc.getInk();
     ritualEnd = { at: performance.now(), before, after };
   }
+
+  // BOOT on the Sovereign Gate asks for the spellbook (this window may have opened for it).
+  const takeSpellbookRequest = () =>
+    void invoke<boolean>("take_spellbook_request").then((wanted) => {
+      if (wanted && !bookOpen) openBook();
+    });
+  await listen("openSpellbook", takeSpellbookRequest);
+  takeSpellbookRequest();
 
   tick();
   void debugEnv("page").then((p) => p && openBook(p as BookState["page"]));

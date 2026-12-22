@@ -6,7 +6,7 @@
 //! - talks the `desk_link` protocol over the board's own USB serial port: shows Frame / Rows, sends
 //!   Screenshots, keeps settings, time zone, Wi-Fi networks, pairing and every profile's progress
 //!   on its flash (`firmware::keep`), sets the clock chip, forgets everything on Reset;
-//! - reports the KEY button (short / long press) and the room climate every 30 s.
+//! - reports the KEY and BOOT buttons (short / long press) and the room climate every 30 s.
 //!
 //! - joins the stored Wi-Fi networks (`firmware::wifi`) and sets the clock chip from a time server.
 //!
@@ -56,7 +56,7 @@ use desk_render::{Appointment, Screen};
 esp_bootloader_esp_idf::esp_app_desc!();
 
 const FIRMWARE_VERSION: &str = env!("CARGO_PKG_VERSION");
-/// Held longer than this, KEY counts as a long press.
+/// Held longer than this, KEY or BOOT counts as a long press.
 const LONG_PRESS: Duration = Duration::from_millis(700);
 /// How often the room climate goes to the app.
 const CLIMATE_EVERY: Duration = Duration::from_secs(30);
@@ -67,8 +67,8 @@ const APP_GONE_SLOW: Duration = Duration::from_secs(3 * 60);
 /// Progress answers are cut into pieces of at most this size (like the app's).
 const PROGRESS_PIECE: usize = 12 * 1024;
 
-/// KEY presses, from the button task to the USB task.
-static KEYS: Channel<CriticalSectionRawMutex, Press, 4> = Channel::new();
+/// KEY and BOOT presses (true: BOOT), from the button tasks to the USB task.
+static KEYS: Channel<CriticalSectionRawMutex, (bool, Press), 4> = Channel::new();
 
 /// Everything the messages from the app act on.
 struct Board<'d> {
@@ -196,7 +196,11 @@ async fn main(spawner: Spawner) -> ! {
     board.own = board.idle();
 
     let key = Input::new(peripherals.GPIO18, InputConfig::default().with_pull(Pull::Up));
-    spawner.spawn(key_task(key).expect("key task"));
+    spawner.spawn(key_task(key, false).expect("key task"));
+    // BOOT (GPIO 0) only matters at reset; afterwards it is a free button: the app opens the
+    // spellbook (short) or starts a ritual (long). Without an app it does nothing.
+    let boot = Input::new(peripherals.GPIO0, InputConfig::default().with_pull(Pull::Up));
+    spawner.spawn(key_task(boot, true).expect("boot task"));
 
     // D+ is GPIO 20, D- is GPIO 19.
     let usb = UsbSerialJtag::new(peripherals.USB_DEVICE, peripherals.GPIO20, peripherals.GPIO19, Default::default())
@@ -244,7 +248,11 @@ async fn main(spawner: Spawner) -> ! {
                 }
             }
             Either4::Second(Err(_)) => Timer::after(Duration::from_millis(10)).await,
-            Either4::Third(press) => {
+            Either4::Third((true, press)) => {
+                to_wifi(&FromBoard::Boot(press));
+                send(&mut tx, &mut sender, &FromBoard::Boot(press)).await
+            }
+            Either4::Third((false, press)) => {
                 // Without an app the board switches its own screens; the app gets the press anyway.
                 if press == Press::Short && !board.app_here() {
                     board.own = if board.own == Screen::Clock { Screen::Calendar } else { Screen::Clock };
@@ -443,6 +451,9 @@ impl Board<'_> {
             }
             ToBoard::GetProgress { profile } => return self.progress_answer(profile),
             ToBoard::GetProfiles => FromBoard::Profiles(self.keep.profiles()),
+            ToBoard::DeleteProfile(name) => {
+                if self.keep.forget(&name) { ack } else { refuse("storage") }
+            }
             ToBoard::Reset => {
                 info!("reset: forgetting everything");
                 let done = self.keep.reset(new_board_id());
@@ -614,9 +625,9 @@ fn hello_screen() -> Vec<u8> {
     status(&data).packed().to_vec()
 }
 
-/// KEY (GPIO 18, low while pressed): short or long press.
-#[embassy_executor::task]
-async fn key_task(mut key: Input<'static>) {
+/// KEY (GPIO 18) or BOOT (GPIO 0, `boot`), low while pressed: short or long press.
+#[embassy_executor::task(pool_size = 2)]
+async fn key_task(mut key: Input<'static>, boot: bool) {
     loop {
         key.wait_for_falling_edge().await;
         let down = Instant::now();
@@ -626,7 +637,7 @@ async fn key_task(mut key: Input<'static>) {
         }
         key.wait_for_rising_edge().await;
         let press = if down.elapsed() >= LONG_PRESS { Press::Long } else { Press::Short };
-        let _ = KEYS.try_send(press);
+        let _ = KEYS.try_send((boot, press));
     }
 }
 

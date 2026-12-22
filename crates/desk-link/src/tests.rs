@@ -49,6 +49,7 @@ fn all_to_board() -> Vec<ToBoard> {
         ToBoard::UpdateChunk { offset: 4096, bytes: vec![1, 2, 3] },
         ToBoard::UpdateFinish,
         ToBoard::GetProfiles,
+        ToBoard::DeleteProfile("Kim".into()),
     ]
 }
 
@@ -105,6 +106,7 @@ fn every_message_round_trips() {
         FromBoard::Secret([5; 32]),
         FromBoard::Battery { percent: Some(73), charging: true },
         FromBoard::Profiles(vec![ProfileInfo { name: "Alex".into(), words: 12_345 }, ProfileInfo { name: "Kim".into(), words: 0 }]),
+        FromBoard::Boot(Press::Short),
     ];
     for m in answers {
         let bytes = encode(9, &m);

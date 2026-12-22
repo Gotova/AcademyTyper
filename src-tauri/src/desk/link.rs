@@ -32,6 +32,8 @@ const PROGRESS_PIECE: usize = 12 * 1024;
 #[derive(Debug, PartialEq)]
 pub enum Event {
     Key(Press),
+    /// The BOOT button: short opens the spellbook, long starts a ritual.
+    Boot(Press),
     Climate { centi_celsius: i16, permille_humidity: u16 },
     /// The board's copy of a profile: merge it into the app's.
     Progress { profile: String, progress: Box<Progress> },
@@ -332,6 +334,7 @@ impl<P: Read + Write> Link<P> {
                 self.events.push_back(Event::Progress { profile, progress });
             }
             FromBoard::Key(press) => self.events.push_back(Event::Key(press)),
+            FromBoard::Boot(press) => self.events.push_back(Event::Boot(press)),
             FromBoard::Climate { centi_celsius, permille_humidity } => self.events.push_back(Event::Climate { centi_celsius, permille_humidity }),
             FromBoard::Screenshot(bits) => self.screenshot = Some(bits),
             FromBoard::Secret(secret) => self.secret = Some(secret),

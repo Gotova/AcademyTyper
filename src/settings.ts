@@ -34,7 +34,6 @@ interface DeskSettings {
   nightFrom: string;
   nightTo: string;
   profiles: string[];
-  showPreview: boolean;
   idleScreen: string;
 }
 
@@ -76,14 +75,11 @@ const DE = {
   autostart: "Mit Windows starten", hotkey: "Strg+Alt+W wechselt zwischen groß, klein und Tray. Doppelklick auf den kleinen Modus öffnet wieder das große Fenster.",
   profile: "Profil", nickname: "Spitzname", nicknameHint: "Damit begrüßt dich das Sovereign Gate.",
   profiles: "Profile auf dem Sovereign Gate", profilesHint: "Jeder Spitzname hat dort seinen eigenen Fortschritt. Klick wählt das Profil dieses PCs.",
-  newProfile: "+ Neues Profil", add: "Hinzufügen", removeProfile: "Profil entfernen",
+  newProfile: "+ Neues Profil", add: "Hinzufügen", deleteProfile: "Profil löschen (auch auf dem Sovereign Gate, mit Fortschritt)",
   areYou: "Bist du {name}?", thatsMe: "Das bin ich", someoneElse: "Jemand anderes", someoneElseHint: "Ein neues Profil mit eigenem Fortschritt.",
   newNickname: "Neuer Spitzname",
-  desk: "Sovereign Gate", showPreview: "Vorschau anzeigen", showPreviewHint: "Oben in diesem Fenster.",
+  desk: "Sovereign Gate",
   idleScreen: "Anzeige ohne Tippen", idleScreenHint: "Läuft Musik, zeigt es die. KEY wechselt jederzeit.", idleClock: "Uhr", idleCalendar: "Kalender",
-  viewAuto: "Automatisch", viewClock: "Uhr", viewCalendar: "Kalender", viewMusic: "Musik",
-  ritualScreens: "Ritual:", rtFocus: "Fokus", rtEnd: "Ende", rankScreens: "Aufstieg:",
-  statusScreens: "Status:", stHello: "Neu", stInstall: "Ohne App", stSetup: "Einrichtung", stConnecting: "Verbinde", stUpdate: "Update",
   language: "Sprache", languageHint: "Für das Sovereign Gate und diese Einstellungen.",
   night: "Nacht", nightHint: "Die Figur schläft, der Mond ersetzt die Sonne.", from: "von", to: "bis",
   goalDays: "Zieltage im Kalender markieren",
@@ -130,14 +126,11 @@ const EN: Texts = {
   autostart: "Start with Windows", hotkey: "Ctrl+Alt+W switches between full, small and tray. Double-click small mode to open the big window again.",
   profile: "Profile", nickname: "Nickname", nicknameHint: "The Sovereign Gate greets you with it.",
   profiles: "Profiles on the Sovereign Gate", profilesHint: "Each nickname keeps its own progress there. A click picks this PC's profile.",
-  newProfile: "+ New profile", add: "Add", removeProfile: "Remove profile",
+  newProfile: "+ New profile", add: "Add", deleteProfile: "Delete the profile (also on the Sovereign Gate, with its progress)",
   areYou: "Are you {name}?", thatsMe: "That's me", someoneElse: "Someone else", someoneElseHint: "A new profile with its own progress.",
   newNickname: "New nickname",
-  desk: "Sovereign Gate", showPreview: "Show the preview", showPreviewHint: "At the top of this window.",
+  desk: "Sovereign Gate",
   idleScreen: "When nobody types", idleScreenHint: "Music still shows while it plays. KEY switches any time.", idleClock: "Clock", idleCalendar: "Calendar",
-  viewAuto: "Automatic", viewClock: "Clock", viewCalendar: "Calendar", viewMusic: "Music",
-  ritualScreens: "Ritual:", rtFocus: "Focus", rtEnd: "End", rankScreens: "Rank up:",
-  statusScreens: "Status:", stHello: "New", stInstall: "No app", stSetup: "Setup", stConnecting: "Connecting", stUpdate: "Update",
   language: "Language", languageHint: "For the Sovereign Gate and these settings.",
   night: "Night", nightHint: "The character sleeps, the moon replaces the sun.", from: "from", to: "to",
   goalDays: "Mark goal days in the calendar",
@@ -256,8 +249,6 @@ html, body { background: var(--paper); color: var(--ink); overflow: auto; user-s
 #settings .stepline { font-size: 16px; opacity: .7; margin-bottom: 6px; }
 #settings .foot { display: flex; justify-content: space-between; align-items: center; border-top: 3px solid var(--ink); padding-top: 10px; margin-top: 4px; }
 #settings .foot button.on { padding: 2px 14px; }
-#settings .preview .ctrl.small { margin-top: 6px; font-size: 16px; }
-#settings .preview .ctrl.small button { font-size: 15px; padding: 1px 6px; }
 #settings .preview canvas { width: 600px; max-width: 100%; image-rendering: pixelated; border: 8px solid #2b2b2b; border-radius: 6px; display: block; margin: 0 auto 8px; }
 #settings .guide { margin: 6px 0 8px 18px; padding: 0; font-size: 18px; }
 #settings .danger { border-color: var(--red); color: var(--red); }
@@ -268,7 +259,9 @@ html, body { background: var(--paper); color: var(--ink); overflow: auto; user-s
 #settings .bin canvas { image-rendering: pixelated; width: 18px; height: 20px; }
 #settings .bin.armed { background: var(--paper); }
 #settings .bin .ask { position: absolute; right: 36px; white-space: nowrap; font: 16px "Jersey10", monospace; color: var(--red); }
-#settings .x { padding: 2px 6px; margin-left: -6px; border-left: 0; }
+#settings .prof { display: inline-flex; gap: 2px; align-items: center; position: relative; }
+#settings .prof > .ask { font: 16px "Jersey10", monospace; color: var(--red); margin-right: 4px; }
+#settings .prof .bin .ask { display: none; }
 #settings [hidden] { display: none !important; }
 `;
 
@@ -308,8 +301,6 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   let takeNote = "";
   let otherNetwork = false;
   let view: View = "auto";
-  // Which rank's animation the rank-up preview plays (1 = Mage ... 8 = Pinnacle mage).
-  let previewRank: number | null = null;
   let service = "Google";
   let places: Place[] | null = null;
   /** Why the last place search failed (not reached, a bad answer), if it did. */
@@ -323,6 +314,8 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   let armed: string | null = null;
   let armedTimer = 0;
   let resetNote = "";
+  /** What happened to the last profile deleted on the display (an error, if any). */
+  let profileNote = "";
   const version = await invoke<string>("app_version");
   /** Where the update is: not looked for yet, looking, none, a newer version, installing, or failed. */
   let update: { state: "idle" | "checking" | "none" | "installing" } | { state: "ready"; version: string } | { state: "failed"; error: string } = { state: "idle" };
@@ -331,7 +324,6 @@ export async function startSettings(root: HTMLElement): Promise<void> {
 
   const debugView = await debugEnv("desk");
   if (debugView) {
-    desk.showPreview = true;
     if (["clock", "calendar", "academy", "music", "hello", "install", "setup", "connecting", "update", "ritual", "ritualEnd", "rankUp"].includes(debugView)) view = debugView as View;
   }
 
@@ -392,20 +384,16 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   }
   /** A red bin button; armed (waiting for the second click) it says so next to it. */
   const bin = (key: string, tip: string) =>
-    `<button class="bin ${armed === key ? "armed" : ""}" data-confirm="${key}" title="${esc(tip)}">${armed === key ? `<span class="ask">${esc(key.startsWith("cal:") ? t().deleteAsk : t().binAsk)}</span>` : ""}</button>`;
+    `<button class="bin ${armed === key ? "armed" : ""}" data-confirm="${key}" title="${esc(tip)}">${armed === key ? `<span class="ask">${esc(key.startsWith("cal:") || key.startsWith("prof:") ? t().deleteAsk : t().binAsk)}</span>` : ""}</button>`;
   const row = (label: string, hint: string | null, ctrl: string, cls = "") =>
     `<div class="row ${cls}"><span class="label">${label}${hint ? `<span class="hint">${hint}</span>` : ""}</span><span class="ctrl">${ctrl}</span></div>`;
   const chip = (act: string, text: string, on: boolean) => `<button data-act="${act}" class="${on ? "on" : ""}">${esc(text)}</button>`;
   const problem = (msg: string) => `<div class="problem">${esc(msg)}</div>`;
 
   const build: Record<Section, (T: Texts) => string> = {
-    preview: (T) => {
-      if (!desk.showPreview) return "";
-      const views: [View, string][] = [["auto", T.viewAuto], ["clock", T.viewClock], ["calendar", T.viewCalendar], ["academy", "AcademyTyper"], ["music", T.viewMusic]];
-      const statuses: [View, string][] = [["hello", T.stHello], ["install", T.stInstall], ["setup", T.stSetup], ["connecting", T.stConnecting], ["update", T.stUpdate]];
-      const rituals: [View, string][] = [["ritual", T.rtFocus], ["ritualEnd", T.rtEnd]];
-      const chips = (list: [View, string][]) => list.map(([v, name]) => chip(`view:${v}`, name, v === view)).join("");
-      return `<div class="preview"><canvas width="${W}" height="${H}"></canvas><div class="ctrl" style="justify-content:center">${chips(views)}</div><div class="ctrl small" style="justify-content:center">${T.ritualScreens} ${chips(rituals)} &nbsp; ${T.rankScreens} ${["I", "II", "III", "IV", "V", "VI", "VII", "VIII"].map((n, i) => chip(`rankview:${i + 1}`, n, view === "rankUp" && previewRank === i + 1)).join("")} &nbsp; ${T.statusScreens} ${chips(statuses)}</div></div>`;
+    preview: () => {
+      // Always on and always what the display shows now (decided 2026-12-22: no view picker).
+      return `<div class="preview"><canvas width="${W}" height="${H}"></canvas></div>`;
     },
 
     writing: (T) => section("writing", T.writing, [
@@ -426,25 +414,28 @@ export async function startSettings(root: HTMLElement): Promise<void> {
           row(T.someoneElse, T.someoneElseHint, chip("profile-new", T.newNickname, false)),
         ].join(""));
       }
-      // This PC's list and the display's, each name once; the display's can't be removed here.
+      // This PC's list and the display's, each name once. Every profile but this PC's own has a
+      // bin: it goes from this PC's list and, with its progress, from the display.
       const known = (list: string[], p: string) => list.some((q) => q.toLowerCase() === p.toLowerCase());
       const local = desk.profiles.filter((p) => p !== desk.nickname);
       const boardOnly = onBoard.map((b) => b.name).filter((p) => !known([desk.nickname, ...local], p));
+      const others = [...local, ...boardOnly].map((p) => {
+        const key = `prof:${encodeURIComponent(p)}`;
+        return `<span class="prof">${armed === key ? `<span class="ask">${esc(T.deleteAsk)}</span>` : chip(`profile:${encodeURIComponent(p)}`, p, false)}${bin(key, T.deleteProfile)}</span>`;
+      });
       const chips = [
         ...(desk.nickname ? [chip("noop", desk.nickname, true)] : []),
-        ...local.map((p) => known(onBoard.map((b) => b.name), p) ? chip(`profile:${encodeURIComponent(p)}`, p, false)
-          : `${chip(`profile:${encodeURIComponent(p)}`, p, false)}<button class="x" data-act="unprofile:${encodeURIComponent(p)}" title="${esc(T.removeProfile)}">x</button>`),
-        ...boardOnly.map((p) => chip(`profile:${encodeURIComponent(p)}`, p, false)),
+        ...others,
         addingProfile ? `<input type="text" id="newprofile" maxlength="24" value="${draft("newprofile")}">${chip("profile-add", T.add, false)}` : chip("profile-new", T.newProfile, false),
       ].join("");
       return section("profile", T.profile, [
         row(T.nickname, T.nicknameHint, `<input type="text" id="nick" maxlength="24" value="${draft("nick", desk.nickname)}">`),
         row(T.profiles, T.profilesHint, chips),
+        profileNote ? `<div class="note">${esc(profileNote)}</div>` : "",
       ].join(""));
     },
 
     desk: (T) => section("desk", T.desk, [
-      row(T.showPreview, T.showPreviewHint, chip("preview:1", T.on, desk.showPreview) + chip("preview:0", T.off, !desk.showPreview)),
       row(T.language, T.languageHint, chip("lang:de", "Deutsch", desk.language !== "en") + chip("lang:en", "English", desk.language === "en")),
       row(T.night, T.nightHint, `${T.from} ${chip("nf:-", "−", false)}<span class="value" style="min-width:56px">${desk.nightFrom}</span>${chip("nf:+", "+", false)} ${T.to} ${chip("nt:-", "−", false)}<span class="value" style="min-width:56px">${desk.nightTo}</span>${chip("nt:+", "+", false)}`),
       row(T.idleScreen, T.idleScreenHint, chip("idle:clock", T.idleClock, desk.idleScreen !== "calendar") + chip("idle:calendar", T.idleCalendar, desk.idleScreen === "calendar")),
@@ -595,7 +586,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   // ------------------------------------------------------------------------------- input
 
   /** The section an armed button sits in. */
-  const sectionOf = (key: string): Section => (key === "display-reset" ? "reset" : key.startsWith("cal:") ? "calendars" : (key.slice(4) as Section));
+  const sectionOf = (key: string): Section => (key === "display-reset" ? "reset" : key.startsWith("cal:") ? "calendars" : key.startsWith("prof:") ? "profile" : (key.slice(4) as Section));
 
   /** Resets and deletes ask first: the first click arms the button for 4 seconds, a second one acts. */
   function confirmTwice(key: string): void {
@@ -625,6 +616,18 @@ export async function startSettings(root: HTMLElement): Promise<void> {
         resetNote = boardError(e);
       }
       render("reset");
+    } else if (key.startsWith("prof:")) {
+      const name = decodeURIComponent(key.slice(5));
+      profileNote = "";
+      if (link?.profiles.some((b) => b.name === name)) {
+        try {
+          await invoke("desk_delete_profile", { name });
+        } catch (e) {
+          profileNote = boardError(e);
+          return render("profile");
+        }
+      }
+      await saveDesk({ profiles: desk.profiles.filter((p) => p !== name) }, "profile");
     } else if (key.startsWith("cal:")) {
       const i = Number(key.slice(4));
       editing = null;
@@ -649,24 +652,17 @@ export async function startSettings(root: HTMLElement): Promise<void> {
     const [kind, arg = ""] = act.split(/:(.*)/s);
     const T = t();
     switch (kind) {
-      case "view": view = arg as View; render("preview"); void draw(); return;
-      case "rankview": view = "rankUp"; previewRank = Number(arg); render("preview"); void draw(); return;
       case "goal": return saveApp({ dailyGoal: Math.max(50, app.dailyGoal + (arg === "+" ? 100 : -100)) });
       case "day": return saveApp({ dayRolloverHour: Math.min(12, Math.max(0, app.dayRolloverHour + (arg === "+" ? 1 : -1))) });
       case "paused": return saveApp({ paused: arg === "1" });
       case "fs": return saveApp({ fullscreenAutoHide: arg === "1" });
       case "auto": return saveApp({ startWithWindows: arg === "1" });
-      case "preview": await saveDesk({ showPreview: arg === "1" }, "preview", "desk"); void draw(); return;
       case "lang": return saveDesk({ language: arg as Lang });
       case "nf": return saveDesk({ nightFrom: shiftTime(desk.nightFrom, arg === "+" ? 30 : -30) }, "desk");
       case "nt": return saveDesk({ nightTo: shiftTime(desk.nightTo, arg === "+" ? 30 : -30) }, "desk");
       case "goals": return saveDesk({ showGoalMarkers: arg === "1" }, "desk");
       case "idle": return saveDesk({ idleScreen: arg === "calendar" ? "calendar" : "clock" }, "desk");
       case "profile": return saveDesk({ nickname: decodeURIComponent(arg) }, "profile");
-      case "unprofile": {
-        const name = decodeURIComponent(arg);
-        return saveDesk({ profiles: desk.profiles.filter((p) => p !== name) }, "profile");
-      }
       case "profile-new": addingProfile = true; render("profile"); page.querySelector<HTMLInputElement>("#newprofile")?.focus(); return;
       case "profile-add": return addProfile();
       case "rescan": return loadNetworks(true);
@@ -856,8 +852,8 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   // ------------------------------------------------------------------------------- preview
 
   async function draw(): Promise<void> {
-    if (!canvas || !desk.showPreview) return;
-    const bits = await invoke<number[]>("desk_frame", { view, rank: previewRank });
+    if (!canvas) return;
+    const bits = await invoke<number[]>("desk_frame", { view });
     const ctx = canvas.getContext("2d")!;
     const img = ctx.createImageData(W, H);
     for (let i = 0; i < W * H; i++) {
@@ -877,7 +873,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   const tick = (): void => {
     const fast = view === "ritualEnd" || view === "rankUp";
     window.setTimeout(() => {
-      if (!desk.showPreview || document.hidden) return tick();
+      if (document.hidden) return tick();
       draw().catch(() => {}).finally(tick);
     }, fast ? 40 : 140);
   };

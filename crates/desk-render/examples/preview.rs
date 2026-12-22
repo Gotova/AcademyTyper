@@ -137,6 +137,10 @@ fn main() {
     save(&academy(&academy_data(Pose::Writing, None)), &out.join("academy-writing.png"));
     save(&academy(&academy_data(Pose::Asleep, None)), &out.join("academy-asleep.png"));
     save(&academy(&academy_data(Pose::Writing, Some(42 * 60 + 13))), &out.join("academy-ritual.png"));
+    // BOOT pressed during a ritual.
+    let focus = ritual::focus(&ritual::FocusData { typing: None, frame: 0, left: 42 * 60 + 13, snow: None });
+    save(&screens::notice(&focus, Lang::De.texts().ritual_busy), &out.join("ritual-busy-de.png"));
+    save(&screens::notice(&focus, Lang::En.texts().ritual_busy), &out.join("ritual-busy-en.png"));
     // The window through the day: dawn, noon, dusk and midnight.
     for (hour, minute) in [(6, 0), (12, 0), (18, 0), (0, 0)] {
         let d = AcademyData { sky: SkyTime::at(hour, minute, 0, 0), ..academy_data(Pose::Writing, None) };

@@ -154,7 +154,7 @@ PC des Entwicklers gebaut und haben keinen Nachweis.
   - `TIME=HH:MM` pins the window's sky to that time.
   - `SCENE=<character>@<location>` shows that character and room (e.g. `aster@office`) without unlocking anything.
   - `SETTINGS=<section>` opens the settings window scrolled to a section (e.g. `calendars`).
-  - `DESK=<view>` opens the settings window with the display preview on that view (`clock`, `calendar`,
+  - `DESK=<view>` opens the settings window with the display preview on that view (there are no view buttons any more) (`clock`, `calendar`,
     `academy`, `music`, the ritual's `ritual` and `ritualEnd`, or a status screen: `hello`, `install`, `setup`,
     `connecting`, `update`).
   - `SETUP=1` opens the display's setup window.

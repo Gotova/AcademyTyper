@@ -19,7 +19,7 @@ display library and the PC side) are built and checked on the PC (see 10).
 - USB-C port for power and data.
 - Real-time clock chip; a rechargeable PH1.0 backup battery for it is optional.
 - 18650 battery holder, so a battery can be added later. Battery use is not a concern: it would stay charged.
-- Buttons: KEY (free to use), BOOT and PWR.
+- Buttons: KEY (left: clock / calendar), BOOT (spellbook / ritual, see 3) and PWR (hardware only, the firmware can't see it).
 - Temperature and humidity sensor and a speaker header (unused: the display makes no sounds, 3.7).
 - Two microphones: **never used** (see the note at the top).
 
@@ -75,7 +75,9 @@ The views switch **automatically**, by priority:
 - **During a focus ritual** the AcademyTyper scene with the countdown stays on, even in short typing pauses.
 
 **Controls (decided):** the game (book, upgrades, character select and so on) is controlled on the PC only. There is
-no menu on the board. A short press on **KEY switches between clock and calendar**; the automatic views take over
+no menu on the board. **BOOT** (2026-12-22, after start-up a free button) asks the connected PC: a short press opens
+the spellbook, a long press (0.7 s) starts a focus ritual; during a ritual it only shows "WÄHREND EINES RITUALS / NICHT
+MÖGLICH" for 3 seconds (`FromBoard::Boot`). Without an app BOOT does nothing. A short press on **KEY switches between clock and calendar**; the automatic views take over
 again at the next event (typing, music starting). The idle view goes to the board as its own message
 (`ToBoard::IdleScreen`, 2026-12-11), so older app or firmware versions still read the settings; the board keeps it
 (config format "SGr2", which reads the first format "SGr1") and shows it on its own when no app is there, also after
@@ -181,7 +183,7 @@ student asleep at night on the clock screen.
   written (more time to see the circle), from about 6 seconds (Mage) to 24 (Pinnacle) to the card; the name comes
   letter by letter (140 ms each) and the card stays 20 seconds or until KEY. Ranks another PC's words bring don't
   play it. If a ritual's numbers are showing, it waits for them. The PC sends it frame by frame, like the
-  shockwave; the settings preview plays each rank's under "Aufstieg: I ... VIII".
+  shockwave; the settings preview no longer has a rank picker (2026-12-22).
 - **The display starts with its rank** (decided 2026-12-17): from Logos mage on, whenever the display starts or
   connects to this PC (once the setup is done) it opens with the current rank's animation, and the card says
   "Dein Rang:" / "Your Rank:" for 8 seconds (or until KEY). The same display connecting again within 2 minutes
@@ -424,6 +426,8 @@ Focus ritual
 Buttons
 - [x] KEY short press: switch between clock and calendar (no menu on the board) — 2026-12-10, with and without the
       app
+- [ ] BOOT: short press opens the spellbook, long press starts a ritual, "not possible" during a ritual — *built,
+      not yet tried on the board*
 
 
 Battery
@@ -500,7 +504,7 @@ so each device keeps its own counters and only those are compared (8.6).
 
 Dropped (2026-12-08): sounds and the volume setting (3.7); idle characters (asleep, with headphones) and the music picture with the character.
 
-Rejected: starting a ritual by holding KEY (KEY is for navigation), appointment reminder banners (the calendar view
+Rejected: starting a ritual by holding KEY (KEY is for navigation; BOOT does it since 2026-12-22), appointment reminder banners (the calendar view
 is enough), night mode and morning summary, study group, backup on the display, fresh-air hint, quiet meter
 (microphones are forbidden), reset by holding KEY at power-on.
 

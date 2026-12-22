@@ -36,6 +36,8 @@ pub struct Texts {
     pub new_rank: &'static str,
     /// The rank card's heading when the display starts.
     pub your_rank: &'static str,
+    /// BOOT pressed while a ritual runs: two lines.
+    pub ritual_busy: (&'static str, &'static str),
     /// Status screens: title and text.
     pub hello: (&'static str, &'static str),
     pub install: (&'static str, &'static str),
@@ -88,6 +90,7 @@ static DE: Texts = Texts {
     ritual: "RITUAL",
     new_rank: "Neuer Rang:",
     your_rank: "Dein Rang:",
+    ritual_busy: ("WÄHREND EINES RITUALS", "NICHT MÖGLICH"),
     hello: ("HALLO!", "SCHLIESS MICH ZUM EINRICHTEN AN DEINEN PC AN."),
     install: ("FAST GESCHAFFT", "ÖFFNE AM PC DAS LAUFWERK ACADEMYTYPER UND STARTE SETUP."),
     setup: ("EINRICHTUNG", "WEITER GEHT ES AM PC."),
@@ -135,6 +138,7 @@ static EN: Texts = Texts {
     ritual: "RITUAL",
     new_rank: "New Rank:",
     your_rank: "Your Rank:",
+    ritual_busy: ("NOT POSSIBLE", "DURING A RITUAL"),
     hello: ("HELLO!", "PLUG ME INTO YOUR PC TO SET ME UP."),
     install: ("ALMOST THERE", "OPEN THE ACADEMYTYPER DRIVE ON YOUR PC AND RUN SETUP."),
     setup: ("SETTING UP", "CONTINUE ON YOUR PC."),

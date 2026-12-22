@@ -1,5 +1,5 @@
-//! Tray icon (a ring showing today's progress) and its menu. A click opens full mode, a double
-//! click the spellbook.
+//! Tray icon (a ring showing today's progress) and its menu. A double click opens the spellbook;
+//! the modes are picked in the menu.
 
 use crate::modes;
 use crate::state::{Mode, Shared, Snapshot};
@@ -7,7 +7,7 @@ use std::f32::consts::TAU;
 use std::sync::atomic::{AtomicU32, Ordering};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tauri::tray::{MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
 
 const TRAY_ID: &str = "main";
@@ -53,38 +53,17 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
-        .on_tray_icon_event(|tray: &TrayIcon, event| match event {
-            // A click opens full mode, a double click the spellbook. Windows reports the first click
-            // of a double click too, so a click waits for the double-click time before it acts.
-            TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => {
-                let click = CLICKS.fetch_add(1, Ordering::Relaxed) + 1;
-                let app = tray.app_handle().clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(double_click_ms()));
-                    if CLICKS.load(Ordering::Relaxed) == click {
-                        modes::request_mode(&app, Mode::Full);
-                    }
-                });
-            }
-            TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => {
-                CLICKS.fetch_add(1, Ordering::Relaxed);
+        // A double click opens the spellbook. A single click does nothing: the modes are picked in
+        // the menu (right click), decided 2026-12-22.
+        .on_tray_icon_event(|tray: &TrayIcon, event| {
+            if let TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } = event {
                 modes::open_spellbook(tray.app_handle(), None);
             }
-            _ => {}
         })
         .build(app)?;
 
     app.manage(items);
     Ok(())
-}
-
-/// Counts left clicks on the icon; a click acts only if no other came after it.
-static CLICKS: AtomicU32 = AtomicU32::new(0);
-
-/// Windows' double-click time in milliseconds.
-fn double_click_ms() -> u64 {
-    // SAFETY: GetDoubleClickTime takes nothing and only reads a system setting.
-    (unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() } as u64).clamp(200, 900)
 }
 
 fn on_menu(app: &AppHandle, id: &str) {

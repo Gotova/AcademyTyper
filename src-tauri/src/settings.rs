@@ -20,8 +20,8 @@ pub fn open(app: &AppHandle) {
         }
         let built = crate::modes::window_builder(app, LABEL)
             .title("AcademyTyper – Settings")
-            .inner_size(760.0, 860.0)
-            .min_inner_size(560.0, 400.0)
+            .inner_size(1000.0, 800.0)
+            .min_inner_size(760.0, 480.0)
             .resizable(true)
             .build();
         if let Err(err) = built {

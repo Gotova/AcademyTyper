@@ -62,6 +62,8 @@ interface LinkStatus {
 
 const DE = {
   title: "AcademyTyper – Einstellungen",
+  settings: "Einstellungen", navReset: "Zurücksetzen", sectionReset: "Diesen Bereich auf die Standardwerte setzen", resetSection: "Zurücksetzen",
+  stGate: "Gate", stProfile: "Profil", stFirmware: "Firmware", stNone: "nicht angeschlossen", stUsb: "über USB verbunden", stWifi: "über WLAN verbunden", stNoProfile: "noch keins",
   setupTitle: "AcademyTyper – Sovereign Gate einrichten", setupStep: "Sovereign Gate einrichten · Schritt", setupFound: "Sovereign Gate gefunden",
   setupIntro: "Ein paar Fragen, dann ist dein Sovereign Gate bereit. Alles ab hier kannst du überspringen und später in den Einstellungen ändern.",
   setupDoneTitle: "Fertig!", setupDoneText: "Dein Sovereign Gate zeigt jetzt Uhr, Wetter und deinen Fortschritt.", setupDoneHint: "Alles Weitere findest du in den Einstellungen.",
@@ -113,6 +115,8 @@ type Texts = typeof DE;
 
 const EN: Texts = {
   title: "AcademyTyper – Settings",
+  settings: "Settings", navReset: "Reset", sectionReset: "Reset this section to its defaults", resetSection: "Reset",
+  stGate: "Gate", stProfile: "Profile", stFirmware: "Firmware", stNone: "not plugged in", stUsb: "connected over USB", stWifi: "connected over Wi-Fi", stNoProfile: "none yet",
   setupTitle: "AcademyTyper – Set up the Sovereign Gate", setupStep: "Set up the Sovereign Gate · Step", setupFound: "Sovereign Gate found",
   setupIntro: "A few questions and your Sovereign Gate is ready. You can skip everything from here on and change it later in the settings.",
   setupDoneTitle: "Done!", setupDoneText: "Your Sovereign Gate now shows the clock, the weather and your progress.", setupDoneHint: "Everything else is in the settings.",
@@ -221,9 +225,35 @@ const INK = [0x24, 0x27, 0x25];
 /** The bin on the red reset buttons (9 x 10). */
 const BIN = ["...###...", "#########", ".........", ".#######.", ".#.#.#.#.", ".#.#.#.#.", ".#.#.#.#.", ".#.#.#.#.", ".#######.", "........."];
 
+/** The rail's icons (9 x 9), one per section. */
+const ICONS: Partial<Record<string, string[]>> = {
+  writing: [".......##", "......#.#", ".....#..#", "....#..#.", "...#..#..", "..#..#...", ".#.##....", ".##......", "#........"],
+  profile: ["...###...", "..#...#..", "..#...#..", "...###...", ".........", "..#####..", ".#.....#.", "#.......#", "#########"],
+  desk: ["..#####..", ".#.....#.", "#..###..#", "#.#...#.#", "#.#...#.#", "#.#...#.#", "#.#...#.#", "#.#...#.#", "###...###"],
+  wifi: [".........", "..#####..", ".#.....#.", "#..###..#", "..#...#..", "....#....", "...#.#...", "....#....", "........."],
+  weather: ["....#....", ".#.....#.", "...###...", "..#####..", "#.#####.#", "..#####..", "...###...", ".#.....#.", "....#...."],
+  calendars: ["#########", "#.#...#.#", "#########", "#.......#", "#.#.#.#.#", "#.......#", "#.#.#.#.#", "#.......#", "#########"],
+  reset: ["...###...", "..#...#..", ".#.....#.", "#...#...#", "#...#...#", "#...#...#", ".#.....#.", "..#...#..", "...###..."],
+  app: ["....#....", ".#.###.#.", "..#...#..", ".#.....#.", "##..#..##", ".#.....#.", "..#...#..", ".#.###.#.", "....#...."],
+};
+
+/** A pixel icon as SVG in the text colour, each pixel `size` px. */
+function pixelIcon(name: string, size: number): string {
+  const rows = ICONS[name];
+  if (!rows) return "";
+  const rects = rows.flatMap((r, y) => [...r].map((c, x) => (c === "#" ? `<rect x="${x}" y="${y}" width="1" height="1"/>` : ""))).join("");
+  return `<svg class="icon" width="${rows[0].length * size}" height="${rows.length * size}" viewBox="0 0 ${rows[0].length} ${rows.length}" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
+}
+
+// Hallmark · redesign "Register" (picked 2026-12-22): a rail with one section at a time, the
+// Gate preview always at the top. Two colours (DESIGN.md), red only for resetting and deleting.
 const CSS = `
 @font-face { font-family: "Jersey10"; src: url("/fonts/Jersey10-Regular.ttf"); }
-:root { --paper: #eee0c2; --ink: #33285a; --red: #a3302a; }
+:root {
+  --paper: oklch(91.0% 0.043 86); --paper-2: oklch(87.4% 0.051 87); --paper-3: oklch(94.5% 0.031 86);
+  --ink: oklch(31.7% 0.086 291); --ink-2: oklch(40% 0.086 291); --ink-soft: oklch(31.7% 0.086 291 / .68);
+  --rule: oklch(31.7% 0.086 291 / .35); --red: oklch(48.3% 0.152 27); --bezel: oklch(28.9% 0 90);
+}
 html, body { background: var(--paper); color: var(--ink); overflow: auto; user-select: text; }
 #settings { padding: 16px 22px 28px; font: 20px "Jersey10", monospace; letter-spacing: .3px; max-width: 760px; margin: 0 auto; }
 #settings .section { margin-bottom: 24px; }
@@ -263,6 +293,33 @@ html, body { background: var(--paper); color: var(--ink); overflow: auto; user-s
 #settings .prof > .ask { font: 16px "Jersey10", monospace; color: var(--red); margin-right: 4px; }
 #settings .prof .bin .ask { display: none; }
 #settings [hidden] { display: none !important; }
+#settings :focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+#settings .seg, #settings .step { display: inline-flex; align-items: stretch; }
+#settings .seg button + button, #settings .step > * + * { margin-left: -2px; }
+#settings .step .value { border: 2px solid var(--ink); padding: 2px 8px; font-variant-numeric: tabular-nums; }
+#settings .preview canvas { width: 400px; border: 8px solid var(--bezel); margin: 0; }
+
+/* The settings window (the setup window keeps the single column above). */
+#settings.register { display: grid; grid-template-columns: 210px minmax(0, 1fr); max-width: none; padding: 0; min-height: 100vh; }
+#settings .rail { box-sizing: border-box; position: sticky; top: 0; height: 100vh; background: var(--ink); color: var(--paper); padding: 22px 0; display: flex; flex-direction: column; gap: 2px; }
+#settings .rail .brand { padding: 0 22px 20px; font-size: 24px; }
+#settings .rail button { all: unset; display: flex; align-items: center; gap: 12px; padding: 7px 22px; cursor: pointer; font: 20px "Jersey10", monospace; }
+#settings .rail button:hover { background: var(--ink-2); }
+#settings .rail button[aria-current] { background: var(--paper); color: var(--ink); }
+#settings .rail button:focus-visible { outline: 2px solid var(--paper); outline-offset: -4px; }
+#settings .rail .gap { flex: 1; }
+#settings .main { padding: 22px 32px 40px; max-width: 900px; min-width: 0; }
+#settings .gate { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-end; padding-bottom: 22px; border-bottom: 3px solid var(--ink); margin-bottom: 8px; }
+#settings .gate .preview { margin: 0; }
+#settings .status { margin: 0; font-size: 17px; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
+#settings .status dt { color: var(--ink-soft); }
+#settings .status dd { margin: 0; }
+#settings.register .section { margin: 0; }
+#settings h1 { font: 36px "Jersey10", monospace; margin: 18px 0 8px; display: flex; align-items: center; gap: 12px; }
+#settings.register .row { padding: 10px 0; border-top: 1px solid var(--rule); }
+#settings.register h1 + .row { border-top: 0; }
+#settings .hint { color: var(--ink-soft); opacity: 1; }
+#settings .sreset { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 16px; color: var(--ink-soft); }
 `;
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -274,9 +331,11 @@ const shiftTime = (t: string, mins: number) => {
 };
 const bars = (signal: number) => ["▂", "▂▄", "▂▄▆", "▂▄▆█"][Math.min(3, Math.floor(signal / 26))];
 
-type Section = "preview" | "writing" | "profile" | "desk" | "wifi" | "weather" | "calendars" | "reset" | "app"
+type Section = "rail" | "preview" | "status" | "writing" | "profile" | "desk" | "wifi" | "weather" | "calendars" | "reset" | "app"
   | "setupHead" | "setupLang" | "setupDone" | "setupFoot";
-const SECTIONS: Section[] = ["preview", "writing", "profile", "desk", "wifi", "weather", "calendars", "reset", "app"];
+/** The pages the rail switches between, one shown at a time. */
+const PAGES: Section[] = ["writing", "profile", "desk", "wifi", "weather", "calendars", "reset", "app"];
+const SECTIONS: Section[] = ["rail", "preview", "status", ...PAGES];
 /** The setup window: always its head and foot, and one step's sections in between. */
 const SETUP_SECTIONS: Section[] = ["setupHead", "setupLang", "profile", "wifi", "weather", "calendars", "setupDone", "setupFoot"];
 const SETUP_STEPS: Section[][] = [["setupLang", "profile"], ["wifi"], ["weather"], ["calendars"], ["setupDone"]];
@@ -339,6 +398,8 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   /** Saves display settings and redraws the sections that show them (all of them without any). */
   const saveDesk = async (patch: Partial<DeskSettings>, ...sections: Section[]) => {
     desk = { ...desk, ...patch };
+    // The status next to the preview shows the nickname.
+    if (sections.length) sections.push("status");
     render(...sections);
     await invoke("desk_update_settings", { settings: desk });
     desk = await invoke<DeskSettings>("desk_settings");
@@ -374,13 +435,38 @@ export async function startSettings(root: HTMLElement): Promise<void> {
 
   // ------------------------------------------------------------------------------- page
 
-  root.innerHTML = `<div id="settings">${LIST.map((s) => `<div data-section="${s}"></div>`).join("")}</div>`;
+  const slot = (s: Section) => `<div data-section="${s}"></div>`;
+  root.innerHTML = setupMode
+    ? `<div id="settings">${LIST.map(slot).join("")}</div>`
+    : `<div id="settings" class="register">${slot("rail")}<main class="main"><div class="gate">${slot("preview")}${slot("status")}</div>${PAGES.map(slot).join("")}</main></div>`;
   const page = root.querySelector<HTMLElement>("#settings")!;
   let canvas: HTMLCanvasElement | null = null;
+  /** The page the rail shows (the settings window only). */
+  const debugSection = await debugEnv("settings");
+  let current: Section = PAGES.includes(debugSection as Section) ? (debugSection as Section) : "writing";
 
   const draft = (id: string, saved = "") => esc(drafts[id] ?? saved);
-  function section(id: Section | null, title: string, body: string): string {
-    return `<div class="section"><h2><span>${title}</span>${id && !setupMode ? bin(`bin:${id}`, t().binTip) : ""}</h2>${body}</div>`;
+  /** A section: in the setup window a heading over its rows; in the settings window a page with
+   * its icon and, for `id`, a reset row at the bottom. */
+  function section(id: Section | null, title: string, body: string, icon: Section | null = id): string {
+    if (setupMode) return `<div class="section"><h2><span>${title}</span></h2>${body}</div>`;
+    const T = t();
+    const reset = id ? `<div class="sreset"><span>${T.sectionReset}</span><button class="danger" data-confirm="bin:${id}">${esc(armed === `bin:${id}` ? T.binAsk : T.resetSection)}</button></div>` : "";
+    return `<div class="section"><h1>${icon ? pixelIcon(icon, 3) : ""}<span>${title}</span></h1>${body}${reset}</div>`;
+  }
+  /** Choices that belong together, joined into one bar. */
+  const seg = (...chips: string[]) => `<span class="seg">${chips.join("")}</span>`;
+  /** − value + */
+  const stepper = (act: string, value: string) => `<span class="step">${chip(`${act}:-`, "−", false)}<span class="value">${value}</span>${chip(`${act}:+`, "+", false)}</span>`;
+  /** Shows another page of the rail. */
+  function showPage(s: Section): void {
+    current = s;
+    render("rail");
+    for (const p of PAGES) {
+      const el = page.querySelector<HTMLElement>(`[data-section="${p}"]`);
+      if (el) el.hidden = p !== current;
+    }
+    window.scrollTo(0, 0);
   }
   /** A red bin button; armed (waiting for the second click) it says so next to it. */
   const bin = (key: string, tip: string) =>
@@ -391,17 +477,28 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   const problem = (msg: string) => `<div class="problem">${esc(msg)}</div>`;
 
   const build: Record<Section, (T: Texts) => string> = {
+    rail: (T) => {
+      const name: Partial<Record<Section, string>> = { writing: T.writing, profile: T.profile, desk: T.desk, wifi: T.wifi, weather: T.weather, calendars: T.calendars, reset: T.navReset, app: T.app };
+      return `<nav class="rail"><div class="brand">${T.settings}</div>${PAGES.map((p) =>
+        `${p === "reset" ? `<span class="gap"></span>` : ""}<button data-nav="${p}" ${p === current ? `aria-current="page"` : ""}>${pixelIcon(p, 2)}${esc(name[p] ?? p)}</button>`).join("")}</nav>`;
+    },
+
+    status: (T) => {
+      const gate = link ? `${link.wifi ? T.stWifi : T.stUsb}` : T.stNone;
+      return `<dl class="status"><dt>${T.stGate}</dt><dd>${esc(gate)}</dd><dt>${T.stProfile}</dt><dd>${esc(desk.nickname || T.stNoProfile)}</dd>${link?.firmware ? `<dt>${T.stFirmware}</dt><dd>${esc(link.firmware)}</dd>` : ""}</dl>`;
+    },
+
     preview: () => {
       // Always on and always what the display shows now (decided 2026-12-22: no view picker).
       return `<div class="preview"><canvas width="${W}" height="${H}"></canvas></div>`;
     },
 
     writing: (T) => section("writing", T.writing, [
-      row(T.goal, T.goalHint, `${chip("goal:-", "−", false)}<span class="value">${fmt(app.dailyGoal)} ${T.words}</span>${chip("goal:+", "+", false)}`),
-      row(T.newDay, T.newDayHint, `${chip("day:-", "−", false)}<span class="value">${pad(app.dayRolloverHour)}:00</span>${chip("day:+", "+", false)}`),
-      row(T.counting, null, chip("paused:0", T.on, !app.paused) + chip("paused:1", T.paused, app.paused)),
-      row(T.fullscreen, T.fullscreenHint, chip("fs:1", T.hidePause, app.fullscreenAutoHide) + chip("fs:0", T.keepShowing, !app.fullscreenAutoHide)),
-      row(T.autostart, null, chip("auto:1", T.on, app.startWithWindows) + chip("auto:0", T.off, !app.startWithWindows)),
+      row(T.goal, T.goalHint, `${stepper("goal", `${fmt(app.dailyGoal)} ${T.words}`)}`),
+      row(T.newDay, T.newDayHint, `${stepper("day", `${pad(app.dayRolloverHour)}:00`)}`),
+      row(T.counting, null, seg(chip("paused:0", T.on, !app.paused), chip("paused:1", T.paused, app.paused))),
+      row(T.fullscreen, T.fullscreenHint, seg(chip("fs:1", T.hidePause, app.fullscreenAutoHide), chip("fs:0", T.keepShowing, !app.fullscreenAutoHide))),
+      row(T.autostart, null, seg(chip("auto:1", T.on, app.startWithWindows), chip("auto:0", T.off, !app.startWithWindows))),
       `<div class="note">${T.hotkey}</div>`,
     ].join("")),
 
@@ -436,10 +533,10 @@ export async function startSettings(root: HTMLElement): Promise<void> {
     },
 
     desk: (T) => section("desk", T.desk, [
-      row(T.language, T.languageHint, chip("lang:de", "Deutsch", desk.language !== "en") + chip("lang:en", "English", desk.language === "en")),
-      row(T.night, T.nightHint, `${T.from} ${chip("nf:-", "−", false)}<span class="value" style="min-width:56px">${desk.nightFrom}</span>${chip("nf:+", "+", false)} ${T.to} ${chip("nt:-", "−", false)}<span class="value" style="min-width:56px">${desk.nightTo}</span>${chip("nt:+", "+", false)}`),
-      row(T.idleScreen, T.idleScreenHint, chip("idle:clock", T.idleClock, desk.idleScreen !== "calendar") + chip("idle:calendar", T.idleCalendar, desk.idleScreen === "calendar")),
-      row(T.goalDays, null, chip("goals:1", T.on, desk.showGoalMarkers) + chip("goals:0", T.off, !desk.showGoalMarkers)),
+      row(T.language, T.languageHint, seg(chip("lang:de", "Deutsch", desk.language !== "en"), chip("lang:en", "English", desk.language === "en"))),
+      row(T.night, T.nightHint, `${T.from} ${stepper("nf", desk.nightFrom)} ${T.to} ${stepper("nt", desk.nightTo)}`),
+      row(T.idleScreen, T.idleScreenHint, seg(chip("idle:clock", T.idleClock, desk.idleScreen !== "calendar"), chip("idle:calendar", T.idleCalendar, desk.idleScreen === "calendar"))),
+      row(T.goalDays, null, seg(chip("goals:1", T.on, desk.showGoalMarkers), chip("goals:0", T.off, !desk.showGoalMarkers))),
       row(T.setupRow, T.setupRowHint, chip("open-setup", T.setupStart, false)),
     ].join("")),
 
@@ -511,12 +608,12 @@ export async function startSettings(root: HTMLElement): Promise<void> {
     reset: (T) => section(null, T.resetDisplay, [
       row(T.resetDisplayText, null, `<button class="danger" data-confirm="display-reset">${armed === "display-reset" ? T.resetSure : T.resetBtn}</button>`, "first"),
       resetNote ? `<div class="note">${esc(resetNote)}</div>` : "",
-    ].join("")),
+    ].join(""), "reset"),
 
     setupHead: (T) => `<div class="stepline">${T.setupStep} ${step + 1}/${SETUP_STEPS.length}</div>`,
     setupLang: (T) => section(null, T.setupFound, [
       `<div class="note">${T.setupIntro}</div>`,
-      row(T.language, T.languageHint, chip("lang:de", "Deutsch", desk.language !== "en") + chip("lang:en", "English", desk.language === "en")),
+      row(T.language, T.languageHint, seg(chip("lang:de", "Deutsch", desk.language !== "en"), chip("lang:en", "English", desk.language === "en"))),
     ].join("")),
     setupDone: (T) => section(null, T.setupDoneTitle, [row(T.setupDoneText, T.setupDoneHint, "", "first"), row(T.setupTray, null, "")].join("")),
     setupFoot: (T) => {
@@ -536,7 +633,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
       return section(null, T.app, [
         row(`${T.version} ${esc(version)}`, hint, ctrl, "first"),
         u.state === "failed" ? problem(`${T.updateFailed}: ${u.error}`) : "",
-      ].join(""));
+      ].join(""), "app");
     },
   };
 
@@ -556,6 +653,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
       const el = page.querySelector<HTMLElement>(`[data-section="${s}"]`);
       if (!el) continue;
       if (setupMode) el.hidden = !["setupHead", "setupFoot", ...SETUP_STEPS[step]].includes(s);
+      else if (PAGES.includes(s)) el.hidden = s !== current;
       el.innerHTML = build[s](T);
       el.querySelectorAll<HTMLButtonElement>(".bin").forEach((b) => b.prepend(binCanvas(b.classList.contains("armed") ? "#a3302a" : "#eee0c2")));
       if (s === "preview") canvas = el.querySelector("canvas");
@@ -644,6 +742,8 @@ export async function startSettings(root: HTMLElement): Promise<void> {
     const target = e.target as HTMLElement;
     const confirm = target.closest<HTMLElement>("[data-confirm]")?.dataset.confirm;
     if (confirm) return confirmTwice(confirm);
+    const nav = target.closest<HTMLElement>("[data-nav]")?.dataset.nav;
+    if (nav) return showPage(nav as Section);
     const act = target.closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act) void onAct(act);
   });
@@ -846,7 +946,7 @@ export async function startSettings(root: HTMLElement): Promise<void> {
     link = await invoke<LinkStatus | null>("desk_link_status");
     if (!link) sendNote = "";
     // The display's profiles arrive a moment after it is found.
-    render("wifi", "profile");
+    render("wifi", "profile", "status");
   });
 
   // ------------------------------------------------------------------------------- preview
@@ -866,8 +966,6 @@ export async function startSettings(root: HTMLElement): Promise<void> {
   render();
   void loadProblems();
   await loadNetworks(false);
-  const debugSection = await debugEnv("settings");
-  if (debugSection) page.querySelector(`[data-section="${debugSection}"]`)?.scrollIntoView();
   // Often enough for the writing student and the scrolling song title (the board animates itself);
   // the ritual's shockwave and a new rank run at the board's own faster pace.
   const tick = (): void => {

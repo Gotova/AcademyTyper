@@ -374,7 +374,11 @@ The settings have their own window (since 2026-12-07; too much for the small pix
 
 - **Sovereign Gate preview** at the top, always on (2026-12-22: no switch and no view buttons): exactly what the
   board shows now. Music on the PC is followed while this window is open or a display is connected.
-- Every section has a **red reset button with a bin icon** right of its heading; it resets that section. Resets and
+- **Layout "Register"** (redesign picked 2026-12-22 from three drafts): an ink rail on the left with a pixel icon
+  per section (Reset and App at its foot) shows one section at a time; the preview and a short status (Gate
+  connected?, profile, firmware) stay on top. Choices that belong together are joined into one bar, numbers use
+  − value + steppers. The window opens at 1000 × 800. The setup window keeps the single column.
+- Every section ends with a red **Reset** row ("Reset this section to its defaults"). Resets and
   deletes share one "click twice" rule: the first click arms the button for 4 s and says so, a second click does it.
 - Each section redraws on its own, so nothing typed in another section is lost.
 

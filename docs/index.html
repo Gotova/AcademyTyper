@@ -50,10 +50,12 @@
   .repo a { color: inherit; }
   figure { margin: 18px 0 24px; }
   figure img { display: block; width: 100%; height: auto; image-rendering: pixelated; border: 1px solid var(--gold-soft); border-radius: 4px; background: #fff; }
+  figure.smooth img { image-rendering: auto; }
   figure.narrow img { width: auto; max-width: 100%; margin: 0 auto; }
   figcaption { font-size: 15px; font-style: italic; text-align: center; margin-top: 6px; color: #6b5a48; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 18px 0 24px; }
   .grid figure { margin: 0; }
+  .grid figure img { image-rendering: auto; }
   @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
   b { font-weight: 700; }
   .download { display: block; text-align: center; text-decoration: none; font-family: "Cinzel", Georgia, serif; font-weight: 700; letter-spacing: 0.06em;
@@ -64,13 +66,13 @@
 </head>
 <body>
 <main>
-  <p class="kicker">Fimblewood Academy · Sovereign Gate · Für Aman, Aster und Oliv</p>
+  <p class="kicker">Fimblewood Academy · Sovereign Gate · Für Aman und Aster</p>
   <img class="portrait" src="images/portrait-leander.jpg" width="150" height="150" alt="Leander Kronn">
   <h1>Leander Kronn</h1>
-  <p class="to">an <b>Aman</b> <img class="small-portrait" src="images/portrait-aman.jpg" width="22" height="22" alt="">, <b>Aster</b> <img class="small-portrait" src="images/portrait-aster.jpg" width="22" height="22" alt=""> und <b>Oliv</b> <img class="small-portrait" src="images/portrait-oliv.jpg" width="22" height="22" alt=""></p>
+  <p class="to">an <b>Aman</b> <img class="small-portrait" src="images/portrait-aman.jpg" width="22" height="22" alt=""> und <b>Aster</b> <img class="small-portrait" src="images/portrait-aster.jpg" width="22" height="22" alt=""></p>
   <div class="divider">✦</div>
 
-  <p>Aman, Aster, Oliv,</p>
+  <p>Aman, Aster,</p>
   <p>ich hoffe, es geht euch so weit gut. Die erste Woche ist bald geschafft, und so, wie ich von Prof. Sable gehört
   habe, schlagt ihr euch gut. Das freut mich. Allerdings wurde ich von anderer Seite gebeten, euch dennoch ein wenig
   unter die Arme zu greifen.</p>
@@ -82,13 +84,9 @@
   weniger Sorgen mache als er, will ich ihm ein guter Freund sein und ihm hiermit helfen. Vielleicht legst du für mich
   ein gutes Wort ein und sagst ihm, er soll mit seiner Freundin endlich mal Ilvane und mich auf ein Doppel-Date
   begleiten? Er zeigt mir nur die kalte Schulter …</p>
-  <p><span class="name">Oliv</span> <img class="small-portrait" src="images/portrait-oliv.jpg" width="22" height="22" alt="">, ich wurde von Prof. Ruttleford gebeten, dir zu helfen. Er sagte mir, du wärst
-  ein wenig zu verträumt im Unterricht? Ja, Drachen sind super, und Drachen-Logos sind ein wichtiger Bestandteil
-  unseres Wheel of Existence, aber davon zu träumen bringt dich nicht weiter.</p>
   <p>Daher hier mein Geschenk an euch:</p>
 
   <div class="gift">
-    <p class="kicker">Ein Geschenk für eure Studienzeit</p>
     <h2>Das Sovereign Gate</h2>
   </div>
 
@@ -100,8 +98,7 @@
   Ziele. Er will es bis zum Pinnacle Adept schaffen.</p>
 
   <h2 class="section-title">Wie es funktioniert</h2>
-  <p>Das Sovereign Gate könnt ihr einfach auf euren Schreibtisch stellen. Es hat sogar ein aufklappbares Standbein
-  hinten! Im Sovereign Gate seht ihr euren Studenten. Denkt daran, dass er faul ist. Bemerkt er, dass ihr nicht
+  <p>Das Sovereign Gate könnt ihr einfach auf euren Schreibtisch stellen. Es hat sogar zwei Standbeine die man hinten anstecken kann! Im Sovereign Gate seht ihr euren Studenten. Denkt daran, dass er faul ist. Bemerkt er, dass ihr nicht
   arbeitet und aufpasst, hört er auf zu lernen und schläft irgendwann ein! Aber so kommt er seinem Ziel nicht näher.
   Bemerkt er dagegen, dass ihr gerade selbst etwas schreibt, dann lernt auch er fleißig.</p>
   <p>Ihr könnt ihm außerdem sagen, dass er verschiedene Assignments machen soll. Assignments haben verschiedene
@@ -144,7 +141,7 @@
   <h3>So fangt ihr an</h3>
   <ol>
     <li>Ladet AcademyTyper am PC herunter: mit dem Knopf ganz unten auf dieser Seite. Am PC findet ihr sie unter
-      <b>gotova.github.io/AcademyTyper</b>.</li>
+      <b>https://github.com/Gotova/AcademyTyper</b>.</li>
     <li>Startet die Setup-Datei. Windows warnt vermutlich. Das könnt ihr ignorieren (indem ihr auf „Weitere
       Informationen“ und „Trotzdem ausführen“ klickt), aber dazu unten mehr.</li>
     <li>Schließt das Sovereign Gate mit dem USB-Kabel an euren PC an.</li>
@@ -191,17 +188,20 @@
   85 MB). Es wird dann mit dem Sovereign Gate synchronisiert, sobald ihr es wieder verbindet. Also nehmt euren
   Laptop einfach mit ins Café und seid produktiv!</p>
   <ul>
-    <li><b>Drei Ansichten</b>, umschaltbar mit <b>Strg + Alt + W</b> oder per Rechtsklick auf das Symbol in der
+    <li><b>Vier Ansichten</b>, umschaltbar mit <b>Strg + Alt + W</b> oder per Rechtsklick auf das Symbol in der
       Taskleiste:
       <ul>
-        <li><b>Full mode:</b> Großes Fenster mit der Szene, dem aktuellen Assignment und euren heutigen Wörtern. Dort
-          könnt ihr auch auf euer Spellbook zugreifen, wo ihr alle möglichen Sachen machen könnt, wie Upgrades kaufen,
+        <li><b>Full mode:</b> Großes Fenster mit der Szene, dem aktuellen Assignment und euren heutigen Wörtern. Über
+          das Buch oben öffnet ihr euer Spellbook, wo ihr alle möglichen Sachen machen könnt, wie Upgrades kaufen,
           Charaktere wechseln, Räume wechseln, Focus Rituals starten usw.</li>
         <li><b>Small mode:</b> Kleine Anzeige wie „1.234 / 2.000“. Nach einer Minute ohne Tippen wird daraus ein
           „zZz“, nach zwei Minuten blendet sie sich aus (falls ihr zum Beispiel ein Game zockt oder ein Video
           guckt).</li>
         <li><b>Tray mode:</b> Nur ein Symbol in der Taskleiste mit einem Fortschrittsring. Die App wird
           standardmäßig im Tray mode gestartet, wenn ihr das Sovereign Gate verbunden habt.</li>
+        <li><b>Spellbook mode:</b> Das Spellbook in einem eigenen Fenster. Ihr öffnet es über das Buch im Full mode,
+          mit einem Doppelklick auf den Small mode oder das Symbol in der Taskleiste oder mit dem BOOT-Knopf am
+          Sovereign Gate. Mit „Back“ oder Escape kommt ihr wieder zurück.</li>
       </ul>
     </li>
   </ul>
@@ -213,6 +213,7 @@
     <img src="images/app-small.png" width="168" height="40" style="width: 336px" alt="Der Small mode: eine kleine Anzeige mit 1.234 / 500.">
     <figcaption>Small mode: nur eure Wörter von heute und euer Tagesziel</figcaption>
   </figure>
+  <p>Ich persönlich hab meine App immer im Small Mode. Hier aber ein paar weitere Details:</p>
   <ul>
     <li><b>Rücksichtsvoll:</b> Bei Vollbild-Programmen wie Spielen oder Filmen versteckt sich die App und zählt nicht
       mit. Sie nimmt euch nie den Fokus weg und braucht dann noch weniger Leistung als im normalen Modus. In den
@@ -225,23 +226,24 @@
       Transmutation. Fertige Arbeiten bekommen eine Note, bringen Crowns und landen im Regal.</li>
   </ul>
   <figure>
-    <img src="images/book-assignments.png" width="512" height="288" alt="Das Spellbook, Kapitel Assignments: links die Größen, rechts die Fächer.">
+    <img src="images/book-assignments.png" width="640" height="400" alt="Das Spellbook, Kapitel Assignments: links die Größen, rechts die Fächer.">
     <figcaption>Im Spellbook wählt ihr Größe und Fach des nächsten Assignments</figcaption>
   </figure>
   <ul>
     <li><b>Upgrades:</b> Enchanted Quill (mehr Crowns pro Wort), Insight (bessere Noten) und Arcane Capacity (größere
       Assignments). Jedes Upgrade stellt neue Möbel in den Dorm room.</li>
-    <li><b>Ränge:</b> Neun Stufen nach euren gesamten Wörtern, von Apprentice (0) bis Pinnacle (2,5 Millionen).</li>
+    <li><b>Ränge:</b> Neun Stufen nach euren gesamten Wörtern, von Apprentice (0) bis Pinnacle (2,5 Millionen).
+      Unter dem Stuhl eures Studenten wächst ein Bodensiegel, das mit jedem Rang reicher wird.</li>
     <li><b>Charaktere:</b> Fünf Assignments ab Essay-Größe in einem Fach schalten einen Charakter frei: Aster
-      (Sorcery), Lilian (Conjuration), Oliv (Evocation), Bela (Alchemy) und Aman (Transmutation).</li>
+      (Sorcery), Lilian (Conjuration), Oliv (Evocation), Bela (Alchemy) und Aman (Transmutation). Die anderen fünf Fächer schalten Deko für den Dorm room frei.</li>
   </ul>
   <div class="grid">
     <figure>
-      <img src="images/book-upgrades.png" width="512" height="288" alt="Das Kapitel Upgrades mit Quill, Insight und Capacity.">
+      <img src="images/book-upgrades.png" width="640" height="400" alt="Das Kapitel Upgrades mit Quill, Insight und Capacity.">
       <figcaption>Upgrades für Crowns</figcaption>
     </figure>
     <figure>
-      <img src="images/book-characters.png" width="512" height="288" alt="Das Kapitel Characters: der Apprentice und die fünf noch gesperrten Charaktere.">
+      <img src="images/book-characters.png" width="640" height="400" alt="Das Kapitel Characters: der Apprentice und die fünf noch gesperrten Charaktere.">
       <figcaption>Charaktere zum Freischalten</figcaption>
     </figure>
   </div>
@@ -253,11 +255,11 @@
   </ul>
   <div class="grid">
     <figure>
-      <img src="images/book-ritual.png" width="512" height="288" alt="Das Kapitel Focus Ritual mit dem Knopf Begin ritual.">
+      <img src="images/book-ritual.png" width="640" height="400" alt="Das Kapitel Focus Ritual mit dem Knopf Begin ritual.">
       <figcaption>Hier startet ihr ein Focus Ritual</figcaption>
     </figure>
     <figure>
-      <img src="images/book-places.png" width="512" height="288" alt="Das Kapitel Places: Dorm room, Library und die gesperrten Räume.">
+      <img src="images/book-places.png" width="640" height="400" alt="Das Kapitel Places: Dorm room, Library und die gesperrten Räume.">
       <figcaption>Räume, die ihr mit Ritualen freischaltet</figcaption>
     </figure>
   </div>
@@ -270,11 +272,11 @@
   </ul>
   <div class="grid">
     <figure>
-      <img src="images/book-stats.png" width="512" height="288" alt="Das Kapitel Stats: Streak, heutiges Ziel, Wochenbalken und Zahlen.">
+      <img src="images/book-stats.png" width="640" height="400" alt="Das Kapitel Stats: Streak, heutiges Ziel, Wochenbalken und Zahlen.">
       <figcaption>Statistiken: Streak und eure Woche</figcaption>
     </figure>
     <figure>
-      <img src="images/book-calendar.png" width="512" height="288" alt="Der Jahreskalender im Spellbook mit den Zahlen des Monats.">
+      <img src="images/book-calendar.png" width="640" height="400" alt="Der Jahreskalender im Spellbook mit den Zahlen des Monats.">
       <figcaption>Der Jahreskalender</figcaption>
     </figure>
   </div>
@@ -287,7 +289,11 @@
       Musik, seht ihr eine Musik-Ansicht, ansonsten eine Uhr. Nach zwei Minuten ohne Tippen schläft der Student ein
       und das Gate wechselt weiter.</li>
     <li><b>Euer Student:</b> Sein Raum mit einer Seitenleiste. Schläft er ein, zoomt das Bild heran und zeigt die
-      „zZz“. Während eines Rituals läuft ein Countdown.</li>
+      „zZz“. Während eines Rituals läuft ein Countdown, und habt ihr es geschafft, zeigt das Gate eure Stunde in
+      Zahlen.</li>
+    <li><b>Ein neuer Rang:</b> Erreicht ihr einen neuen Rang, wird das Gate schwarz und zeichnet einen Manakreis in
+      Lichtlinien. Jeder Rang hat seinen eigenen Kreis, und je höher der Rang, desto länger und größer der
+      Zauber.</li>
   </ul>
   <figure>
     <img src="images/gate-student.png" width="800" height="600" alt="Das Sovereign Gate beim Schreiben: der Raum mit dem Studenten, rechts die Seitenleiste mit Wörtern und Assignment.">
@@ -308,7 +314,7 @@
       Luftfeuchtigkeit im Raum und eure heutigen Wörter.</li>
     <li><b>Kalender:</b> Den Kalender richtet ihr in den Einstellungen der PC-App ein. Dafür kopiert ihr bei eurem
       Kalenderdienst (wie Google, Outlook oder Apple) euren Freigabelink und fügt ihn in der App ein. Ihr könnt auch
-      mehrere Kalender eintragen. Über die Taste oben am Sovereign Gate wechselt ihr zu dieser Ansicht. Links wird der
+      mehrere Kalender eintragen. Mit dem KEY-Knopf am Sovereign Gate wechselt ihr zwischen Uhr und Kalender. Links wird der
       Monat mit euren erreichten Zieltagen gezeigt, rechts eure anstehenden Termine.</li>
   </ul>
   <div class="grid">
@@ -321,8 +327,8 @@
       <figcaption>Der Kalender</figcaption>
     </figure>
   </div>
-  <figure>
-    <img src="images/settings-calendar.png" width="745" height="250" alt="Die Einstellungen, Abschnitt Kalender: Anleitung für den privaten Link und die Felder Name und Link.">
+  <figure class="smooth">
+    <img src="images/settings-calendar.png" width="1250" height="1000" alt="Die Einstellungen, Abschnitt Kalender: oben die Vorschau des Kalenders, darunter die Anleitung für den privaten Link und die Felder Name und Link.">
     <figcaption>In den Einstellungen tragt ihr eure Kalender ein, mit Anleitung für Google, Outlook und Apple</figcaption>
   </figure>
   <ul>
@@ -337,13 +343,14 @@
     <li><b>Sprache:</b> Deutsch oder Englisch. Räume, Ränge und Fächer bleiben englisch.</li>
     <li><b>Profile:</b> Das Gate speichert euren Fortschritt unter eurem Namen. Nutzt ihr mehrere PCs, wird alles
       zusammengeführt und nichts geht verloren. Wenn ihr das Sovereign Gate teilen wollt, ohne euren Fortschritt zu
-      teilen, wechselt einfach das Profil.</li>
+      teilen, wechselt einfach das Profil. Profile, die ihr nicht mehr braucht, löscht ihr in den Einstellungen.</li>
     <li><b>WLAN:</b> Die App speichert euer WLAN-Passwort nicht. Ihr tippt es ein oder übernehmt es per Knopfdruck
       aus Windows.</li>
-    <li><b>Gesteuert wird nur am PC.</b> Am Gate selbst gibt es kein Menü.</li>
+    <li><b>Gesteuert wird am PC.</b> Am Gate selbst gibt es kein Menü, nur zwei Knöpfe: <b>LEFT KEY</b> wechselt zwischen
+      Uhr und Kalender, <b>RIGHT KEY</b> öffnet kurz gedrückt das Spellbook und startet lang gedrückt ein Focus Ritual. Es gibt außerdem einen Knopf in der Mitte, der hat im Moment allerdings noch keine Funktion.</li>
   </ul>
-  <figure>
-    <img src="images/settings-gate.png" width="745" height="350" alt="Die Einstellungen, Abschnitt Sovereign Gate: Vorschau, Sprache, Nacht, Anzeige ohne Tippen, Zieltage und Einrichtung.">
+  <figure class="smooth">
+    <img src="images/settings-gate.png" width="1231" height="682" alt="Die Einstellungen: links die Abschnitte, oben die Vorschau des Gates, darunter Sprache und Nacht.">
     <figcaption>Alles, was das Gate zeigt, stellt ihr in der App ein</figcaption>
   </figure>
 
